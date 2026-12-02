@@ -53,7 +53,9 @@
                 :class => "max-w-2xl space-y-4",
                 P(
                     :class => "tv-eyebrow",
-                    "Interactive Gallery · 11 Live WasmGC Islands + Build-Time Plots",
+                    _DASHBOARD_WASM_V2_READY ?
+                        "Interactive Gallery · 11 Live WasmGC Islands + Build-Time Plots" :
+                        "Interactive Gallery · 10 Live WasmGC Islands + Build-Time WasmMakie Plots",
                 ),
                 H1(:class => "tv-display text-4xl sm:text-5xl lg:text-6xl", "Examples"),
                 P(
@@ -95,7 +97,9 @@
             demo_card(
                 "interactive-dashboard",
                 "Plot Dashboard",
-                "WasmMakie · @island",
+                _DASHBOARD_WASM_V2_READY ?
+                    "WasmMakie · @island" :
+                    "WasmMakie · SSR preview",
                 (
                     "One ",
                     c("@island"),

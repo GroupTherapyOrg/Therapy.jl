@@ -20,7 +20,7 @@
             visible;
             fallback = Div(
                 :class =>
-                    "p-5 rounded-2xl border border-dashed border-[var(--hairline-strong)] bg-[var(--surface)] tv-body text-center space-y-1.5",
+                    "p-5 rounded-lg border border-dashed border-[var(--hairline-strong)] bg-[var(--surface)] tv-body text-center space-y-1.5",
                 P(
                     :class => "text-sm font-medium text-[var(--text)]",
                     "Content is hidden. Click Toggle to restore it.",
@@ -35,7 +35,7 @@
         ) do
             Div(
                 :class =>
-                    "p-5 rounded-2xl border border-[var(--accent-edge)] bg-[var(--accent-soft)] space-y-1.5",
+                    "p-5 rounded-lg border border-[var(--accent-edge)] bg-[var(--accent-soft)] space-y-1.5",
                 P(
                     :class => "font-semibold tv-accent text-sm",
                     "Mounted in the DOM right now",

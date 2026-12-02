@@ -76,7 +76,7 @@
             Show(show_code) do
                 Div(
                     :class =>
-                        "rounded-lg bg-[var(--code-bg)] text-[var(--code-text)] px-3 py-2 font-mono text-xs overflow-x-auto",
+                        "rounded-md border border-[var(--hairline)] bg-[var(--code-bg)] text-[var(--code-text)] px-3 py-2 font-mono text-xs overflow-x-auto",
                     "n, set_n = create_signal(12)  # bound to range slider",
                 )
             end,
@@ -96,7 +96,7 @@
             Show(show_code) do
                 Div(
                     :class =>
-                        "rounded-lg bg-[var(--code-bg)] text-[var(--code-text)] px-3 py-2 font-mono text-xs overflow-x-auto",
+                        "rounded-md border border-[var(--hairline)] bg-[var(--code-bg)] text-[var(--code-text)] px-3 py-2 font-mono text-xs overflow-x-auto",
                     "tri_sum = create_memo(() -> sum(1:n()))",
                 )
             end,
@@ -116,7 +116,7 @@
             Show(show_code) do
                 Div(
                     :class =>
-                        "rounded-lg bg-[var(--code-bg)] text-[var(--code-text)] px-3 py-2 font-mono text-xs overflow-x-auto",
+                        "rounded-md border border-[var(--hairline)] bg-[var(--code-bg)] text-[var(--code-text)] px-3 py-2 font-mono text-xs overflow-x-auto",
                     "sq_sum = create_memo(() -> sum(i -> i * i, 1:n()))",
                 )
             end,

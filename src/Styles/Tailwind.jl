@@ -91,6 +91,29 @@ function _verify_tailwind_checksum(path::String, binary_name::String)
 end
 
 """
+    _ensure_macos_codesign(path::String)
+
+On macOS Apple Silicon, standalone Tailwind v4 Bun binaries can ship with an
+invalid linker signature (`codesign --verify` fails and the kernel kills the
+process with SIGKILL / exit 137). Re-sign ad-hoc when verification fails.
+"""
+function _ensure_macos_codesign(path::String)
+    Sys.isapple() || return nothing
+    try
+        if !success(pipeline(`codesign --verify $path`; stdout = devnull, stderr = devnull))
+            Base.run(pipeline(
+                `codesign -s - --force $path`;
+                stdout = devnull,
+                stderr = devnull,
+            ))
+        end
+    catch e
+        @debug "macOS ad-hoc codesign skipped: $e"
+    end
+    return nothing
+end
+
+"""
     ensure_tailwind_cli() -> String
 
 Ensure a working Tailwind CSS CLI binary is available and return its path.
@@ -106,6 +129,7 @@ function ensure_tailwind_cli()::String
     cache_dir = _tailwind_cache_dir()
     cached_path = joinpath(cache_dir, binary_name)
     if isfile(cached_path)
+        _ensure_macos_codesign(cached_path)
         return cached_path
     end
 
@@ -140,8 +164,9 @@ function ensure_tailwind_cli()::String
         chmod(cached_path, 0o755)
     end
 
-    # 4. Verify checksum
+    # 4. Verify checksum before any platform-local ad-hoc codesign
     _verify_tailwind_checksum(cached_path, binary_name)
+    _ensure_macos_codesign(cached_path)
 
     println("  Cached at: $(cached_path)")
     return cached_path

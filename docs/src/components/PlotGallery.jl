@@ -15,7 +15,7 @@ function _gallery_cell(title::String, subtitle::String, snippet::String)
         ),
         Div(
             :class =>
-                "rounded-xl bg-white overflow-hidden p-1 shadow-[inset_0_0_0_1px_rgba(0,0,0,0.06)]",
+                "rounded-md bg-white overflow-hidden p-1 border border-[var(--hairline)]",
             RawHtml(snippet),
         ),
     )

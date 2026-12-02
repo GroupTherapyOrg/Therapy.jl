@@ -86,7 +86,7 @@
                     :type => "text",
                     :placeholder => "type here...",
                     :class =>
-                        "w-32 px-3 py-1 rounded-full text-xs bg-[var(--stage-bg)] text-[var(--text)] shadow-[inset_0_0_0_1px_var(--hairline)] focus:outline-none focus:shadow-[inset_0_0_0_2px_var(--accent)] placeholder:text-[var(--text-3)]",
+                        "w-32 px-2.5 py-1 rounded-md text-xs bg-[var(--stage-bg)] text-[var(--text)] border border-[var(--hairline)] focus:outline-none focus:border-[var(--accent)] placeholder:text-[var(--text-3)]",
                     :on_input => set_name,
                 ),
                 Span(
