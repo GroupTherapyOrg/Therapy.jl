@@ -7,7 +7,7 @@ let PILLARS = [
     ),
     (
         index = "02",
-        title = "WasmTarget v0.6 (WasmGC)",
+        title = "WasmTarget.jl (WasmGC)",
         summary = "Compile @island handlers, memos, and effects directly from Julia 1.12 or 1.13 into compact WasmGC modules supporting Int64, Bool, Float64, String, and Vector values.",
         href = "/getting-started/#interactivity",
     ),

@@ -224,6 +224,11 @@
 
   button { cursor: pointer; }
   therapy-island { display: contents; }
+  canvas {
+    max-width: 100%;
+    height: auto;
+    display: block;
+  }
 
   pre code {
     font-family: var(--font-mono);
@@ -569,6 +574,19 @@
     white-space: nowrap;
     overflow-wrap: normal;
     word-break: normal;
+  }
+
+  .tv-plot-canvas canvas {
+    width: 100%;
+    max-width: 100%;
+    height: auto;
+    display: block;
+  }
+
+  /* Lock sticky TOC top to header (4rem) + main sm:pt-16 (4rem) = 8rem so scrolling never shifts it upward */
+  .toc-aside {
+    top: 8rem;
+    max-height: calc(100vh - 9rem);
   }
 
   /* Razor-sharp classic documentation TOC rail (no pills, straight 2px active bar) */

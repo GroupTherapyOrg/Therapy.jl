@@ -1,5 +1,5 @@
 # InteractiveCounter.jl - WasmGC @island demonstrating create_signal, create_memo, and create_effect.
-# Compiled to a compact WebAssembly module via WasmTarget v0.6.
+# Compiled to a compact WebAssembly module via WasmTarget.jl.
 
 @island function InteractiveCounter(; initial::Int = 0)
     count, set_count = create_signal(initial)

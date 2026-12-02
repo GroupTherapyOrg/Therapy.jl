@@ -28,7 +28,7 @@
                     :class => "tv-lede",
                     "Build standalone interactive web apps or full-stack servers in Julia. Render pages on the server with plain functions, add ",
                     c("@island"),
-                    " wherever you need client interactivity, and ship compact WasmGC modules compiled by WasmTarget v0.6.",
+                    " wherever you need client interactivity, and ship compact WasmGC modules compiled by WasmTarget.jl.",
                 ),
             ),
             # ── Installation ──
@@ -38,7 +38,7 @@
                 p(
                     "Therapy.jl supports ",
                     Strong(:class => "text-[var(--text)]", "Julia 1.12 or 1.13"),
-                    " with WasmTarget v0.6 (WasmGC). Install it from the General registry:",
+                    " with WasmTarget.jl (WasmGC). Install it from the General registry:",
                 ),
                 CodeBlock(
                     """using Pkg
@@ -140,7 +140,7 @@ end""";
                         :href => "https://github.com/GroupTherapyOrg/WasmTarget.jl",
                         :target => "_blank",
                         :class => "tv-link",
-                        "WasmTarget.jl v0.6",
+                        "WasmTarget.jl",
                     ),
                     ". Everything outside an island ships as zero-overhead HTML.",
                 ),
@@ -169,7 +169,7 @@ end""";
                     Div(
                         :class => "tv-note-body space-y-2.5 text-sm tv-body",
                         P(
-                            "With WasmTarget v0.6, primitive signals (",
+                            "With WasmTarget.jl, primitive signals (",
                             c("Int64"),
                             ", ",
                             c("Bool"),

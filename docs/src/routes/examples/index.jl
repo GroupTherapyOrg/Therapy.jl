@@ -63,14 +63,12 @@
                 :class => "max-w-2xl space-y-4",
                 P(
                     :class => "tv-eyebrow",
-                    _DASHBOARD_WASM_V2_READY ?
-                        "Interactive Gallery · 11 Live WasmGC Islands + Build-Time Plots" :
-                        "Interactive Gallery · 10 Live WasmGC Islands + Build-Time WasmMakie Plots",
+                    "Interactive Gallery · 11 Live WasmGC Islands + Build-Time Plots",
                 ),
                 H1(:class => "tv-display text-4xl sm:text-5xl", "Examples"),
                 P(
                     :class => "tv-lede",
-                    "Every interactive widget below runs compiled Julia via WasmTarget v0.6 (WasmGC). Expand any section to inspect its source, or browse ",
+                    "Every interactive widget below runs compiled Julia via WasmTarget.jl (WasmGC). Expand any section to inspect its source, or browse ",
                     A(
                         :href =>
                             "https://github.com/GroupTherapyOrg/Therapy.jl/tree/main/docs/src/components",
@@ -110,9 +108,7 @@
             demo_section(
                 "interactive-dashboard",
                 "Plot Dashboard",
-                _DASHBOARD_WASM_V2_READY ?
-                    "WasmMakie · @island" :
-                    "WasmMakie · SSR preview",
+                "WasmMakie · @island",
                 (
                     "One ",
                     c("WasmMakie.Figure"),

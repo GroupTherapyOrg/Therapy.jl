@@ -222,7 +222,7 @@ function TableOfContents(sections::Vector{Tuple{String, String}})
         Symbol("aria-label") => "On this page",
         Symbol("data-toc") => "",
         :class =>
-            "hidden xl:block sticky top-24 self-start max-h-[calc(100vh-7rem)] overflow-y-auto",
+            "toc-aside hidden xl:block sticky top-32 self-start max-h-[calc(100vh-9rem)] overflow-y-auto",
         P(
             :class =>
                 "text-[11px] font-mono uppercase tracking-wider tv-muted mb-2.5 pl-[0.9rem]",

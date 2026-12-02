@@ -13,7 +13,10 @@ function _gallery_cell(title::String, subtitle::String, snippet::String)
             Span(:class => "text-sm font-medium font-mono text-[var(--text)]", title),
             Span(:class => "text-xs tv-muted", subtitle),
         ),
-        Div(:class => "rounded bg-white overflow-hidden", RawHtml(snippet)),
+        Div(
+            :class => "tv-plot-canvas rounded-md bg-white overflow-hidden",
+            RawHtml(snippet),
+        ),
     )
 end
 
@@ -120,5 +123,5 @@ function PlotGallery()
         ),
     ]
 
-    return Div(:class => "grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5", cells...)
+    return Div(:class => "grid grid-cols-1 md:grid-cols-2 gap-5", cells...)
 end

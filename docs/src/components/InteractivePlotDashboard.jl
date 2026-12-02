@@ -1,33 +1,11 @@
 # InteractivePlotDashboard.jl - 2x2 WasmMakie Figure driven by 3 WasmGC signals.
 #
 # One @island, one <canvas>, four Makie subplots (lines!, scatter!, barplot!,
-# heatmap!) updated together in a single reactive create_effect pass.
-#
-# Automatically compiles as a live WasmGC @island when WasmMakie exposes
-# WasmTarget v0.6 `ccall((:op, "canvas2d"), ...)` stubs; otherwise renders the
-# identical 2x2 WasmMakie figure as a build-time SSR preview via html_snippet.
+# heatmap!) updated together in a single reactive create_effect pass via
+# WasmMakie.jl and WasmTarget.jl.
 
 import WasmMakie as WM
 using WasmMakie: lines!, scatter!, barplot!, heatmap!
-using Therapy: RawHtml
-
-function _wasmmakie_supports_wasm_v2()::Bool
-    isdefined(WM, :WASMTARGET_V2) && return Bool(getfield(WM, :WASMTARGET_V2))
-    isdefined(WM, :canvas_move_to) || return false
-    try
-        for ci in Base.code_lowered(WM.canvas_move_to, (Float64, Float64))
-            for stmt in ci.code
-                if stmt isa Expr && stmt.head === :foreigncall
-                    return true
-                end
-            end
-        end
-    catch
-    end
-    return false
-end
-
-const _DASHBOARD_WASM_V2_READY = _wasmmakie_supports_wasm_v2()
 
 function _build_dashboard_figure(fi::Int64, npts::Int64, sh::Int64)
     f = Float64(fi)
@@ -141,116 +119,89 @@ function _build_dashboard_figure(fi::Int64, npts::Int64, sh::Int64)
     return fig
 end
 
-if _DASHBOARD_WASM_V2_READY
-    @island function InteractivePlotDashboard()
-        freq, set_freq = create_signal(Int64(3))
-        n_pts, set_n_pts = create_signal(Int64(12))
-        shift, set_shift = create_signal(Int64(0))
+@island function InteractivePlotDashboard()
+    freq, set_freq = create_signal(Int64(3))
+    n_pts, set_n_pts = create_signal(Int64(12))
+    shift, set_shift = create_signal(Int64(0))
 
-        create_effect(
-            () -> begin
-                fig = _build_dashboard_figure(freq(), n_pts(), shift())
-                WM.render!(fig, WM.WasmCtx())
-            end,
-        )
+    create_effect(
+        () -> begin
+            fig = _build_dashboard_figure(freq(), n_pts(), shift())
+            WM.render!(fig, WM.WasmCtx())
+        end,
+    )
 
-        btn_cls = "tv-pill tv-pill-sm w-8 px-0 font-mono select-none"
+    btn_cls = "tv-pill tv-pill-sm w-8 px-0 font-mono select-none"
 
-        return Div(
-            :class => "flex flex-col items-center gap-5 w-full",
-            Div(
-                :class =>
-                    "w-full rounded-lg bg-white border border-[var(--hairline)] overflow-hidden p-2",
-                Canvas(
-                    :width => 1000,
-                    :height => 560,
-                    :style => "display:block;width:100%;height:auto;",
-                ),
+    return Div(
+        :class => "flex flex-col items-center gap-5 w-full",
+        Div(
+            :class => "tv-plot-canvas w-full rounded-md bg-white overflow-hidden",
+            Canvas(
+                :width => 1000,
+                :height => 560,
+                :style => "display:block;width:100%;height:auto;",
             ),
+        ),
+        Div(
+            :class => "flex flex-wrap justify-center gap-4 pt-1",
             Div(
-                :class => "flex flex-wrap justify-center gap-4 pt-1",
-                Div(
-                    :class => "tv-control-surface flex items-center gap-2.5 px-3.5 py-2",
-                    Span(:class => "text-xs font-mono tv-muted", "freq"),
-                    Button(
-                        :on_click => () -> set_freq(max(Int64(1), freq() - Int64(1))),
-                        :class => btn_cls,
-                        "-",
-                    ),
-                    Span(
-                        :class =>
-                            "text-sm font-mono font-semibold tabular-nums text-[var(--text)] min-w-[2.5ch] text-center",
-                        freq,
-                    ),
-                    Button(
-                        :on_click => () -> set_freq(freq() + Int64(1)),
-                        :class => btn_cls,
-                        "+",
-                    ),
+                :class => "tv-control-surface flex items-center gap-2.5 px-3.5 py-2",
+                Span(:class => "text-xs font-mono tv-muted", "freq"),
+                Button(
+                    :on_click => () -> set_freq(max(Int64(1), freq() - Int64(1))),
+                    :class => btn_cls,
+                    "-",
                 ),
-                Div(
-                    :class => "tv-control-surface flex items-center gap-2.5 px-3.5 py-2",
-                    Span(:class => "text-xs font-mono tv-muted", "n_pts"),
-                    Button(
-                        :on_click => () -> set_n_pts(max(Int64(4), n_pts() - Int64(4))),
-                        :class => btn_cls,
-                        "-",
-                    ),
-                    Span(
-                        :class =>
-                            "text-sm font-mono font-semibold tabular-nums text-[var(--text)] min-w-[3ch] text-center",
-                        n_pts,
-                    ),
-                    Button(
-                        :on_click => () -> set_n_pts(n_pts() + Int64(4)),
-                        :class => btn_cls,
-                        "+",
-                    ),
-                ),
-                Div(
-                    :class => "tv-control-surface flex items-center gap-2.5 px-3.5 py-2",
-                    Span(:class => "text-xs font-mono tv-muted", "shift"),
-                    Button(
-                        :on_click => () -> set_shift(shift() - Int64(1)),
-                        :class => btn_cls,
-                        "-",
-                    ),
-                    Span(
-                        :class =>
-                            "text-sm font-mono font-semibold tabular-nums text-[var(--text)] min-w-[3ch] text-center",
-                        shift,
-                    ),
-                    Button(
-                        :on_click => () -> set_shift(shift() + Int64(1)),
-                        :class => btn_cls,
-                        "+",
-                    ),
-                ),
-            ),
-        )
-    end
-else
-    function InteractivePlotDashboard()
-        fig = _build_dashboard_figure(Int64(3), Int64(12), Int64(0))
-        snippet = WM.html_snippet(fig; fonts = false)
-        return Div(
-            :class => "flex flex-col items-center gap-4 w-full",
-            Div(
-                :class =>
-                    "w-full rounded-lg bg-white border border-[var(--hairline)] overflow-hidden p-2 [&_canvas]:block [&_canvas]:w-full [&_canvas]:h-auto",
-                RawHtml(snippet),
-            ),
-            Div(
-                :class =>
-                    "tv-control-surface flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 px-4 py-2 text-xs font-mono tv-muted",
-                Span("freq = 3"),
-                Span("n_pts = 12"),
-                Span("shift = 0"),
                 Span(
-                    :class => "text-[var(--text-2)]",
-                    "Build-time WasmMakie SSR preview (live WasmGC controls enable once WasmMakie updates to WasmTarget v0.6)",
+                    :class =>
+                        "text-sm font-mono font-semibold tabular-nums text-[var(--text)] min-w-[2.5ch] text-center",
+                    freq,
+                ),
+                Button(
+                    :on_click => () -> set_freq(freq() + Int64(1)),
+                    :class => btn_cls,
+                    "+",
                 ),
             ),
-        )
-    end
+            Div(
+                :class => "tv-control-surface flex items-center gap-2.5 px-3.5 py-2",
+                Span(:class => "text-xs font-mono tv-muted", "n_pts"),
+                Button(
+                    :on_click => () -> set_n_pts(max(Int64(4), n_pts() - Int64(4))),
+                    :class => btn_cls,
+                    "-",
+                ),
+                Span(
+                    :class =>
+                        "text-sm font-mono font-semibold tabular-nums text-[var(--text)] min-w-[3ch] text-center",
+                    n_pts,
+                ),
+                Button(
+                    :on_click => () -> set_n_pts(n_pts() + Int64(4)),
+                    :class => btn_cls,
+                    "+",
+                ),
+            ),
+            Div(
+                :class => "tv-control-surface flex items-center gap-2.5 px-3.5 py-2",
+                Span(:class => "text-xs font-mono tv-muted", "shift"),
+                Button(
+                    :on_click => () -> set_shift(shift() - Int64(1)),
+                    :class => btn_cls,
+                    "-",
+                ),
+                Span(
+                    :class =>
+                        "text-sm font-mono font-semibold tabular-nums text-[var(--text)] min-w-[3ch] text-center",
+                    shift,
+                ),
+                Button(
+                    :on_click => () -> set_shift(shift() + Int64(1)),
+                    :class => btn_cls,
+                    "+",
+                ),
+            ),
+        ),
+    )
 end

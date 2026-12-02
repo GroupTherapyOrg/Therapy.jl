@@ -91,7 +91,7 @@ let API_FILTER_JS = """<script data-therapy-rerun>(function(){
                 :class => "max-w-3xl space-y-12",
                 Div(
                     :class => "space-y-4",
-                    P(:class => "tv-eyebrow", "Reference · Therapy.jl + WasmTarget v0.6"),
+                    P(:class => "tv-eyebrow", "Reference · Therapy.jl + WasmTarget.jl"),
                     H1(:class => "tv-display text-4xl sm:text-5xl", "API Reference"),
                     P(
                         :class => "tv-lede max-w-2xl",
@@ -318,7 +318,7 @@ end""",
                         "@island function Name(; kwargs...) ... end",
                         "macro",
                         (
-                            "Mark an interactive component for compilation to a standalone WasmGC module via WasmTarget v0.6. Keyword arguments must have concrete types so they serialize cleanly as island props.",
+                            "Mark an interactive component for compilation to a standalone WasmGC module via WasmTarget.jl. Keyword arguments must have concrete types so they serialize cleanly as island props.",
                         ),
                         """@island function Counter(; initial::Int = 0)
     count, set_count = create_signal(initial)

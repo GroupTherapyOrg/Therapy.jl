@@ -9,7 +9,7 @@
 # Dogfoods Therapy.jl's App framework with:
 # - File-based routing from src/routes/
 # - Automatic component loading from src/components/
-# - Interactive @island components compiled to WasmGC via WasmTarget.jl v0.6
+# - Interactive @island components compiled to WasmGC via WasmTarget.jl
 
 if !haskey(ENV, "JULIA_PROJECT")
     using Pkg
