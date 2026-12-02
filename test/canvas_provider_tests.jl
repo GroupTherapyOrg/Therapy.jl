@@ -42,13 +42,13 @@ using Therapy
     # glue accessor mirrors the provider
     @test Therapy.canvas_glue_js() == glue
 
-    # The closed-world compiler creates its own FunctionRegistry. Provider
-    # stubs must therefore cross the compile boundary through import_stubs;
-    # merely constructing a side registry leaves every canvas call as the
-    # Julia-native no-op and produces a hydrated but blank canvas.
+    # The closed-world WasmTarget v2 compiler requires host import modules to
+    # be declared explicitly via `host_modules`. When a canvas provider is
+    # registered, Compile.jl must include `"canvas2d"` in `host_mods` and pass
+    # `host_modules = host_mods` to `WasmTarget.compile`.
     compile_src = read(joinpath(dirname(pathof(Therapy)), "Compiler", "Compile.jl"), String)
-    @test occursin("push!(canvas_import_stubs", compile_src)
-    @test occursin("import_stubs=canvas_import_stubs", compile_src)
+    @test occursin("push!(host_mods, \"canvas2d\")", compile_src)
+    @test occursin("host_modules = host_mods", compile_src)
 
     # reset for any later tests (E-005: no legacy fallback — nothing means none)
     Therapy._CANVAS_PROVIDER[] = nothing

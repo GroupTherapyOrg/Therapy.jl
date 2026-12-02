@@ -1,15 +1,15 @@
-# DOMBridge.jl — Externref-based DOM imports for WASM islands
+# DOMBridge.jl — Host-module DOM imports for WasmTarget v2 islands
 #
-# Leptos-equivalent: tachys/src/renderer/dom.rs + wasm-bindgen JS glue
-# Each function maps to a web-sys call. JS shims are AUTO-GENERATED from
-# the same registry that defines WASM imports — impossible to drift.
+# Single source of truth pairing:
+# 1. `DOM_IMPORTS` — JS shim bodies emitted into `window.__tw.io(island).dom`
+# 2. `@noinline _wasm_dom_*` / `_wasm_for_*` — typed Julia `ccall` stubs compiled
+#    by `WasmTarget.compile(...; host_modules = [...])`.
 #
-# Pattern: WASM calls imported functions with externref DOM nodes.
-# No querySelector per call — nodes are resolved once at hydration.
-#
-# LEPTOS-2001: Unified DOM_IMPORTS registry. Both add_dom_imports!() and
-# dom_shims_js() are generated from DOM_IMPORTS. Adding a new DOM operation
-# is a single-line addition to the registry.
+# DOM elements and Show DocumentFragments are indexed once at hydration time by
+# integer hydration key (`hk::Int32`) into per-island maps (`_n`, `_f`, `_fb`),
+# eliminating per-update `querySelector` calls and raw WasmGC externref globals.
+# Strings cross the JS boundary natively as `WasmTarget.WasmExternRef` via
+# `WasmTarget.to_js_string` / `WasmTarget.from_js_string` (`wasm:js-string`).
 
 import WasmTarget
 const _WT = WasmTarget
@@ -17,325 +17,128 @@ const _WT = WasmTarget
 # ─── DOM Import Registry ───
 
 """
-    DOMImport(name, js_params, wasm_params, wasm_results, js_body)
+    DOMImport(name, js_params, js_body)
 
-Pairs a WASM import declaration with its JS shim implementation.
-Both `add_dom_imports!()` and `dom_shims_js()` read from this registry.
-
-Leptos parallel: wasm-bindgen generates `__wbg_*` shims from `#[wasm_bindgen]`
-annotations. We do the same from this registry.
+Describes one function in the `"dom"` host import module provided by
+`window.__tw.io(island)`. `dom_shims_js()` generates the JS object from
+`DOM_IMPORTS`.
 """
 struct DOMImport
-    name::String                          # Import name (e.g., "set_text_content")
-    js_params::String                     # JS parameter names (e.g., "n,t")
-    wasm_params::Vector{_WT.WasmValType}  # WASM parameter types
-    wasm_results::Vector{_WT.WasmValType} # WASM result types
-    js_body::String                       # JS function body (uses js_params)
+    name::String
+    js_params::String
+    js_body::String
 end
 
-const ER = _WT.ExternRef
-
-"""
-Registry of all DOM bridge imports. Single source of truth.
-
-Adding a new DOM operation: add one entry here. Both the WASM import
-and JS shim are generated automatically.
-"""
 const DOM_IMPORTS = DOMImport[
-    # ─── Text content (Leptos: Rndr::set_text → Node.set_node_value) ───
-    DOMImport(
-        "set_text_content",
-        "n,t",
-        _WT.WasmValType[ER, ER],
-        _WT.WasmValType[],
-        "if(n)n.textContent=t",
-    ),
-    # ─── Attributes (Leptos: Rndr::set_attribute / remove_attribute) ───
-    DOMImport(
-        "set_attribute",
-        "n,a,v",
-        _WT.WasmValType[ER, ER, ER],
-        _WT.WasmValType[],
-        "if(n)n.setAttribute(a,v)",
-    ),
-    DOMImport(
-        "remove_attribute",
-        "n,a",
-        _WT.WasmValType[ER, ER],
-        _WT.WasmValType[],
-        "if(n)n.removeAttribute(a)",
-    ),
-    # ─── Tree manipulation (Leptos: Rndr::insert_node / remove_node) ───
-    DOMImport(
-        "append_child",
-        "p,c",
-        _WT.WasmValType[ER, ER],
-        _WT.WasmValType[],
-        "if(p)p.appendChild(c)",
-    ),
-    DOMImport(
-        "remove_child",
-        "p,c",
-        _WT.WasmValType[ER, ER],
-        _WT.WasmValType[],
-        "if(p&&c)p.removeChild(c)",
-    ),
-    DOMImport(
-        "insert_before",
-        "p,n,r",
-        _WT.WasmValType[ER, ER, ER],
-        _WT.WasmValType[],
-        "if(p)p.insertBefore(n,r)",
-    ),
-    # ─── Element creation (Leptos: Rndr::create_element / create_text_node) ───
-    DOMImport(
-        "create_element",
-        "t",
-        _WT.WasmValType[ER],
-        _WT.WasmValType[ER],
-        "return document.createElement(t)",
-    ),
-    DOMImport(
-        "create_text_node",
-        "t",
-        _WT.WasmValType[ER],
-        _WT.WasmValType[ER],
-        "return document.createTextNode(t)",
-    ),
-    DOMImport(
-        "create_comment",
-        "",
-        _WT.WasmValType[],
-        _WT.WasmValType[ER],
-        "return document.createComment('')",
-    ),
-    # ─── DOM navigation (Leptos: Rndr::first_child / next_sibling / get_parent) ───
-    DOMImport(
-        "first_child",
-        "n",
-        _WT.WasmValType[ER],
-        _WT.WasmValType[ER],
-        "return n?n.firstChild:null",
-    ),
-    DOMImport(
-        "next_sibling",
-        "n",
-        _WT.WasmValType[ER],
-        _WT.WasmValType[ER],
-        "return n?n.nextSibling:null",
-    ),
-    DOMImport(
-        "parent_node",
-        "n",
-        _WT.WasmValType[ER],
-        _WT.WasmValType[ER],
-        "return n?n.parentNode:null",
-    ),
-    # ─── innerHTML (for Show() content swap — will move to WASM in P3) ───
-    DOMImport(
-        "set_inner_html",
-        "n,h",
-        _WT.WasmValType[ER, ER],
-        _WT.WasmValType[],
-        "if(n)n.innerHTML=h",
-    ),
-    DOMImport(
-        "get_inner_html",
-        "n",
-        _WT.WasmValType[ER],
-        _WT.WasmValType[ER],
-        "return n?n.innerHTML:''",
-    ),
-    # ─── Style (display toggle for Show) ───
-    DOMImport(
-        "set_style_display",
-        "n,s",
-        _WT.WasmValType[ER, _WT.I32],
-        _WT.WasmValType[],
-        "if(n)n.style.display=s?'':'none'",
-    ),
-    # ─── Form values (for input bindings) ───
-    DOMImport(
-        "set_value",
-        "n,v",
-        _WT.WasmValType[ER, ER],
-        _WT.WasmValType[],
-        "if(n)n.value=v",
-    ),
-    DOMImport(
-        "get_value",
-        "n",
-        _WT.WasmValType[ER],
-        _WT.WasmValType[ER],
-        "return n?n.value:''",
-    ),
-    # ─── Class (for className bindings) ───
-    DOMImport(
-        "set_class_name",
-        "n,c",
-        _WT.WasmValType[ER, ER],
-        _WT.WasmValType[],
-        "if(n)n.className=c",
-    ),
-    # ─── Event delegation (P2 will use this) ───
-    DOMImport(
-        "add_event_listener",
-        "n,e,i",
-        _WT.WasmValType[ER, ER, _WT.I32],
-        _WT.WasmValType[],
-        "if(n)n.addEventListener(e,function(ev){_dispatch(i,ev);})",
-    ),
-    # ─── Event data access (P2) ───
-    DOMImport(
-        "event_target",
-        "e",
-        _WT.WasmValType[ER],
-        _WT.WasmValType[ER],
-        "return e?e.target:null",
-    ),
-    DOMImport(
-        "input_value",
-        "n",
-        _WT.WasmValType[ER],
-        _WT.WasmValType[ER],
-        "return n?n.value:''",
-    ),
-    DOMImport(
-        "checked",
-        "n",
-        _WT.WasmValType[ER],
-        _WT.WasmValType[_WT.I32],
-        "return n&&n.checked?1:0",
-    ),
-    DOMImport(
-        "prevent_default",
-        "e",
-        _WT.WasmValType[ER],
-        _WT.WasmValType[],
-        "if(e)e.preventDefault()",
-    ),
-    # ─── Document-level queries ───
-    DOMImport(
-        "query_selector",
-        "r,s",
-        _WT.WasmValType[ER, ER],
-        _WT.WasmValType[ER],
-        "return r?r.querySelector(s):null",
-    ),
-    # ─── Number↔string conversion for DOM text updates ───
-    DOMImport(
-        "i64_to_string",
-        "v",
-        _WT.WasmValType[_WT.I64],
-        _WT.WasmValType[ER],
-        "return String(Number(v))",
-    ),
-    DOMImport(
-        "f64_to_string",
-        "v",
-        _WT.WasmValType[_WT.F64],
-        _WT.WasmValType[ER],
-        "return String(v)",
-    ),
-    DOMImport(
-        "i32_to_string",
-        "v",
-        _WT.WasmValType[_WT.I32],
-        _WT.WasmValType[ER],
-        "return v?'true':'false'",
-    ),
-    # ─── Fragment creation (for For() — P3) ───
-    DOMImport(
-        "create_fragment_from_html",
-        "h",
-        _WT.WasmValType[ER],
-        _WT.WasmValType[ER],
-        "var t=document.createElement('template');t.innerHTML=h;return t.content",
-    ),
-    # ─── Clone node (Leptos template pattern) ───
-    DOMImport(
-        "clone_node",
-        "n",
-        _WT.WasmValType[ER],
-        _WT.WasmValType[ER],
-        "return n?n.cloneNode(true):null",
-    ),
-    # ─── Show swap: move children between container and fragment ───
-    # show_swap(container, fragment, show: i32)
-    # If show=1: move fragment children → container (show content)
-    # If show=0: move container children → fragment (hide content)
+    # ─── Text content ───
+    DOMImport("set_text_i64", "hk,v", "if(_n[hk])_n[hk].textContent=String(Number(v))"),
+    DOMImport("set_text_f64", "hk,v", "if(_n[hk])_n[hk].textContent=String(v)"),
+    DOMImport("set_text_bool", "hk,v", "if(_n[hk])_n[hk].textContent=v?'true':'false'"),
+    DOMImport("set_text_str", "hk,s", "if(_n[hk])_n[hk].textContent=s"),
+    # ─── Form values ───
+    DOMImport("set_value_i64", "hk,v", "if(_n[hk])_n[hk].value=String(Number(v))"),
+    DOMImport("set_value_f64", "hk,v", "if(_n[hk])_n[hk].value=String(v)"),
+    DOMImport("set_value_bool", "hk,v", "if(_n[hk])_n[hk].value=v?'true':'false'"),
+    DOMImport("set_value_str", "hk,s", "if(_n[hk])_n[hk].value=s"),
+    # ─── Class names ───
+    DOMImport("set_class_i64", "hk,v", "if(_n[hk])_n[hk].className=String(Number(v))"),
+    DOMImport("set_class_f64", "hk,v", "if(_n[hk])_n[hk].className=String(v)"),
+    DOMImport("set_class_bool", "hk,v", "if(_n[hk])_n[hk].className=v?'true':'false'"),
+    DOMImport("set_class_str", "hk,s", "if(_n[hk])_n[hk].className=s"),
+    # ─── Attributes (e.g. BindBool) ───
+    DOMImport("set_attr_str", "hk,a,v", "if(_n[hk])_n[hk].setAttribute(a,v)"),
+    # ─── innerHTML ───
+    DOMImport("set_inner_html", "hk,h", "if(_n[hk])_n[hk].innerHTML=h"),
+    # ─── Show swap: move children between container and DocumentFragment ───
     DOMImport(
         "show_swap",
-        "c,f,s",
-        _WT.WasmValType[ER, ER, _WT.I32],
-        _WT.WasmValType[],
-        "if(s){while(f.firstChild)c.appendChild(f.firstChild);}else{while(c.firstChild)f.appendChild(c.firstChild);}",
+        "hk,s",
+        "var c=_n[hk],f=_f[hk];if(c&&f){if(s){while(f.firstChild)c.appendChild(f.firstChild);}else{while(c.firstChild)f.appendChild(c.firstChild);}}",
     ),
-    # ─── Show swap with fallback ───
-    # show_swap_fb(container, frag, fb_container, fb_frag, show: i32)
     DOMImport(
         "show_swap_fb",
-        "c,f,fc,ff,s",
-        _WT.WasmValType[ER, ER, ER, ER, _WT.I32],
-        _WT.WasmValType[],
-        "if(s){while(fc.firstChild)ff.appendChild(fc.firstChild);while(f.firstChild)c.appendChild(f.firstChild);}else{while(c.firstChild)f.appendChild(c.firstChild);while(ff.firstChild)fc.appendChild(ff.firstChild);}",
+        "hk,fbhk,s",
+        "var c=_n[hk],f=_f[hk],fc=_n[fbhk],ff=_fb[hk];if(c&&f&&fc&&ff){if(s){while(fc.firstChild)ff.appendChild(fc.firstChild);while(f.firstChild)c.appendChild(f.firstChild);}else{while(c.firstChild)f.appendChild(c.firstChild);while(ff.firstChild)fc.appendChild(ff.firstChild);}}",
     ),
+    # ─── String transfer slot (JS → Wasm for input/prop/shared updates) ───
+    DOMImport("take_str", "", "return _st.s"),
 ]
 
-# ─── Auto-Generated Functions ───
+# ─── Typed Julia Host-Import Stubs ("dom" and "for_fns") ───
 
-"""
-    add_dom_imports!(mod::WasmModule) -> Dict{String, UInt32}
+@noinline _wasm_dom_set_text_i64(hk::Int32, v::Int64)::Nothing =
+    ccall((:set_text_i64, "dom"), Cvoid, (Int32, Int64), hk, v)
+@noinline _wasm_dom_set_text_f64(hk::Int32, v::Float64)::Nothing =
+    ccall((:set_text_f64, "dom"), Cvoid, (Int32, Float64), hk, v)
+@noinline _wasm_dom_set_text_bool(hk::Int32, v::Int32)::Nothing =
+    ccall((:set_text_bool, "dom"), Cvoid, (Int32, Int32), hk, v)
+@noinline _wasm_dom_set_text_str(hk::Int32, s::_WT.WasmExternRef)::Nothing =
+    ccall((:set_text_str, "dom"), Cvoid, (Int32, _WT.WasmExternRef), hk, s)
 
-Add all DOM bridge imports to a WASM module. Returns a dict of
-import name → function index for use in compiled effect/handler code.
+@noinline _wasm_dom_set_value_i64(hk::Int32, v::Int64)::Nothing =
+    ccall((:set_value_i64, "dom"), Cvoid, (Int32, Int64), hk, v)
+@noinline _wasm_dom_set_value_f64(hk::Int32, v::Float64)::Nothing =
+    ccall((:set_value_f64, "dom"), Cvoid, (Int32, Float64), hk, v)
+@noinline _wasm_dom_set_value_bool(hk::Int32, v::Int32)::Nothing =
+    ccall((:set_value_bool, "dom"), Cvoid, (Int32, Int32), hk, v)
+@noinline _wasm_dom_set_value_str(hk::Int32, s::_WT.WasmExternRef)::Nothing =
+    ccall((:set_value_str, "dom"), Cvoid, (Int32, _WT.WasmExternRef), hk, s)
 
-Auto-generated from DOM_IMPORTS registry.
-"""
-function add_dom_imports!(mod::_WT.WasmModule)::Dict{String, UInt32}
-    imports = Dict{String, UInt32}()
-    for di in DOM_IMPORTS
-        imports[di.name] = _WT.add_import!(
-            mod,
-            "dom",
-            di.name,
-            di.wasm_params,
-            di.wasm_results,
-        )
-    end
-    return imports
-end
+@noinline _wasm_dom_set_class_i64(hk::Int32, v::Int64)::Nothing =
+    ccall((:set_class_i64, "dom"), Cvoid, (Int32, Int64), hk, v)
+@noinline _wasm_dom_set_class_f64(hk::Int32, v::Float64)::Nothing =
+    ccall((:set_class_f64, "dom"), Cvoid, (Int32, Float64), hk, v)
+@noinline _wasm_dom_set_class_bool(hk::Int32, v::Int32)::Nothing =
+    ccall((:set_class_bool, "dom"), Cvoid, (Int32, Int32), hk, v)
+@noinline _wasm_dom_set_class_str(hk::Int32, s::_WT.WasmExternRef)::Nothing =
+    ccall((:set_class_str, "dom"), Cvoid, (Int32, _WT.WasmExternRef), hk, s)
 
-# ─── Externref Global Registration ───
+@noinline _wasm_dom_set_attr_str(
+    hk::Int32,
+    attr::_WT.WasmExternRef,
+    val::_WT.WasmExternRef,
+)::Nothing = ccall(
+    (:set_attr_str, "dom"),
+    Cvoid,
+    (Int32, _WT.WasmExternRef, _WT.WasmExternRef),
+    hk,
+    attr,
+    val,
+)
 
-"""
-    add_hk_globals!(mod::WasmModule, hk_ids::Vector{Int}) -> Dict{Int, UInt32}
+@noinline _wasm_dom_set_inner_html(hk::Int32, html::_WT.WasmExternRef)::Nothing =
+    ccall((:set_inner_html, "dom"), Cvoid, (Int32, _WT.WasmExternRef), hk, html)
 
-Add mutable externref globals for each hydration key element.
-Returns hk_id → global_index mapping.
+@noinline _wasm_dom_show_swap(hk::Int32, visible::Int32)::Nothing =
+    ccall((:show_swap, "dom"), Cvoid, (Int32, Int32), hk, visible)
 
-At hydration time, JS stores DOM nodes into these globals:
-  ex.hk_3.value = island.querySelector('[data-hk="3"]')
-"""
-function add_hk_globals!(mod::_WT.WasmModule, hk_ids::Vector{Int})::Dict{Int, UInt32}
-    hk_globals = Dict{Int, UInt32}()
-    for hk in sort(hk_ids)
-        global_idx = _WT.add_global!(mod, _WT.ExternRef, true, nothing)
-        _WT.add_global_export!(mod, "hk_$(hk)", global_idx)
-        hk_globals[hk] = global_idx
-    end
-    return hk_globals
-end
+@noinline _wasm_dom_show_swap_fb(hk::Int32, fbhk::Int32, visible::Int32)::Nothing =
+    ccall((:show_swap_fb, "dom"), Cvoid, (Int32, Int32, Int32), hk, fbhk, visible)
+
+@noinline _wasm_dom_take_str()::_WT.WasmExternRef =
+    ccall((:take_str, "dom"), _WT.WasmExternRef, ())
+
+# ─── For() Host-Import Stubs ("for_fns") ───
+
+@noinline _wasm_for_begin(fid::Int32)::Nothing =
+    ccall((:begin, "for_fns"), Cvoid, (Int32,), fid)
+@noinline _wasm_for_item_str(fid::Int32, item::_WT.WasmExternRef, idx::Int32)::Nothing =
+    ccall((:item_str, "for_fns"), Cvoid, (Int32, _WT.WasmExternRef, Int32), fid, item, idx)
+@noinline _wasm_for_item_i64(fid::Int32, item::Int64, idx::Int32)::Nothing =
+    ccall((:item_i64, "for_fns"), Cvoid, (Int32, Int64, Int32), fid, item, idx)
+@noinline _wasm_for_item_f64(fid::Int32, item::Float64, idx::Int32)::Nothing =
+    ccall((:item_f64, "for_fns"), Cvoid, (Int32, Float64, Int32), fid, item, idx)
+@noinline _wasm_for_commit(fid::Int32, hk::Int32)::Nothing =
+    ccall((:commit, "for_fns"), Cvoid, (Int32, Int32), fid, hk)
 
 # ─── JS Shim Generation ───
 
 """
     dom_shims_js() -> String
 
-Generate the JS implementation of DOM imports. Auto-generated from
-DOM_IMPORTS registry — same source as add_dom_imports!().
-
-Equivalent to wasm-bindgen's auto-generated __wbg_* functions.
+Generate the JS implementation of `"dom"` host imports from `DOM_IMPORTS`.
+Expected to be embedded inside `window.__tw.io(el)` where `_n`, `_f`, `_fb`,
+and `_st` are per-island local variables.
 """
 function dom_shims_js()::String
     parts = String[]

@@ -2136,8 +2136,9 @@ end
         result = compile_island(:V001Input)
         @test result isa IslandJSOutput
         @test result.n_signals == 1
-        @test occursin("svb_", result.js)
-        @test occursin("n.value=r?__tw.fromWasm(ex,r):''", result.js)
+        @test result.wasm_size > 0
+        @test occursin("_io._st.s=e.target.value;ex._set_s0()", result.js)
+        @test occursin("ex._init()", result.js)
     end
 
     # Number input binding (compiles but bare setter not traced as handler yet)
@@ -2396,37 +2397,31 @@ end
 end
 
 @testset "TB-001: Vector{Float64} memo bridge" begin
-    @testset "TB-001: For() with Vector{Float64} memo compiles with f64 bridge" begin
+    @testset "TB-001: For() with Vector{Float64} memo compiles with for_fns f64 bridge" begin
         result = compile_island(:TB001FloatList)
         @test result isa IslandJSOutput
         js = result.js
 
-        # Bridge functions must be referenced in the JS output
-        @test occursin("_bv_f64_len", js)
-        @test occursin("_bv_f64_get", js)
-
-        # WASM binary was produced
+        @test occursin("_io.for_fns=", js)
+        @test occursin("item_f64", js)
         @test result.wasm_size > 0
     end
 
-    @testset "TB-001: Vector{Float64} bridge does NOT appear for Int64 memo" begin
+    @testset "TB-001: For() with Vector{Int64} memo compiles with for_fns i64 bridge" begin
         result = compile_island(:TB001IntList)
         js = result.js
 
-        # Int64 bridge, not Float64
-        @test occursin("_bv_i64_len", js)
-        @test occursin("_bv_i64_get", js)
-        @test !occursin("_bv_f64_len", js)
-        @test !occursin("_bv_f64_get", js)
+        @test occursin("_io.for_fns=", js)
+        @test occursin("item_i64", js)
+        @test result.wasm_size > 0
     end
 
     @testset "TB-001: Vector{Float64} memo with sin/cos math" begin
         result = compile_island(:TB001SinWave)
         js = result.js
 
-        # Float64 bridge for sin-wave computed vector
-        @test occursin("_bv_f64_len", js)
-        @test occursin("_bv_f64_get", js)
+        @test occursin("_io.for_fns=", js)
+        @test occursin("item_f64", js)
         @test result.wasm_size > 0
     end
 end
@@ -2513,23 +2508,30 @@ end
 end
 
 @testset "Compiler architecture locks" begin
-    compile_src = read(joinpath(@__DIR__, "..", "src", "Compiler", "Compile.jl"), String)
-    analysis_src = read(joinpath(@__DIR__, "..", "src", "Compiler", "Analysis.jl"), String)
-    for_src = read(joinpath(@__DIR__, "..", "src", "Compiler", "ForRuntime.jl"), String)
+    compiler_dir = joinpath(@__DIR__, "..", "src", "Compiler")
+    compile_src = read(joinpath(compiler_dir, "Compile.jl"), String)
+    analysis_src = read(joinpath(compiler_dir, "Analysis.jl"), String)
+    for_src = read(joinpath(compiler_dir, "ForRuntime.jl"), String)
+    dom_src = read(joinpath(compiler_dir, "DOMBridge.jl"), String)
+    rt_src = read(joinpath(compiler_dir, "WasmReactiveRuntime.jl"), String)
+    runtime_src = read(joinpath(compiler_dir, "WasmRuntime.jl"), String)
 
-    @test count("WT.compile_multi(", compile_src) == 1
-    @test occursin("root_bindings=root_bindings", compile_src)
-    @test occursin("link_roots=link_framework_roots!", compile_src)
-    @test occursin("validate=true", compile_src)
-    @test occursin("bound_leaves=bound_leaves", compile_src)
-    @test !occursin("compile_function_into!", compile_src)
-    @test !occursin("compile_closure_body", compile_src)
-    @test !occursin("compile_const_value", compile_src)
-    @test !occursin("validate=false", compile_src)
+    # Single closed-world WasmTarget v2 compilation call with host_modules
+    @test count("WT.compile(", compile_src) == 1
+    @test occursin("host_modules = host_mods", compile_src)
+    # Zero legacy WasmTarget v1 / hand-assembled Wasm bytecode plumbing
+    @test !occursin("compile_multi", compile_src)
+    @test !occursin("WasmModule", compile_src)
+    @test !occursin("RootBindings", compile_src)
+    @test !occursin("WasmValType", dom_src)
+    @test !occursin("encode_leb128", rt_src)
+    @test !occursin("fromWasm", runtime_src)
+    @test !occursin("toWasm", runtime_src)
     @test !occursin("not WASM-managed", compile_src)
     @test !occursin("Over-subscribe", compile_src)
     @test !occursin("Union{HandlerIR, Nothing}", analysis_src)
     @test !occursin(r"catch\s*(?:\n|;)", for_src)
 end
 
+include("wt2_node_e2e_tests.jl")
 include("test_aqua.jl")

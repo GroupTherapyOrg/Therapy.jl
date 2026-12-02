@@ -8,8 +8,9 @@
 #   js("document.documentElement.classList.toggle('dark')")
 #   js("Plotly.react(el, [{x: \$1, y: \$2}])", x_data(), y_data())
 
-# Mutable sink prevents Julia from dead-code-eliminating the call
-const _JS_INTEROP_SINK = Ref{Any}(nothing)
+# Typed sink prevents Julia from dead-code-eliminating js() calls while keeping
+# the call body trim-safe (no Ref{Any} or boxed tuple allocations) for WasmTarget.
+const _JS_INTEROP_SINK = Ref{Int}(0)
 
 """
     js(code::String, args...) -> Nothing
@@ -27,8 +28,13 @@ create_effect(() -> begin
 end)
 ```
 """
-@noinline function js(code::String, args...)::Nothing
-    _JS_INTEROP_SINK[] = (code, args)
+@noinline function js(code::String)::Nothing
+    _JS_INTEROP_SINK[] = ncodeunits(code)
+    return nothing
+end
+
+@noinline function js(code::String, args::Vararg{Any, N})::Nothing where {N}
+    _JS_INTEROP_SINK[] = ncodeunits(code) + N
     return nothing
 end
 
@@ -46,7 +52,7 @@ SignalRuntime pub/sub broadcasts to every island that registered via
 `window.__therapy.reg(name, …)` — i.e. every island whose body reads
 the same module-scope `create_signal(…)`.
 """
-@noinline function set_shared!(name::AbstractString, value)
-    _JS_INTEROP_SINK[] = (:set_shared, name, value)
+@noinline function set_shared!(name::AbstractString, value)::Nothing
+    _JS_INTEROP_SINK[] = ncodeunits(String(name))
     return nothing
 end

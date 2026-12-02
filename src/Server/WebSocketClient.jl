@@ -169,14 +169,19 @@ function websocket_client_script(;
             return;
         }
 
-        // Snapshot signal state from old WASM exports (HM-005 will implement full restore)
+        // Snapshot signal state from old WASM exports
         var snapshot = {};
         if (island._wasmExports) {
             for (var name in island._wasmExports) {
-                if (name.startsWith('signal_')) {
+                if (name.startsWith('_get_s') && typeof island._wasmExports[name] === 'function') {
+                    try {
+                        var val = island._wasmExports[name]();
+                        snapshot[name] = { value: val, type: typeof val, kind: 'fn' };
+                    } catch (e) {}
+                } else if (name.startsWith('signal_') && island._wasmExports[name] && 'value' in island._wasmExports[name]) {
                     try {
                         var val = island._wasmExports[name].value;
-                        snapshot[name] = { value: val, type: typeof val };
+                        snapshot[name] = { value: val, type: typeof val, kind: 'global' };
                     } catch (e) {}
                 }
             }
@@ -196,16 +201,31 @@ function websocket_client_script(;
             console.error('[HMR] Failed to re-hydrate island:', islandName, e);
         }
 
-        // Attempt signal state restore (basic — HM-005 will be more thorough)
+        // Attempt signal state restore
         if (island._wasmExports && Object.keys(snapshot).length > 0) {
             var compatible = true;
             for (var name in snapshot) {
-                if (!(name in island._wasmExports)) { compatible = false; break; }
-                if (typeof island._wasmExports[name].value !== snapshot[name].type) { compatible = false; break; }
+                if (snapshot[name].kind === 'fn') {
+                    var setter = name.replace('_get_s', '_set_s');
+                    if (typeof island._wasmExports[name] !== 'function' || typeof island._wasmExports[setter] !== 'function') {
+                        compatible = false; break;
+                    }
+                    if (typeof island._wasmExports[name]() !== snapshot[name].type) { compatible = false; break; }
+                } else {
+                    if (!(name in island._wasmExports)) { compatible = false; break; }
+                    if (typeof island._wasmExports[name].value !== snapshot[name].type) { compatible = false; break; }
+                }
             }
             if (compatible) {
                 for (var name in snapshot) {
-                    try { island._wasmExports[name].value = snapshot[name].value; } catch (e) {}
+                    try {
+                        if (snapshot[name].kind === 'fn') {
+                            var setter = name.replace('_get_s', '_set_s');
+                            island._wasmExports[setter](snapshot[name].value);
+                        } else {
+                            island._wasmExports[name].value = snapshot[name].value;
+                        }
+                    } catch (e) {}
                 }
                 console.log('[HMR] Signal state restored for:', islandName);
             } else {

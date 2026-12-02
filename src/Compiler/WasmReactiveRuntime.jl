@@ -1,590 +1,317 @@
-# WasmReactiveRuntime.jl — Leptos-parity reactive runtime compiled to WASM
+# WasmReactiveRuntime.jl — Pure-Julia reactive runtime for WasmTarget v2 islands
 #
-# Builder-native reactive runtime adapters linked around canonical WT roots.
-# Matches Leptos's reactive_graph algorithm:
+# Replaces the old hand-assembled Wasm bytecode runtime with pure Julia code
+# compiled directly to WasmGC by `WasmTarget.compile`.
 #
-# - Auto-tracking: current_observer global (Leptos: thread-local Observer)
-# - Signal notification: queue subscribers, flush when batch ends
-# - Batching: batch depth counter + pending effects bitset
-# - Cleanup: clear subscriptions before re-run (dynamic deps)
-#
-# Uses i64 bitsets for subscribers (up to 64 effects per island).
-# Effects dispatched via call_indirect through funcref table.
-#
-# KEY INSIGHT: Instead of hand-assembling WASM bytecode, we write
-# normal Julia functions and let WasmTarget compile them. This matches
-# the Leptos model: Rust code → WASM, not hand-written WASM.
+# Reactive semantics (Leptos / SolidJS parity):
+# - Auto-tracking: `_STATE.observer` records active effect index into per-signal
+#   `UInt64` subscriber bitsets (`_STATE.sub_0`, `_STATE.sub_1`, ...)
+# - Dynamic dependency cleanup: before re-running effect `i`, bit `i` is cleared
+#   from every signal subscriber bitset
+# - Auto-batching: `_batch_start()` / `_batch_end()` coalesce multiple signal
+#   writes inside event handlers into a single `_rt_flush` pass (with cascading
+#   loop if an effect writes another signal)
+# - Static dispatch: `_run_effect(i::Int32)` dispatches directly to generated
+#   effect functions (no funcref tables, no `call_indirect`, zero raw bytecode)
 
-import WasmTarget
-const _WR = WasmTarget
+const MAX_ISLAND_EFFECTS = 64
 
-# ─── Runtime Global Indices ───
+"""Classify a signal's Wasm/JS boundary representation from its Julia type."""
+function _signal_wasm_kind(sig::AnalyzedSignal)::Symbol
+    if sig.type !== nothing && sig.type <: AbstractString
+        return :string_ref
+    elseif sig.type !== nothing && sig.type === Bool
+        return :i32
+    elseif sig.type !== nothing && sig.type <: AbstractFloat
+        return :f64
+    elseif sig.type !== nothing && sig.type <: AbstractVector
+        return :vec_ref
+    else
+        return :i64
+    end
+end
 
-struct ReactiveRuntimeGlobals
-    current_observer::UInt32 # i32: -1 = none, 0..63 = effect being tracked
-    batch_depth::UInt32      # i32: 0 = not batching
-    pending_effects::UInt32  # i64: bitset of effects to flush after batch
-    num_signals::UInt32      # i32: signal count
-    num_effects::UInt32      # i32: effect count
-    signal_subs_base::UInt32 # base global index for per-signal subscriber bitsets
+"""Concrete Julia storage type for a signal inside `_IslandState`."""
+function _signal_storage_type(sig::AnalyzedSignal)::DataType
+    T = sig.type
+    if T === Bool
+        return Bool
+    elseif T !== nothing && T <: AbstractFloat
+        return Float64
+    elseif T !== nothing && T <: AbstractString
+        return String
+    elseif T === Int32
+        return Int32
+    elseif T !== nothing && T <: Integer
+        return Int64
+    elseif T !== nothing && T <: AbstractVector && isconcretetype(T)
+        return T
+    elseif sig.initial_value !== nothing && isconcretetype(typeof(sig.initial_value))
+        return typeof(sig.initial_value)
+    else
+        return Int64
+    end
+end
+
+"""Normalized initial value matching `_signal_storage_type(sig)`."""
+function _signal_initial_value(sig::AnalyzedSignal, ::Type{T}) where {T}
+    v = sig.initial_value
+    if T === Bool
+        return v isa Bool ? v : (v isa Number ? v != 0 : false)
+    elseif T === Float64
+        return v isa Number ? Float64(v) : 0.0
+    elseif T === String
+        return v isa AbstractString ? String(v) : ""
+    elseif T === Int32
+        return v isa Number ? Int32(v) : Int32(0)
+    elseif T === Int64
+        return v isa Number ? Int64(v) : Int64(0)
+    elseif T <: AbstractVector
+        return copy(v)
+    else
+        return convert(T, v)
+    end
+end
+
+"""Truthiness helper expressions emitted into every generated island module."""
+function _emit_truthiness_helpers_expr()::Expr
+    return quote
+        @inline _to_vis(x::Bool)::Int32 = x ? Int32(1) : Int32(0)
+        @inline _to_vis(x::Integer)::Int32 = x != 0 ? Int32(1) : Int32(0)
+        @inline _to_vis(x::AbstractFloat)::Int32 = x != 0.0 ? Int32(1) : Int32(0)
+        @inline _to_vis(x::AbstractString)::Int32 = isempty(x) ? Int32(0) : Int32(1)
+        @inline _to_vis(::Nothing)::Int32 = Int32(0)
+    end
 end
 
 """
-    add_reactive_globals!(mod, num_signals, num_effects) -> ReactiveRuntimeGlobals
+    _emit_reactive_state_expr(signals, show_hks) -> Expr
 
-Add reactive runtime globals to a WASM module.
+Generate the island's `mutable struct _IslandState`, singleton `const _STATE`,
+and per-signal `_track_i`, `_notify_i`, `_G_i`, and `_S_i` definitions.
 """
-function add_reactive_globals!(
-    mod::_WR.WasmModule,
-    num_signals::Int,
-    num_effects::Int,
-)::ReactiveRuntimeGlobals
-    observer_idx = _WR.add_global!(mod, _WR.I32, true, Int32(-1))
-    _WR.add_global_export!(mod, "_rt_observer", observer_idx)
+function _emit_reactive_state_expr(
+    signals::Vector{AnalyzedSignal},
+    show_hks::Vector{Int},
+    setter_by_id::Dict{UInt64, Any} = Dict{UInt64, Any}(),
+)::Expr
+    state_fields = Expr[
+        :(observer::Int32),
+        :(batch_depth::Int32),
+        :(pending::UInt64),
+    ]
+    state_inits = Any[Int32(-1), Int32(0), UInt64(0)]
 
-    batch_idx = _WR.add_global!(mod, _WR.I32, true, Int32(0))
-    _WR.add_global_export!(mod, "_rt_batch", batch_idx)
+    signal_defs = Expr[]
+    clear_stmts = Expr[]
 
-    pending_idx = _WR.add_global!(mod, _WR.I64, true, Int64(0))
-    _WR.add_global_export!(mod, "_rt_pending", pending_idx)
+    for (i, sig) in enumerate(signals)
+        idx = i - 1
+        T = _signal_storage_type(sig)
+        init_val = _signal_initial_value(sig, T)
+        kind = _signal_wasm_kind(sig)
 
-    nsig_idx = _WR.add_global!(mod, _WR.I32, true, Int32(num_signals))
-    neff_idx = _WR.add_global!(mod, _WR.I32, true, Int32(num_effects))
+        sfield = Symbol("s_$(idx)")
+        subfield = Symbol("sub_$(idx)")
+        push!(state_fields, :($sfield::$T))
+        push!(state_inits, init_val)
+        push!(state_fields, :($subfield::UInt64))
+        push!(state_inits, UInt64(0))
 
-    subs_base = UInt32(0)
-    for i in 0:(num_signals - 1)
-        gidx = _WR.add_global!(mod, _WR.I64, true, Int64(0))
-        _WR.add_global_export!(mod, "_rt_subs_$(i)", gidx)
-        if i == 0
-            subs_base = gidx
+        push!(clear_stmts, :(_STATE.$subfield &= mask))
+
+        track_fn = Symbol("_track_$(idx)")
+        notify_fn = Symbol("_notify_$(idx)")
+        getter_type = Symbol("_G$(idx)")
+        setter_type = Symbol("_S$(idx)")
+
+        # Transform support for create_signal(initial, transform)
+        orig_setter = get(setter_by_id, sig.id, nothing)
+        if orig_setter isa TransformSignalSetter
+            tx_const = Symbol("_TX_$(idx)")
+            push!(signal_defs, :(const $tx_const = $(orig_setter.transform)))
+            convert_expr = :(convert($T, $tx_const(val)))
+        elseif T === Bool
+            convert_expr = :(val isa Bool ? val : (val != 0))
+        else
+            convert_expr = :(convert($T, val))
+        end
+
+        # Shared signal publish call (when mutated inside Wasm)
+        publish_expr = if sig.shared_name !== nothing
+            pub_sym = Symbol("pub_s$(idx)")
+            if kind == :string_ref
+                :(ccall(
+                    ($(QuoteNode(pub_sym)), "signals"),
+                    Cvoid,
+                    (_WT.WasmExternRef,),
+                    _WT.to_js_string(nv),
+                ))
+            elseif kind == :f64
+                :(ccall(($(QuoteNode(pub_sym)), "signals"), Cvoid, (Float64,), Float64(nv)))
+            elseif kind == :i32
+                :(ccall(
+                    ($(QuoteNode(pub_sym)), "signals"),
+                    Cvoid,
+                    (Int32,),
+                    _to_vis(nv),
+                ))
+            else
+                :(ccall(($(QuoteNode(pub_sym)), "signals"), Cvoid, (Int64,), Int64(nv)))
+            end
+        else
+            :(nothing)
+        end
+
+        setter_body = if T <: AbstractVector
+            quote
+                nv = $convert_expr
+                _STATE.$sfield = nv
+                $publish_expr
+                $notify_fn()
+                return nv
+            end
+        else
+            quote
+                nv = $convert_expr
+                if _STATE.$sfield != nv
+                    _STATE.$sfield = nv
+                    $publish_expr
+                    $notify_fn()
+                end
+                return nv
+            end
+        end
+
+        push!(
+            signal_defs,
+            quote
+                @inline function $track_fn()::Nothing
+                    obs = _STATE.observer
+                    if obs >= Int32(0)
+                        _STATE.$subfield |= (UInt64(1) << obs)
+                    end
+                    return nothing
+                end
+
+                @inline function $notify_fn()::Nothing
+                    bits = _STATE.$subfield
+                    if bits != UInt64(0)
+                        if _STATE.batch_depth > Int32(0)
+                            _STATE.pending |= bits
+                        else
+                            _rt_flush(bits)
+                        end
+                    end
+                    return nothing
+                end
+
+                struct $getter_type end
+                @inline function (::$getter_type)()::$T
+                    $track_fn()
+                    return _STATE.$sfield
+                end
+
+                struct $setter_type end
+                @inline function (::$setter_type)(val)::$T
+                    $setter_body
+                end
+            end,
+        )
+    end
+
+    for shk in show_hks
+        prev_field = Symbol("show_prev_$(shk)")
+        push!(state_fields, :($prev_field::Int32))
+        push!(state_inits, Int32(-1))
+    end
+
+    state_struct = Expr(
+        :struct,
+        true,
+        :_IslandState,
+        Expr(:block, state_fields...),
+    )
+    state_ctor = Expr(:call, :_IslandState, state_inits...)
+
+    return quote
+        $state_struct
+        const _STATE = $state_ctor
+        const _KEEP_EXPORTS = Ref(false)
+        const _KEEP_SINK_I64 = Ref(Int64(0))
+        const _KEEP_SINK_F64 = Ref(0.0)
+
+        @inline function _clear_observer_subs(mask::UInt64)::Nothing
+            $(clear_stmts...)
+            return nothing
+        end
+
+        $(signal_defs...)
+    end
+end
+
+"""
+    _emit_reactive_flush_expr(effect_fn_names::Vector{Symbol}) -> Expr
+
+Generate `_run_effect(i::Int32)`, `_rt_flush(bits::UInt64)`, `_batch_start()`,
+and `_batch_end()` in pure Julia for the island's compiled effect list.
+"""
+function _emit_reactive_flush_expr(effect_fn_names::Vector{Symbol})::Expr
+    n_effects = length(effect_fn_names)
+    n_effects <= MAX_ISLAND_EFFECTS ||
+        error("island has $n_effects effects, exceeding the $MAX_ISLAND_EFFECTS-effect bitset limit")
+
+    # Build static if/elseif chain for _run_effect(i::Int32)
+    dispatch_expr = :(return nothing)
+    for k in n_effects:-1:1
+        eff_sym = effect_fn_names[k]
+        idx = Int32(k - 1)
+        dispatch_expr = Expr(
+            :if,
+            :(i == $idx),
+            quote
+                $eff_sym()
+                return nothing
+            end,
+            dispatch_expr,
+        )
+    end
+
+    return quote
+        @noinline function _run_effect(i::Int32)::Nothing
+            $dispatch_expr
+        end
+
+        @noinline function _rt_flush(bits::UInt64)::Nothing
+            prev = _STATE.observer
+            i = Int32(0)
+            while i < Int32($n_effects)
+                if ((bits >> i) & UInt64(1)) != UInt64(0)
+                    _STATE.observer = i
+                    _clear_observer_subs(~(UInt64(1) << i))
+                    _run_effect(i)
+                end
+                i += Int32(1)
+            end
+            _STATE.observer = prev
+            return nothing
+        end
+
+        @inline function _batch_start()::Nothing
+            _STATE.batch_depth += Int32(1)
+            return nothing
+        end
+
+        @inline function _batch_end()::Nothing
+            _STATE.batch_depth -= Int32(1)
+            if _STATE.batch_depth == Int32(0)
+                while _STATE.pending != UInt64(0)
+                    p = _STATE.pending
+                    _STATE.pending = UInt64(0)
+                    _rt_flush(p)
+                end
+            end
+            return nothing
         end
     end
-
-    return ReactiveRuntimeGlobals(
-        observer_idx,
-        batch_idx,
-        pending_idx,
-        nsig_idx,
-        neff_idx,
-        subs_base,
-    )
-end
-
-# ─── Tracking Bytecode (inline, no function call) ───
-# This is the ONE place we use raw bytecode — tracking must be inlined
-# for zero-overhead dependency recording. Everything else is Julia→WASM.
-
-"""
-    emit_tracking_bytecode(signal_subs_global, rt) -> Vector{UInt8}
-
-Inline bytecode before reading a signal in an effect/memo.
-Implements auto-tracking: if observer >= 0, set observer's bit in subs.
-
-This is inlined (not a function call) for zero overhead — matching
-Leptos where Track::track() is inlined by the Rust compiler.
-"""
-function emit_tracking_bytecode(
-    signal_subs_global::UInt32,
-    rt::ReactiveRuntimeGlobals,
-)::Vector{UInt8}
-    body = UInt8[]
-
-    # if current_observer >= 0
-    push!(body, 0x23) # global.get
-    append!(body, _WR.encode_leb128_unsigned(rt.current_observer))
-    push!(body, 0x41, 0x00) # i32.const 0
-    push!(body, 0x4e)       # i32.ge_s
-
-    push!(body, 0x04, 0x40) # if (void)
-
-    # subs |= (1_i64 << observer)
-    push!(body, 0x23) # global.get subs
-    append!(body, _WR.encode_leb128_unsigned(signal_subs_global))
-    push!(body, 0x42, 0x01) # i64.const 1
-    push!(body, 0x23)       # global.get observer
-    append!(body, _WR.encode_leb128_unsigned(rt.current_observer))
-    push!(body, 0xad) # i64.extend_i32_u
-    push!(body, 0x86) # i64.shl
-    push!(body, 0x84) # i64.or
-    push!(body, 0x24) # global.set subs
-    append!(body, _WR.encode_leb128_unsigned(signal_subs_global))
-
-    push!(body, 0x0b) # end if
-
-    return body
-end
-
-# ─── DOM Binding Effect Compilation ───
-
-"""
-    compile_text_binding_effect(signal_global, signal_subs_global, hk_global,
-                                 signal_kind, dom_imports, rt) -> Vector{UInt8}
-
-WASM function body for text content binding (pure WASM effect).
-Leptos equivalent: RenderEffect calling Rndr::set_text()
-"""
-function compile_text_binding_effect(
-    signal_global::UInt32,
-    signal_subs_global::UInt32,
-    hk_global::UInt32,
-    signal_kind::Symbol,
-    dom_imports::Dict{String, UInt32},
-    rt::ReactiveRuntimeGlobals,
-)::Vector{UInt8}
-    body = UInt8[]
-    append!(body, emit_tracking_bytecode(signal_subs_global, rt))
-
-    push!(body, 0x23) # global.get hk (externref)
-    append!(body, _WR.encode_leb128_unsigned(hk_global))
-
-    push!(body, 0x23) # global.get signal
-    append!(body, _WR.encode_leb128_unsigned(signal_global))
-
-    to_str = signal_kind == :f64 ?
-        dom_imports["f64_to_string"] :
-        signal_kind == :i32 ? dom_imports["i32_to_string"] : dom_imports["i64_to_string"]
-    push!(body, 0x10)
-    append!(body, _WR.encode_leb128_unsigned(to_str))
-
-    push!(body, 0x10)
-    append!(body, _WR.encode_leb128_unsigned(dom_imports["set_text_content"]))
-
-    push!(body, 0x0b)
-    return body
-end
-
-function compile_value_binding_effect(
-    signal_global::UInt32,
-    signal_subs_global::UInt32,
-    hk_global::UInt32,
-    signal_kind::Symbol,
-    dom_imports::Dict{String, UInt32},
-    rt::ReactiveRuntimeGlobals,
-)::Vector{UInt8}
-    body = UInt8[]
-    append!(body, emit_tracking_bytecode(signal_subs_global, rt))
-    push!(body, 0x23)
-    append!(body, _WR.encode_leb128_unsigned(hk_global))
-    push!(body, 0x23)
-    append!(body, _WR.encode_leb128_unsigned(signal_global))
-    to_str = signal_kind == :f64 ?
-        dom_imports["f64_to_string"] :
-        signal_kind == :i32 ? dom_imports["i32_to_string"] : dom_imports["i64_to_string"]
-    push!(body, 0x10)
-    append!(body, _WR.encode_leb128_unsigned(to_str))
-    push!(body, 0x10)
-    append!(body, _WR.encode_leb128_unsigned(dom_imports["set_value"]))
-    push!(body, 0x0b)
-    return body
-end
-
-function compile_class_binding_effect(
-    signal_global::UInt32,
-    signal_subs_global::UInt32,
-    hk_global::UInt32,
-    signal_kind::Symbol,
-    dom_imports::Dict{String, UInt32},
-    rt::ReactiveRuntimeGlobals,
-)::Vector{UInt8}
-    body = UInt8[]
-    append!(body, emit_tracking_bytecode(signal_subs_global, rt))
-    push!(body, 0x23)
-    append!(body, _WR.encode_leb128_unsigned(hk_global))
-    push!(body, 0x23)
-    append!(body, _WR.encode_leb128_unsigned(signal_global))
-    to_str = signal_kind == :f64 ?
-        dom_imports["f64_to_string"] :
-        signal_kind == :i32 ? dom_imports["i32_to_string"] : dom_imports["i64_to_string"]
-    push!(body, 0x10)
-    append!(body, _WR.encode_leb128_unsigned(to_str))
-    push!(body, 0x10)
-    append!(body, _WR.encode_leb128_unsigned(dom_imports["set_class_name"]))
-    push!(body, 0x0b)
-    return body
-end
-
-# ─── String Signal Text Binding Effect ───
-
-"""
-    compile_string_text_binding_effect(signal_global, signal_subs_global, hk_global,
-                                        str_text_import, rt) -> Vector{UInt8}
-
-WASM function body for string signal → DOM text binding.
-Reads the WasmGC string ref from the signal global, converts to externref
-via extern.convert_any, and passes to a deferred JS import that calls
-__tw.fromWasm and sets textContent.
-
-Leptos equivalent: RenderEffect calling Rndr::set_text() for a String signal
-"""
-function compile_string_text_binding_effect(
-    signal_global::UInt32,
-    signal_subs_global::UInt32,
-    hk_global::UInt32,
-    str_text_import::UInt32,
-    rt::ReactiveRuntimeGlobals,
-)::Vector{UInt8}
-    body = UInt8[]
-    append!(body, emit_tracking_bytecode(signal_subs_global, rt))
-
-    # Push args for str_text import: (node externref, string_ref externref)
-    push!(body, 0x23) # global.get hk (externref)
-    append!(body, _WR.encode_leb128_unsigned(hk_global))
-    push!(body, 0x23) # global.get signal (GC ref)
-    append!(body, _WR.encode_leb128_unsigned(signal_global))
-    push!(body, 0xfb, 0x1b) # extern.convert_any → externref
-    push!(body, 0x10)       # call str_text_import
-    append!(body, _WR.encode_leb128_unsigned(str_text_import))
-
-    push!(body, 0x0b)
-    return body
-end
-
-# ─── Memo Text Binding Effect ───
-
-"""
-    compile_memo_text_binding_effect(memo_func_idx, dep_subs_globals, hk_global,
-                                      memo_result_kind, dom_imports, rt;
-                                      memo_closure_global) -> Vector{UInt8}
-
-WASM function body for memo → DOM text binding (pure WASM effect).
-Tracks signal deps, calls memo function, converts result to string, sets text.
-Leptos equivalent: RenderEffect calling derived signal + Rndr::set_text()
-"""
-function compile_memo_text_binding_effect(
-    memo_func_idx::UInt32,
-    dep_subs_globals::Vector{UInt32},
-    hk_global::UInt32,
-    memo_result_kind::Symbol,
-    dom_imports::Dict{String, UInt32},
-    rt::ReactiveRuntimeGlobals;
-    memo_closure_global::Union{UInt32, Nothing} = nothing,
-)::Vector{UInt8}
-    body = UInt8[]
-
-    # 1. Track all signal dependencies
-    for subs_g in dep_subs_globals
-        append!(body, emit_tracking_bytecode(subs_g, rt))
-    end
-
-    # 2. Get target DOM node (push first for set_text_content args order: node, text)
-    push!(body, 0x23) # global.get hk
-    append!(body, _WR.encode_leb128_unsigned(hk_global))
-
-    # 3. Call memo function to get current value
-    if memo_closure_global !== nothing
-        push!(body, 0x23) # global.get memo_closure
-        append!(body, _WR.encode_leb128_unsigned(memo_closure_global))
-    end
-    push!(body, 0x10) # call memo
-    append!(body, _WR.encode_leb128_unsigned(memo_func_idx))
-
-    # 4. Convert result to string
-    to_str = memo_result_kind == :f64 ?
-        dom_imports["f64_to_string"] :
-        memo_result_kind == :i32 ?
-            dom_imports["i32_to_string"] :
-            dom_imports["i64_to_string"]
-    push!(body, 0x10)
-    append!(body, _WR.encode_leb128_unsigned(to_str))
-
-    # 5. Set text content
-    push!(body, 0x10)
-    append!(body, _WR.encode_leb128_unsigned(dom_imports["set_text_content"]))
-
-    push!(body, 0x0b)
-    return body
-end
-
-# ─── Flush Function ───
-
-"""
-    emit_rt_flush_function!(mod, rt, num_effects, num_signals,
-                             effect_table_idx, type_idx_void_void) -> UInt32
-
-Add _rt_flush(bits: i64) to the module. Iterates bits, for each set bit:
-1. Clear effect's subscriptions (dynamic dep cleanup)
-2. Set current_observer for auto-tracking
-3. Call effect via call_indirect
-
-Leptos equivalent: effect task wakeup → update_if_necessary → re-run
-"""
-function emit_rt_flush_function!(
-    mod::_WR.WasmModule,
-    rt::ReactiveRuntimeGlobals,
-    num_effects::Int,
-    num_signals::Int,
-    effect_table_idx::UInt32,
-    type_idx_void_void::UInt32,
-)::UInt32
-    body = UInt8[]
-
-    # Params: local 0 = bits (i64)
-    # Locals: local 1 = i (i32), local 2 = prev_observer (i32)
-
-    # Save observer
-    push!(body, 0x23)
-    append!(body, _WR.encode_leb128_unsigned(rt.current_observer))
-    push!(body, 0x21, 0x02)
-
-    # i = 0
-    push!(body, 0x41, 0x00)
-    push!(body, 0x21, 0x01)
-
-    # loop
-    push!(body, 0x03, 0x40)
-
-    # if i >= num_effects: break
-    push!(body, 0x20, 0x01)
-    push!(body, 0x41)
-    append!(body, _WR.encode_leb128_signed(Int32(num_effects)))
-    push!(body, 0x4e)       # i32.ge_s
-    push!(body, 0x0d, 0x01) # br_if 1
-
-    # check bit: (bits >> i) & 1
-    push!(body, 0x20, 0x00) # bits
-    push!(body, 0x20, 0x01) # i
-    push!(body, 0xad)       # i64.extend_i32_u
-    push!(body, 0x88)       # i64.shr_u
-    push!(body, 0x42, 0x01) # i64.const 1
-    push!(body, 0x83)       # i64.and
-    push!(body, 0xa7)       # i32.wrap_i64
-
-    push!(body, 0x04, 0x40) # if (bit set)
-
-    # Set observer = i
-    push!(body, 0x20, 0x01)
-    push!(body, 0x24)
-    append!(body, _WR.encode_leb128_unsigned(rt.current_observer))
-
-    # Clear this effect's subs from all signals: subs_s &= ~(1<<i)
-    for s in 0:(num_signals - 1)
-        sg = rt.signal_subs_base + UInt32(s)
-        push!(body, 0x23)
-        append!(body, _WR.encode_leb128_unsigned(sg))
-        push!(body, 0x42, 0x01)
-        push!(body, 0x20, 0x01)
-        push!(body, 0xad)
-        push!(body, 0x86)       # i64.shl
-        push!(body, 0x42, 0x7f) # i64.const -1
-        push!(body, 0x85)       # xor → ~(1<<i)
-        push!(body, 0x83)       # and
-        push!(body, 0x24)
-        append!(body, _WR.encode_leb128_unsigned(sg))
-    end
-
-    # Call effect via call_indirect
-    push!(body, 0x20, 0x01)
-    push!(body, 0x11) # call_indirect
-    append!(body, _WR.encode_leb128_unsigned(type_idx_void_void))
-    append!(body, _WR.encode_leb128_unsigned(effect_table_idx))
-
-    push!(body, 0x0b) # end if
-
-    # i += 1
-    push!(body, 0x20, 0x01)
-    push!(body, 0x41, 0x01)
-    push!(body, 0x6a)
-    push!(body, 0x21, 0x01)
-
-    push!(body, 0x0c, 0x00) # br 0 (continue)
-    push!(body, 0x0b)       # end loop
-
-    # Restore observer
-    push!(body, 0x20, 0x02)
-    push!(body, 0x24)
-    append!(body, _WR.encode_leb128_unsigned(rt.current_observer))
-
-    push!(body, 0x0b) # end function
-
-    func_idx = _WR.add_function!(
-        mod,
-        _WR.WasmValType[_WR.I64],
-        _WR.WasmValType[],
-        _WR.WasmValType[_WR.I32, _WR.I32],
-        body,
-    )
-    _WR.add_export!(mod, "_rt_flush", 0, func_idx)
-
-    return func_idx
-end
-
-# ─── Batch Start/End Bytecode (inline in handler wrappers) ───
-
-function emit_rt_batch_start_bytecode(rt::ReactiveRuntimeGlobals)::Vector{UInt8}
-    body = UInt8[]
-    push!(body, 0x23)
-    append!(body, _WR.encode_leb128_unsigned(rt.batch_depth))
-    push!(body, 0x41, 0x01)
-    push!(body, 0x6a) # i32.add
-    push!(body, 0x24)
-    append!(body, _WR.encode_leb128_unsigned(rt.batch_depth))
-    return body
-end
-
-function emit_rt_batch_end_bytecode(
-    rt::ReactiveRuntimeGlobals,
-    flush_func_idx::UInt32,
-)::Vector{UInt8}
-    body = UInt8[]
-
-    # batch_depth -= 1
-    push!(body, 0x23)
-    append!(body, _WR.encode_leb128_unsigned(rt.batch_depth))
-    push!(body, 0x41, 0x01)
-    push!(body, 0x6b) # i32.sub
-    push!(body, 0x24)
-    append!(body, _WR.encode_leb128_unsigned(rt.batch_depth))
-
-    # if batch_depth == 0
-    push!(body, 0x23)
-    append!(body, _WR.encode_leb128_unsigned(rt.batch_depth))
-    push!(body, 0x45) # i32.eqz
-
-    push!(body, 0x04, 0x40) # if
-
-    # while pending != 0: flush(pending); pending = 0
-    push!(body, 0x03, 0x40) # loop
-    push!(body, 0x23)
-    append!(body, _WR.encode_leb128_unsigned(rt.pending_effects))
-    push!(body, 0x50)       # i64.eqz
-    push!(body, 0x0d, 0x01) # br_if 1 (exit loop)
-
-    push!(body, 0x23)
-    append!(body, _WR.encode_leb128_unsigned(rt.pending_effects))
-    push!(body, 0x42, 0x00) # i64.const 0
-    push!(body, 0x24)
-    append!(body, _WR.encode_leb128_unsigned(rt.pending_effects))
-    push!(body, 0x10) # call flush
-    append!(body, _WR.encode_leb128_unsigned(flush_func_idx))
-
-    push!(body, 0x0c, 0x00) # br 0
-    push!(body, 0x0b)       # end loop
-
-    push!(body, 0x0b) # end if
-
-    return body
-end
-
-# ─── Show Effect Compilation ───
-
-"""
-    compile_show_effect(condition_func_idx, prev_vis_global, dep_subs_globals,
-                         hk_global, frag_global, dom_imports, rt;
-                         fb_hk_global, fb_frag_global) -> Vector{UInt8}
-
-Compile a WASM Show effect (pure WASM, Leptos-style).
-
-1. Tracks signal deps
-2. Calls condition WASM function
-3. Compares with previous visibility
-4. Calls show_swap/show_swap_fb import for DOM node movement
-
-Leptos equivalent: RenderEffect on Either<A, B>
-"""
-function compile_show_effect(
-    condition_func_idx::UInt32,
-    prev_vis_global::UInt32,
-    dep_subs_globals::Vector{UInt32},
-    hk_global::UInt32,
-    frag_global::UInt32,
-    dom_imports::Dict{String, UInt32},
-    rt::ReactiveRuntimeGlobals;
-    fb_hk_global::Union{UInt32, Nothing} = nothing,
-    fb_frag_global::Union{UInt32, Nothing} = nothing,
-)::Vector{UInt8}
-    body = UInt8[]
-
-    # 1. Track all signal dependencies
-    for subs_g in dep_subs_globals
-        append!(body, emit_tracking_bytecode(subs_g, rt))
-    end
-
-    # 2. Call condition → i32 (0 or non-zero), normalize to 0/1
-    push!(body, 0x10) # call
-    append!(body, _WR.encode_leb128_unsigned(condition_func_idx))
-    push!(body, 0x41, 0x00) # i32.const 0
-    push!(body, 0x47)       # i32.ne
-
-    # Store in local 0
-    push!(body, 0x21, 0x00)
-
-    # 3. Compare with previous: if same, return early
-    push!(body, 0x20, 0x00)
-    push!(body, 0x23)
-    append!(body, _WR.encode_leb128_unsigned(prev_vis_global))
-    push!(body, 0x46)       # i32.eq
-    push!(body, 0x04, 0x40) # if (same → skip)
-    push!(body, 0x0f)       # return
-    push!(body, 0x0b)       # end if
-
-    # 4. Update previous visibility
-    push!(body, 0x20, 0x00)
-    push!(body, 0x24)
-    append!(body, _WR.encode_leb128_unsigned(prev_vis_global))
-
-    # 5. Swap DOM
-    has_fallback = fb_hk_global !== nothing && fb_frag_global !== nothing
-
-    if has_fallback
-        push!(body, 0x23)
-        append!(body, _WR.encode_leb128_unsigned(hk_global))
-        push!(body, 0x23)
-        append!(body, _WR.encode_leb128_unsigned(frag_global))
-        push!(body, 0x23)
-        append!(body, _WR.encode_leb128_unsigned(fb_hk_global))
-        push!(body, 0x23)
-        append!(body, _WR.encode_leb128_unsigned(fb_frag_global))
-        push!(body, 0x20, 0x00)
-        push!(body, 0x10)
-        append!(body, _WR.encode_leb128_unsigned(dom_imports["show_swap_fb"]))
-    else
-        push!(body, 0x23)
-        append!(body, _WR.encode_leb128_unsigned(hk_global))
-        push!(body, 0x23)
-        append!(body, _WR.encode_leb128_unsigned(frag_global))
-        push!(body, 0x20, 0x00)
-        push!(body, 0x10)
-        append!(body, _WR.encode_leb128_unsigned(dom_imports["show_swap"]))
-    end
-
-    push!(body, 0x0b)
-    return body
-end
-
-# ─── For Effect Compilation ───
-
-"""
-    compile_for_effect(dep_subs_globals, container_global, for_update_import, rt) -> Vector{UInt8}
-
-Compile a WASM For() list effect (pure WASM, Leptos-style).
-
-1. Tracks signal deps (same signals the memo/signal reads)
-2. Calls for_update import with the container element (externref)
-
-The JS import handles DOM reconciliation: calls the memo, reads items
-via bridge exports, and rebuilds the container innerHTML.
-
-Leptos equivalent: RenderEffect on Keyed list (signal → diff → DOM ops)
-"""
-function compile_for_effect(
-    dep_subs_globals::Vector{UInt32},
-    container_global::UInt32,
-    for_update_import::UInt32,
-    rt::ReactiveRuntimeGlobals,
-)::Vector{UInt8}
-    body = UInt8[]
-
-    # 1. Track all signal dependencies
-    for subs_g in dep_subs_globals
-        append!(body, emit_tracking_bytecode(subs_g, rt))
-    end
-
-    # 2. Call for_update import with container externref
-    push!(body, 0x23) # global.get $for_container
-    append!(body, _WR.encode_leb128_unsigned(container_global))
-    push!(body, 0x10) # call $for_update_import
-    append!(body, _WR.encode_leb128_unsigned(for_update_import))
-
-    push!(body, 0x0b) # end
-    return body
 end
