@@ -73,91 +73,112 @@
   --radius: 0.625rem;
 }
 
-/* ── Crisp Light (#fafafa / #ffffff) & Sleek Dark (#0a0a0c / #141417) ───── */
+/* ── GroupTherapy Flagship: Basis Clean + SpaceStation Surfaces + Snapshot Craft ── */
 @layer base {
   :root {
-    --bg: #fafafa;
+    /* Subtle sunlit paper canvas + pure white elevated island surfaces */
+    --bg: #f6f5f1;
     --surface: #ffffff;
-    --surface-2: #f1f1f4;
-    --stage-bg: #f6f6f8;
-    --text: #18181b;
-    --text-2: rgba(24, 24, 27, 0.66);
-    --text-3: rgba(24, 24, 27, 0.45);
-    --hairline: rgba(0, 0, 0, 0.08);
-    --hairline-strong: rgba(0, 0, 0, 0.16);
+    --surface-2: #eae8e1;
+    --stage-bg: #f1efe8;
+    /* Strict WCAG AA/AAA ink hierarchy: 16.9:1 / 10.9:1 / 7.2:1 on --bg */
+    --text: #141413;
+    --text-2: #373735;
+    --text-3: #52524e;
+    /* Crisp unmistakable hairlines & strong borders */
+    --hairline: rgba(20, 20, 19, 0.14);
+    --hairline-strong: rgba(20, 20, 19, 0.28);
 
-    /* Accents: Julia Green + Julia Blue + Purple */
+    /* Accents: Julia Green (5.5:1 on --bg, 6.0:1 on --surface) + Julia Blue */
     --julia-red: #cb3c33;
     --julia-purple: #9558b2;
     --julia-blue: #4063d8;
     --julia-green: #389826;
-    --accent: #2d7d1e;
-    --accent-hover: #246218;
-    --accent-soft: rgba(56, 152, 38, 0.10);
-    --accent-edge: rgba(56, 152, 38, 0.24);
-    --accent-secondary: #4063d8;
-    --accent-secondary-soft: rgba(64, 99, 216, 0.09);
+    --accent: #1c7322;
+    --accent-hover: #155a1a;
+    --accent-on: #ffffff;
+    --accent-soft: #e6f4e7;
+    --accent-edge: rgba(28, 115, 34, 0.36);
+    --accent-secondary: #3454c4;
+    --accent-secondary-soft: rgba(52, 84, 196, 0.11);
+    --accent-secondary-edge: rgba(52, 84, 196, 0.34);
 
     /* .jl wordmark tri-colors */
-    --jl-dot: #4063d8;
-    --jl-j: #9558b2;
-    --jl-l: #cb3c33;
+    --jl-dot: #3454c4;
+    --jl-j: #8448a3;
+    --jl-l: #c4362d;
 
-    /* Controls & frosted header */
-    --pill-bg: rgba(0, 0, 0, 0.045);
-    --pill-edge: rgba(0, 0, 0, 0.08);
-    --pill-hover: rgba(0, 0, 0, 0.07);
-    --pill-on-bg: #18181b;
+    /* Tactile raised controls & frosted header */
+    --pill-bg: #ffffff;
+    --pill-edge: rgba(20, 20, 19, 0.26);
+    --pill-hover: #eeece5;
+    --pill-shadow: 0 1px 2px rgba(20, 20, 19, 0.06);
+    --nav-hover: rgba(20, 20, 19, 0.08);
+    --pill-on-bg: #141413;
     --pill-on-text: #ffffff;
-    --header-bg: rgba(250, 250, 250, 0.80);
+    --header-bg: rgba(246, 245, 241, 0.88);
 
-    /* Dark code surface */
-    --media-bg: #f1f1f4;
-    --code-bg: #18181b;
-    --code-text: #f4f4f5;
+    /* Dark code surface with crisp framing */
+    --media-bg: #eae8e1;
+    --code-bg: #14171f;
+    --code-text: #f3f5f8;
+    --code-border: rgba(20, 20, 19, 0.24);
 
-    /* Subtle elevation */
-    --shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
-    --shadow-lift: 0 6px 20px rgba(0, 0, 0, 0.08);
-    --focus: rgba(56, 152, 38, 0.85);
+    /* Stage geometry & directional elevation */
+    --stage-radius: 0.875rem;
+    --stage-border: rgba(20, 20, 19, 0.16);
+    --shadow: 0 1px 2px rgba(20, 20, 19, 0.06), 0 6px 18px rgba(20, 20, 19, 0.05);
+    --shadow-lift: 0 8px 24px rgba(20, 20, 19, 0.12);
+    --focus: #1c7322;
   }
 
   .dark {
-    --bg: #0a0a0c;
-    --surface: #141417;
-    --surface-2: #202026;
-    --stage-bg: #111114;
-    --text: #f5f5f7;
-    --text-2: rgba(245, 245, 247, 0.66);
-    --text-3: rgba(245, 245, 247, 0.44);
-    --hairline: rgba(255, 255, 255, 0.09);
-    --hairline-strong: rgba(255, 255, 255, 0.18);
+    /* Deep slate-obsidian canvas + clearly lifted island surfaces */
+    --bg: #0c0e13;
+    --surface: #181c26;
+    --surface-2: #242a38;
+    --stage-bg: #1e2330;
+    /* Strict WCAG AA/AAA ink hierarchy: 17.8:1 / 12.5:1 / 7.5:1 on --bg */
+    --text: #f5f6f8;
+    --text-2: #cbd0da;
+    --text-3: #99a2b2;
+    --hairline: rgba(245, 246, 248, 0.15);
+    --hairline-strong: rgba(245, 246, 248, 0.29);
 
-    --accent: #52c43b;
-    --accent-hover: #64d44d;
-    --accent-soft: rgba(82, 196, 59, 0.14);
-    --accent-edge: rgba(82, 196, 59, 0.30);
-    --accent-secondary: #7b99f7;
-    --accent-secondary-soft: rgba(123, 153, 247, 0.14);
+    /* Accents: High-contrast Julia Green & Julia Blue (no neon glare) */
+    --accent: #4ad05d;
+    --accent-hover: #6be07b;
+    --accent-btn-bg: #3ec252;
+    --accent-btn-hover: #52d265;
+    --accent-on: #041a07;
+    --accent-soft: rgba(74, 208, 93, 0.15);
+    --accent-edge: rgba(74, 208, 93, 0.42);
+    --accent-secondary: #85a2ff;
+    --accent-secondary-soft: rgba(133, 162, 255, 0.16);
+    --accent-secondary-edge: rgba(133, 162, 255, 0.42);
 
-    --jl-dot: #7b99f7;
-    --jl-j: #b88fd4;
-    --jl-l: #e97f76;
+    --jl-dot: #85a2ff;
+    --jl-j: #c296df;
+    --jl-l: #f0867d;
 
-    --pill-bg: rgba(255, 255, 255, 0.07);
-    --pill-edge: rgba(255, 255, 255, 0.12);
-    --pill-hover: rgba(255, 255, 255, 0.11);
-    --pill-on-bg: #f5f5f7;
-    --pill-on-text: #0a0a0c;
-    --header-bg: rgba(10, 10, 12, 0.78);
+    --pill-bg: #202635;
+    --pill-edge: rgba(245, 246, 248, 0.28);
+    --pill-hover: #2b3244;
+    --pill-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+    --nav-hover: rgba(245, 246, 248, 0.10);
+    --pill-on-bg: #f5f6f8;
+    --pill-on-text: #0c0e13;
+    --header-bg: rgba(12, 14, 19, 0.88);
 
-    --media-bg: #111114;
-    --code-bg: #121215;
-    --code-text: #f4f4f5;
+    --media-bg: #12151d;
+    --code-bg: #11141c;
+    --code-text: #f3f5f8;
+    --code-border: rgba(245, 246, 248, 0.22);
 
-    --shadow: 0 1px 2px rgba(0, 0, 0, 0.30);
-    --shadow-lift: 0 10px 28px rgba(0, 0, 0, 0.50);
-    --focus: rgba(82, 196, 59, 0.90);
+    --stage-border: rgba(245, 246, 248, 0.18);
+    --shadow: 0 2px 12px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+    --shadow-lift: 0 12px 32px rgba(0, 0, 0, 0.60);
+    --focus: #4ad05d;
   }
 
   html,
@@ -165,6 +186,20 @@
     background-color: var(--bg);
     overscroll-behavior: none;
     min-height: 100%;
+  }
+
+  html:not(.dark) body {
+    background-image:
+      radial-gradient(960px 460px at 10% -12%, rgba(56, 152, 38, 0.055), transparent 60%),
+      radial-gradient(840px 420px at 92% -10%, rgba(52, 84, 196, 0.045), transparent 58%);
+    background-repeat: no-repeat;
+  }
+
+  html.dark body {
+    background-image:
+      radial-gradient(960px 460px at 10% -12%, rgba(74, 208, 93, 0.085), transparent 60%),
+      radial-gradient(840px 420px at 92% -10%, rgba(133, 162, 255, 0.075), transparent 58%);
+    background-repeat: no-repeat;
   }
 
   html.dark { color-scheme: dark; }
@@ -185,7 +220,7 @@
   }
 
   ::selection {
-    background: color-mix(in oklab, var(--accent) 20%, transparent);
+    background: color-mix(in oklab, var(--accent) 24%, transparent);
   }
 
   button { cursor: pointer; }
@@ -202,7 +237,7 @@
   }
 }
 
-/* ── Component System (Crisp Apple-Clean Minimalism) ────────────────────── */
+/* ── Component System (GroupTherapy Flagship) ───────────────────────────── */
 @layer components {
   .tv-ease {
     transition-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -230,7 +265,7 @@
   .tv-eyebrow {
     font-family: var(--font-mono);
     font-size: 0.75rem;
-    font-weight: 500;
+    font-weight: 600;
     letter-spacing: 0.02em;
     color: var(--text-3);
   }
@@ -242,46 +277,49 @@
   }
   .tv-link {
     color: var(--accent);
-    text-decoration: none;
+    text-decoration: underline;
+    text-decoration-color: var(--accent-edge);
+    text-underline-offset: 3px;
+    text-decoration-thickness: 1.5px;
     font-weight: 500;
+    transition: text-decoration-color 150ms ease, color 150ms ease;
   }
   .tv-link:hover {
-    text-decoration: underline;
-    text-underline-offset: 3px;
+    text-decoration-color: var(--accent);
   }
   .tv-code {
     font-family: var(--font-mono);
     font-size: 0.85em;
     color: var(--text);
     background: var(--surface-2);
-    border: 1px solid var(--hairline);
-    padding: 0.1em 0.4em;
+    border: 1px solid var(--hairline-strong);
+    padding: 0.1em 0.42em;
     border-radius: 0.375rem;
   }
 
-  /* Quiet badges */
+  /* Crisp legible badges */
   .tv-badge {
     display: inline-flex;
     align-items: center;
     gap: 0.35rem;
-    height: 1.5rem;
-    padding: 0 0.625rem;
+    height: 1.6rem;
+    padding: 0 0.68rem;
     border-radius: 9999px;
     background: var(--accent-soft);
     box-shadow: inset 0 0 0 1px var(--accent-edge);
     color: var(--accent);
     font-family: var(--font-mono);
-    font-size: 0.7rem;
-    font-weight: 500;
+    font-size: 0.72rem;
+    font-weight: 600;
     white-space: nowrap;
   }
   .tv-badge-secondary {
     background: var(--accent-secondary-soft);
-    box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--accent-secondary) 26%, transparent);
+    box-shadow: inset 0 0 0 1px var(--accent-secondary-edge);
     color: var(--accent-secondary);
   }
 
-  /* Clean borderless navbar links with subtle pill hover fill & accent active highlight */
+  /* Clean borderless navbar links with high-contrast text & subtle pill hover */
   .tv-nav-link {
     display: inline-flex;
     align-items: center;
@@ -299,14 +337,15 @@
     transition: background-color 150ms ease, color 150ms ease;
   }
   .tv-nav-link:hover {
-    background: var(--pill-hover);
+    background: var(--nav-hover);
     color: var(--text);
   }
   .tv-nav-link-on,
   .tv-nav-link-on:hover {
     background: var(--accent-soft);
+    box-shadow: inset 0 0 0 1px var(--accent-edge);
     color: var(--accent);
-    font-weight: 500;
+    font-weight: 600;
   }
 
   /* Borderless icon button for navbar utility icons (GitHub, theme toggle, mobile menu) */
@@ -325,21 +364,21 @@
     transition: background-color 150ms ease, color 150ms ease;
   }
   .tv-icon-btn:hover {
-    background: var(--pill-hover);
+    background: var(--nav-hover);
     color: var(--text);
   }
 
-  /* Action pills for CTAs & interactive island controls */
+  /* Tactile raised action pills for CTAs & interactive island controls */
   .tv-pill {
     display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: 0.45rem;
-    height: 2.3rem;
-    padding: 0 1.05rem;
+    height: 2.35rem;
+    padding: 0 1.1rem;
     border-radius: 9999px;
     background: var(--pill-bg);
-    box-shadow: inset 0 0 0 1px var(--pill-edge);
+    box-shadow: inset 0 0 0 1px var(--pill-edge), var(--pill-shadow);
     color: var(--text);
     font-size: 0.875rem;
     font-weight: 500;
@@ -348,10 +387,13 @@
     white-space: nowrap;
     transition: background 150ms, color 150ms, box-shadow 150ms, transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
   }
-  .tv-pill:hover { background: var(--pill-hover); }
+  .tv-pill:hover {
+    background: var(--pill-hover);
+    box-shadow: inset 0 0 0 1px var(--hairline-strong), var(--pill-shadow);
+  }
   .tv-pill:active { transform: scale(0.98); }
-  .tv-pill-icon { width: 2.3rem; padding: 0; }
-  .tv-pill-sm { height: 1.9rem; padding: 0 0.78rem; font-size: 0.8125rem; }
+  .tv-pill-icon { width: 2.6rem; height: 2.6rem; padding: 0; font-weight: 600; }
+  .tv-pill-sm { height: 1.95rem; padding: 0 0.8rem; font-size: 0.8125rem; }
 
   .tv-pill-on,
   .tv-pill-on:hover {
@@ -361,29 +403,27 @@
   }
 
   .tv-pill-accent {
-    background: var(--accent);
-    color: #ffffff;
-    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.06);
-  }
-  .dark .tv-pill-accent {
-    color: #071305;
+    background: var(--accent-btn-bg, var(--accent));
+    color: var(--accent-on);
     font-weight: 600;
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12), var(--pill-shadow);
   }
   .tv-pill-accent:hover {
-    background: var(--accent-hover);
+    background: var(--accent-btn-hover, var(--accent-hover));
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.16), var(--pill-shadow);
   }
 
-  /* Single-level surface stage for live @island demos (never nested inside another card!) */
+  /* Elevated island stage for live @island demos */
   .tv-stage {
-    border-radius: 0.625rem;
+    border-radius: var(--stage-radius);
     background: var(--surface);
-    border: 1px solid var(--hairline);
+    border: 1px solid var(--stage-border);
     box-shadow: var(--shadow);
   }
 
-  /* Subtle sub-row surface inside complex islands */
+  /* Crisp sub-row surface inside complex islands */
   .tv-control-surface {
-    border-radius: 0.5rem;
+    border-radius: 0.625rem;
     background: var(--stage-bg);
     border: 1px solid var(--hairline);
   }
@@ -396,7 +436,7 @@
     box-shadow: var(--shadow-lift);
   }
 
-  /* Flat hairline section divider */
+  /* Clean hairline section divider */
   .tv-divider {
     border-top: 1px solid var(--hairline);
   }
@@ -412,8 +452,8 @@
     gap: 0.45rem;
     font-family: var(--font-mono);
     font-size: 0.78rem;
-    font-weight: 500;
-    color: var(--text-3);
+    font-weight: 600;
+    color: var(--text-2);
     cursor: pointer;
     user-select: none;
     transition: color 150ms;
@@ -437,15 +477,16 @@
 
   /* Collapsible callout */
   .tv-note {
-    border-radius: 0.625rem;
-    background: var(--stage-bg);
-    border: 1px solid var(--hairline);
+    border-radius: 0.75rem;
+    background: var(--surface);
+    border: 1px solid var(--hairline-strong);
+    box-shadow: var(--pill-shadow);
   }
   .tv-note > summary {
     list-style: none;
     cursor: pointer;
-    padding: 0.8rem 1.1rem;
-    font-weight: 500;
+    padding: 0.85rem 1.1rem;
+    font-weight: 600;
     font-size: 0.9rem;
     color: var(--text);
     display: flex;
@@ -456,8 +497,8 @@
   .tv-note > summary::before {
     content: "Note";
     font-family: var(--font-mono);
-    font-size: 0.68rem;
-    font-weight: 600;
+    font-size: 0.7rem;
+    font-weight: 700;
     letter-spacing: 0.08em;
     text-transform: uppercase;
     color: var(--accent);
@@ -487,9 +528,9 @@
     text-align: left;
     font-weight: 600;
     font-size: 0.8rem;
-    color: var(--text-3);
+    color: var(--text);
     padding: 0.65rem 0.75rem;
-    border-bottom: 1px solid var(--hairline-strong);
+    border-bottom: 1.5px solid var(--hairline-strong);
     vertical-align: bottom;
   }
   .tv-table td {
@@ -510,12 +551,13 @@
   .tv-pre {
     background: var(--code-bg);
     color: var(--code-text);
-    border-radius: 0.625rem;
+    border-radius: var(--stage-radius);
     padding: 1.15rem 1.35rem;
     overflow-x: auto;
     font-size: 0.8125rem;
     line-height: 1.7;
-    border: 1px solid var(--hairline);
+    border: 1px solid var(--code-border);
+    box-shadow: var(--shadow);
   }
 }
 
@@ -524,7 +566,7 @@
   html { scroll-behavior: auto; }
 }
 
-/* ── Unlayered Prism Overrides & Copy Badge ─────────────────────────────── */
+/* ── Unlayered Prism Overrides & High-Contrast Syntax Tokens ────────────── */
 .tv-pre code[class*="language-"],
 .tv-pre code {
   background: none;
@@ -535,6 +577,7 @@
   padding: 0;
   text-shadow: none;
   white-space: pre;
+  color: var(--code-text);
 }
 
 pre.tv-pre[class*="language-"] {
@@ -542,13 +585,33 @@ pre.tv-pre[class*="language-"] {
   color: var(--code-text);
   padding: 1.15rem 1.35rem;
   padding-right: 4.75rem;
-  border-radius: 0.625rem;
+  border-radius: var(--stage-radius);
   font-size: 0.8125rem;
   line-height: 1.7;
   text-shadow: none;
   margin: 0;
-  border: 1px solid var(--hairline);
+  border: 1px solid var(--code-border);
+  box-shadow: var(--shadow);
 }
+
+/* Jewel-bright high-contrast Julia syntax palette (>= 6.5:1 on --code-bg) */
+.tv-pre .token.comment,
+.tv-pre .token.prolog,
+.tv-pre .token.doctype,
+.tv-pre .token.cdata { color: #9aa5b8; font-style: italic; }
+.tv-pre .token.punctuation { color: #cbd5e1; }
+.tv-pre .token.operator { color: #93c5fd; background: none; }
+.tv-pre .token.keyword { color: #f472b6; font-weight: 500; }
+.tv-pre .token.function { color: #7dd3fc; }
+.tv-pre .token.string,
+.tv-pre .token.char { color: #86efac; }
+.tv-pre .token.number,
+.tv-pre .token.boolean { color: #fcd34d; }
+.tv-pre .token.builtin,
+.tv-pre .token.class-name,
+.tv-pre .token.symbol { color: #c4b5fd; }
+.tv-pre .token.macro,
+.tv-pre .token.important { color: #fb923c; }
 
 .tv-pre-scroll {
   max-height: 28rem;
@@ -560,11 +623,14 @@ pre.tv-pre[class*="language-"] {
   top: 0.7rem;
   right: 0.7rem;
   z-index: 1;
-  background: rgba(255, 255, 255, 0.10);
-  color: #f4f4f5;
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.14);
+  color: #f8fafc;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.28);
 }
-.tv-copy:hover { background: rgba(255, 255, 255, 0.18); }
+.tv-copy:hover {
+  background: rgba(255, 255, 255, 0.24);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.42);
+}
 .tv-copy .tv-copy-done { display: none; }
 .tv-copy[data-copied] .tv-copy-idle { display: none; }
 .tv-copy[data-copied] .tv-copy-done { display: inline; }
@@ -579,19 +645,20 @@ pre.tv-pre[class*="language-"] {
 }
 .tv-search {
   width: 100%;
-  height: 2.6rem;
+  height: 2.65rem;
   padding: 0 0.95rem;
-  border-radius: 0.5rem;
+  border-radius: 0.625rem;
   background: var(--surface);
   color: var(--text);
   font-size: 0.9rem;
   border: 1px solid var(--hairline-strong);
+  box-shadow: var(--pill-shadow);
   outline: none;
   transition: border-color 150ms, box-shadow 150ms;
 }
 .tv-search::placeholder { color: var(--text-3); }
 .tv-search:focus {
-  border-color: var(--accent);
+  border-color: var(--focus);
   box-shadow: 0 0 0 2px var(--accent-soft);
 }
 
@@ -619,13 +686,15 @@ pre.tv-pre[class*="language-"] {
 }
 .tv-api-kind {
   font-family: var(--font-mono);
-  font-size: 0.6875rem;
+  font-size: 0.7rem;
+  font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.08em;
-  padding: 0.15rem 0.55rem;
+  padding: 0.18rem 0.58rem;
   border-radius: 9999px;
-  color: var(--text-3);
+  color: var(--text-2);
   background: var(--surface-2);
+  border: 1px solid var(--hairline);
 }
 
 /* Long identifiers wrap cleanly on narrow viewports */

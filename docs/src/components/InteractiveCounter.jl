@@ -31,7 +31,7 @@
         ),
         Span(
             :class =>
-                "inline-flex items-center gap-1.5 text-xs font-mono px-3.5 py-1.5 rounded-full bg-[var(--surface)] shadow-[inset_0_0_0_1px_var(--hairline)] tv-muted",
+                "inline-flex items-center gap-1.5 text-xs font-mono font-medium px-3.5 py-1.5 rounded-full bg-[var(--stage-bg)] shadow-[inset_0_0_0_1px_var(--hairline-strong)] text-[var(--text-2)]",
             "doubled ",
             Span(:class => "tv-accent font-semibold tabular-nums", doubled),
         ),
