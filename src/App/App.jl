@@ -498,6 +498,7 @@ function compile_interactive_components(
     app::App;
     for_build::Bool = false,
     optimize_wasm::Bool = false,
+    opt_level::Symbol = :Os,
 )::Vector{CompiledInteractive}
     compiled = CompiledInteractive[]
 
@@ -547,6 +548,7 @@ function compile_interactive_components(
                     compile_island,
                     island_name;
                     optimize_wasm = optimize_wasm,
+                    opt_level = opt_level,
                     wasm_out_path = wasm_out_path,
                     wasm_url = wasm_url,
                 )
@@ -1356,14 +1358,15 @@ end
 # =============================================================================
 
 """
-    build(app::App; optimize_wasm::Bool = true)
+    build(app::App; optimize_wasm::Bool = true, opt_level::Symbol = :Os)
 
 Build a standalone interactive web app (HTML, CSS, and compiled WasmGC `@island`
 modules) from a Therapy.jl application. Optimizes WasmGC bundles with Binaryen
-`wasm-opt` by default; pass `optimize_wasm = false` (or `--no-optim` on the CLI)
-to skip optimization for faster local builds.
+`wasm-opt` by default (`opt_level = :Os`, or `:O3` / `:O2` / `:Oz`); pass
+`optimize_wasm = false` (or `--no-optim` on the CLI) to skip optimization for
+faster local builds.
 """
-function build(app::App; optimize_wasm::Bool = true)
+function build(app::App; optimize_wasm::Bool = true, opt_level::Symbol = :Os)
     println("\n━━━ Therapy.jl Standalone Build ━━━")
     println("Output: $(app.output_dir)")
 
@@ -1429,6 +1432,7 @@ function build(app::App; optimize_wasm::Bool = true)
         app;
         for_build = true,
         optimize_wasm = optimize_wasm,
+        opt_level = opt_level,
     )
 
     # Build pages

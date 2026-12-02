@@ -124,6 +124,11 @@ end
         # :visible uses window.TherapyObserve / IntersectionObserver
         @test occursin("TherapyObserve", vis_res.js)
         @test occursin("IntersectionObserver", vis_res.js)
+
+        # WasmTarget v0.7 native opt_level forwarding (:O3)
+        o3_res = compile_island(:AdvEagerIsland; optimize_wasm = true, opt_level = :O3)
+        @test o3_res.wasm_size > 0
+        @test o3_res.wasm_bytes[1:4] == UInt8[0x00, 0x61, 0x73, 0x6d]
     end
 
     @testset "External .wasm + WebAssembly.instantiateStreaming" begin

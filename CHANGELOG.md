@@ -1,5 +1,38 @@
 # Changelog
 
+## [0.4.0](https://github.com/GroupTherapyOrg/Therapy.jl/compare/v0.3.0...v0.4.0) (2026-12-02)
+
+### ⚠ BREAKING CHANGES
+
+* Upgraded WasmGC island compilation to require `WasmTarget = "0.7"` (Julia 1.12 or 1.13).
+
+### Features
+
+* **Generalized Keyed `For` WasmGC Reconciler:** Keyed lists (`For(rows; key = r -> r.id)`) now compile to a zero-allocation WasmGC longest-increasing-subsequence (LIS) reconciler over pre-parsed HTML `<template>` clones, supporting arbitrary multi-field structs, direct item closure captures (`() -> remove_row(row.id)`) via delegated `<tbody>` listeners, and optional batched row insertion.
+* **`create_selector` & `BindClass`:** O(1) reactive row selection (`create_selector(selected)` + `BindClass(is_selected, row.id, "danger", "")`) updates only the previously selected and newly selected DOM nodes.
+* **External `.wasm` Streaming Loader:** Production `build(app)` now emits standalone `.wasm` assets under `_therapy/islands/*.wasm` loaded via `WebAssembly.instantiateStreaming` instead of inlining base64/byte arrays into HTML.
+* **Island Hydration Strategies:** Added `@island hydrate = :eager | :idle | :visible` (`requestIdleCallback` for `:idle`, `IntersectionObserver` for `:visible`, immediate for `:eager`).
+* **Native `opt_level` Forwarding (`WasmTarget v0.7`):** Added `opt_level::Symbol = :Os` (`:Os` default, `:O3`, `:O2`, `:Oz`) to `compile_island`, `compile_interactive_components`, and `build(app)` using `WasmTarget v0.7`'s built-in `Binaryen_jll` pipeline.
+* **First-Class `App` `<head>` Metadata & Pure-Julia `preview()` Server:** Added `favicon`, `head_extra`, and `prism_languages` keyword arguments on `App(...)`, CLI `--port` / `--host` parsing, and `preview(app)` serving built static sites with `application/wasm` MIME.
+* **Multi-Word Dirty Effect Bitset & Diamond Memo Caching:** Replaced the 64-effect `UInt64` cap with a growable multi-word bitset (`Cap65Island` and `Cap130Island` compile and run cleanly) and added diamond memo dirty tracking so shared memos evaluate once per signal update.
+
+### Performance (`WasmTarget v0.7.0` + `Therapy.jl v0.4.0`)
+
+* **Keyed table speed:** `1.06x` Total Frame geometric mean (tied with hand-written VanillaJS across all 9 krausest operations) and `1.57 ms` / `15.23 ms` warmed CPU for 1k / 10k rows (`Per-row · -Os`).
+* **1,000-row Multibyte UTF-8 & Emoji churn:** `0.51 ms` CPU (`12.45 ms` total) via `WasmTarget v0.7`'s reusable `_codeUnitsCache` scratch buffer, down from `0.89 ms` on v0.6 (within 4% of UTF-16 VanillaJS at `0.49 ms`).
+* **32,000-float embedded LUT:** `240.4 KB` gzipped (`256.4 KB` raw `.wasm`), `50.4 ms` cold ready via `WasmTarget v0.7`'s passive `array.new_data` data segments, down from `317.1 KB` gz / `143.2 ms` on v0.6 (12.5% smaller gzipped than Pure JS at `274.7 KB` gz / `47.1 ms`).
+* **SSR + Island transfer:** `2.63 KB` total gzipped page payload (40 static sections + 1 interactive Counter island).
+
+### Bug Fixes
+
+* Preserve sibling static text around mixed reactive expressions (e.g., `P("pi(", limit, ") = ", doubled)`) by wrapping non-sole reactive children in dedicated hydration spans.
+* Fix client-side router rerun lifecycle and dark-mode/navigation cleanup across soft transitions.
+
+### Verification & Documentation
+
+* Added permanent seeded differential fuzzer (`test/test_keyed_for_fuzz.jl`, 480 randomized list mutations) and adversarial island suite (`test/test_adversarial_islands.jl`).
+* Added reproducible `benchmarks/` directory (`krausest_island.jl`, `verify_keyed_compliance.mjs`, `README.md`) and `/benchmarks/` docs page with continuous krausest-style heatmaps and honest trade-offs.
+
 ## [0.3.0](https://github.com/GroupTherapyOrg/Therapy.jl/compare/v0.2.6...v0.3.0) (2026-12-02)
 
 

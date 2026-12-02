@@ -922,7 +922,19 @@ let BENCH_TOGGLE_JS = """<script data-therapy-rerun>(function(){
                                 c("<template>"),
                                 " element, running zero-allocation diffing in WasmGC, and highlighting only the old and new selected rows in O(1) time via ",
                                 c("create_selector"),
-                                ".",
+                                ". On ",
+                                c("WasmTarget v0.7.0"),
+                                ", ",
+                                c("opt_level = :O3"),
+                                " is supported directly in ",
+                                c("compile_island"),
+                                " and ",
+                                c("to_js_string"),
+                                " reuses a cached UTF-16 buffer, bringing warmed ",
+                                c("Per-row · -Os"),
+                                " CPU to 1.57 ms (1k) / 15.23 ms (10k) and ",
+                                c("Batched · -O3"),
+                                " to 1.58 ms (1k) / 15.33 ms (10k).",
                             ),
                             P(
                                 Strong(
@@ -1154,8 +1166,10 @@ let BENCH_TOGGLE_JS = """<script data-therapy-rerun>(function(){
                     :class => sec_cls,
                     H2(:id => "stress-tests", :class => h2_cls, "Adversarial Stress Tests"),
                     p(
-                        "Standard benchmarks only tell part of the story. To avoid cherry-picking favorable tests, we designed four stress workloads specifically to test where WebAssembly string boundaries and compile-time static analysis struggle (Chromium 149, ",
+                        "Standard benchmarks only tell part of the story. To avoid cherry-picking favorable tests, we designed four stress workloads specifically to test where WebAssembly string boundaries, binary data encoding, and compile-time static analysis struggle (Chromium 149, ",
                         Strong(:class => "text-[var(--text)]", "15 trials"),
+                        ", refreshed on ",
+                        c("Therapy.jl v0.4.0 + WasmTarget v0.7.0"),
                         ").",
                     ),
                     Div(
@@ -1176,14 +1190,13 @@ let BENCH_TOGGLE_JS = """<script data-therapy-rerun>(function(){
                                     )),
                                     Td(
                                         c("vanillajs"),
-                                        ": 0.44 ms CPU",
+                                        ": 0.49 ms CPU",
                                         Br(),
-                                        c("solid"),
-                                        ": 1.09 ms CPU",
+                                        "(12.30 ms total)",
                                     ),
-                                    Td("0.89 ms CPU (15.57 ms total)"),
+                                    Td("0.51 ms CPU (12.45 ms total)"),
                                     Td(
-                                        "VanillaJS wins CPU by 2.02x because JS engines store strings as UTF-16 natively, whereas Julia's UTF-8 strings must be converted at the JS boundary. Therapy.jl still edges SolidJS by 18% on script time.",
+                                        "WasmTarget v0.7 reuses a cached UTF-16 scratch buffer (_codeUnitsCache) with zero per-call Wasm array allocations, cutting Therapy.jl CPU time from 0.89 ms on v0.6 down to 0.51 ms (within 4% of hand-written UTF-16 VanillaJS).",
                                     ),
                                 ),
                                 Tr(
@@ -1210,10 +1223,10 @@ let BENCH_TOGGLE_JS = """<script data-therapy-rerun>(function(){
                                     )),
                                     Td(c("solid"), ": 1,000-node dynamic chain in 66.8 ms"),
                                     Td(
-                                        "v0.4 lifts old 64-effect cap (65 and 130+ static effects pass); runtime loops unsupported",
+                                        "v0.4 lifts old 64-effect cap (65- and 130-effect islands pass); runtime loops unsupported",
                                     ),
                                     Td(
-                                        "Therapy.jl v0.4 tracks dirty effects with a growable multi-word bitset so large static islands compile cleanly, but SolidJS wins whenever signals must be created dynamically inside runtime loops.",
+                                        "Therapy.jl v0.4 tracks dirty effects with a growable multi-word bitset so large static islands (Cap65Island, Cap130Island) compile cleanly, but SolidJS wins whenever signals must be created dynamically inside runtime loops.",
                                     ),
                                 ),
                                 Tr(
@@ -1221,10 +1234,18 @@ let BENCH_TOGGLE_JS = """<script data-therapy-rerun>(function(){
                                         :class => "text-[var(--text)]",
                                         "Large Embedded Data (32,000-float table)",
                                     )),
-                                    Td("Pure JS: 115.9 KB gz, 89.5 ms ready"),
-                                    Td("WasmTarget v0.6: 317.1 KB gz, 143.2 ms ready"),
                                     Td(
-                                        "Plain JS compresses 2.7x smaller and starts 54 ms faster for large constant numeric arrays embedded in code, until WasmTarget stores constant arrays in passive binary data segments (array.new_data) instead of initialization instructions.",
+                                        "Pure JS: 274.7 KB gz",
+                                        Br(),
+                                        "(621.3 KB raw), 47.1 ms ready",
+                                    ),
+                                    Td(
+                                        "WasmTarget v0.7: 240.4 KB gz",
+                                        Br(),
+                                        "(256.4 KB raw .wasm), 50.4 ms ready",
+                                    ),
+                                    Td(
+                                        "WasmTarget v0.7 stores constant numeric arrays in passive binary data segments (array.new_data) instead of initialization instructions, shrinking raw .wasm by 54% and speeding cold startup 2.8x vs v0.6 (317.1 KB gz, 143.2 ms). Therapy.jl now transfers 12.5% less gzipped data than Pure JS and starts within 3 ms.",
                                     ),
                                 ),
                             ),
@@ -1264,22 +1285,7 @@ let BENCH_TOGGLE_JS = """<script data-therapy-rerun>(function(){
                             :class => "tv-stage p-5 space-y-2",
                             H3(
                                 :class => "text-base font-semibold text-[var(--text)]",
-                                "Large Embedded Numeric Tables",
-                            ),
-                            P(
-                                :class => "text-sm tv-body m-0",
-                                "If an island embeds tens of thousands of constant floats directly in source code, ",
-                                Strong(:class => "text-[var(--text)]", "plain JS bundles"),
-                                " currently compress ~2.7x smaller and start ~54 ms faster (first-tier Wasm compiler startup time) until WasmTarget adopts passive binary data segments (",
-                                c("array.new_data"),
-                                ").",
-                            ),
-                        ),
-                        Div(
-                            :class => "tv-stage p-5 space-y-2",
-                            H3(
-                                :class => "text-base font-semibold text-[var(--text)]",
-                                "Heavy Multibyte UTF-8 Churn & Full Shuffles",
+                                "Full-List Shuffles & Pure-JS String Loops",
                             ),
                             P(
                                 :class => "text-sm tv-body m-0",
@@ -1287,7 +1293,20 @@ let BENCH_TOGGLE_JS = """<script data-therapy-rerun>(function(){
                                     :class => "text-[var(--text)]",
                                     "VanillaJS and SolidJS",
                                 ),
-                                " work directly on the browser's native UTF-16 strings without UTF-8 conversion overhead, running ~2x faster CPU on heavy emoji/CJK text updates and slightly faster total frame times when shuffling 1,000 rows at once.",
+                                " stay slightly ahead when shuffling 1,000 existing DOM nodes in a single frame (7.52 ms vs 8.07 ms) and avoid UTF-8 to UTF-16 boundary conversion entirely on JS-native string workloads, even after WasmTarget v0.7 narrowed the UTF-8 CPU gap to 4%.",
+                            ),
+                        ),
+                        Div(
+                            :class => "tv-stage p-5 space-y-2",
+                            H3(
+                                :class => "text-base font-semibold text-[var(--text)]",
+                                "Ahead-of-Time Compile Time & Table Bundle Floor",
+                            ),
+                            P(
+                                :class => "text-sm tv-body m-0",
+                                "Compiling a complex ",
+                                c("@island"),
+                                " from Julia to optimized WasmGC takes seconds at build time (compared to sub-second JS bundlers), and complex islands carry a ~11 KB gzipped WasmGC baseline compared to ~3 KB for hand-written VanillaJS or ~5 KB for SolidJS.",
                             ),
                         ),
                         Div(

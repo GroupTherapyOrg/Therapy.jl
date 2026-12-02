@@ -318,7 +318,7 @@ end
 function build_krausest_bench(
     out_dir::AbstractString;
     batch_for::Bool = true,
-    wasm_opt_o3::Bool = false,
+    opt_level::Symbol = :Os,
 )
     mkpath(out_dir)
     Therapy.clear_island_prop_variants!()
@@ -328,11 +328,11 @@ function build_krausest_bench(
     compiled = compile_island(
         :KrausestBench;
         optimize_wasm = true,
+        opt_level = opt_level,
         batch_for = batch_for,
         wasm_out_path = wasm_path,
         wasm_url = "island.wasm",
         hydrate = :eager,
-        wasm_opt_o3 = wasm_opt_o3,
     )
     t1 = time()
     rt_js = Therapy.therapy_wasm_runtime_js()
@@ -367,16 +367,20 @@ if abspath(PROGRAM_FILE) == @__FILE__
     let
         out_dir = joinpath(@__DIR__, "dist", "krausest")
         batch_for = true
-        wasm_opt_o3 = false
+        opt_level = :Os
         for arg in ARGS
             if arg == "--no-batch"
                 batch_for = false
             elseif arg == "--o3"
-                wasm_opt_o3 = true
+                opt_level = :O3
+            elseif arg == "--o2"
+                opt_level = :O2
+            elseif arg == "--oz"
+                opt_level = :Oz
             elseif !startswith(arg, "--")
                 out_dir = arg
             end
         end
-        build_krausest_bench(out_dir; batch_for = batch_for, wasm_opt_o3 = wasm_opt_o3)
+        build_krausest_bench(out_dir; batch_for = batch_for, opt_level = opt_level)
     end
 end

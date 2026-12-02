@@ -198,14 +198,16 @@ end
 # ─── Public Entry Point ───
 
 """
-    compile_island(name::Symbol; optimize_wasm::Bool = true) -> IslandJSOutput
+    compile_island(name::Symbol; optimize_wasm::Bool = true, opt_level::Symbol = :Os) -> IslandJSOutput
 
 Compile a registered `@island` component to a self-contained WasmGC module via
 `WasmTarget.compile` and return its inline JavaScript hydration IIFE.
+`opt_level` is forwarded to `WasmTarget.compile` (`:Os` default, `:O3`, `:O2`, or `:Oz`).
 """
 function compile_island(
     name::Symbol;
     optimize_wasm::Bool = true,
+    opt_level::Symbol = :Os,
     batch_for::Bool = true,
     wasm_out_path::Union{String, Nothing} = nothing,
     wasm_url::Union{String, Nothing} = nothing,
@@ -229,6 +231,8 @@ function compile_island(
         error(
             "Invalid hydrate strategy :$effective_hydrate (expected :eager, :idle, or :visible)",
         )
+
+    effective_opt_level = wasm_opt_o3 ? :O3 : opt_level
 
     # Analyze the component with deterministic props: either the single prop
     # specialization recorded during route discovery, or default kwargs.
@@ -257,12 +261,12 @@ function compile_island(
         prop_names = island_def.prop_names,
         prop_types = island_def.prop_types,
         optimize_wasm = optimize_wasm,
+        opt_level = effective_opt_level,
         batch_for = batch_for,
         wasm_out_path = wasm_out_path,
         wasm_url = wasm_url,
         hydrate_eager = effective_hydrate === :eager,
         hydrate = effective_hydrate,
-        wasm_opt_o3 = wasm_opt_o3,
     )
 
     return IslandJSOutput(
@@ -283,6 +287,7 @@ function generate_island_js(
     prop_names::Vector{Symbol} = Symbol[],
     prop_types::Vector{Type} = Type[],
     optimize_wasm::Bool = true,
+    opt_level::Symbol = :Os,
     batch_for::Bool = true,
     wasm_out_path::Union{String, Nothing} = nothing,
     wasm_url::Union{String, Nothing} = nothing,
@@ -1362,53 +1367,17 @@ function generate_island_js(
     has_shared_signals && push!(host_mods, "signals")
     active_canvas_provider() !== nothing && push!(host_mods, "canvas2d")
 
+    effective_opt_level = wasm_opt_o3 ? :O3 : opt_level
     init_fn = Base.invokelatest(getfield, island_mod, :_init)
     wasm_bytes = Base.invokelatest() do
         WT.compile(
             init_fn,
             ();
-            optimize = optimize_wasm && !wasm_opt_o3,
+            optimize = optimize_wasm,
+            opt_level = effective_opt_level,
             world = Base.get_world_counter(),
             host_modules = host_mods,
         )
-    end
-
-    if wasm_opt_o3 && optimize_wasm
-        wasm_opt_bin = Sys.which("wasm-opt")
-        if wasm_opt_bin !== nothing
-            mktempdir() do dir
-                in_p = joinpath(dir, "in.wasm")
-                out_p = joinpath(dir, "out.wasm")
-                write(in_p, wasm_bytes)
-                flags = String[
-                    "--enable-gc",
-                    "--enable-reference-types",
-                    "--enable-multivalue",
-                    "--enable-exception-handling",
-                    "--enable-nontrapping-float-to-int",
-                    "--enable-sign-ext",
-                    "--enable-bulk-memory",
-                    "--enable-threads",
-                    "--enable-simd",
-                    "--closed-world",
-                    "--traps-never-happen",
-                    "--string-lifting",
-                    "--pass-arg=string-constants-module@",
-                    "--type-unfinalizing",
-                    "-O3",
-                    "--type-ssa",
-                    "--gufa",
-                    "-O3",
-                    "--type-merging",
-                    "--string-lowering-magic-imports-assert",
-                    "-O3",
-                    "--type-finalizing",
-                    "--minimize-rec-groups",
-                ]
-                Base.run(Cmd(vcat([wasm_opt_bin], flags, [in_p, "-o", out_p])))
-                wasm_bytes = read(out_p)
-            end
-        end
     end
 
     if wasm_out_path !== nothing
