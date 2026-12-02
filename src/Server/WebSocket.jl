@@ -18,7 +18,7 @@ mutable struct WSConnection
     id::String
     socket::Union{HTTP.WebSockets.WebSocket, Nothing}
     subscriptions::Set{String}  # Channel names this connection is subscribed to
-    metadata::Dict{String, Any}  # Custom data (e.g., user info)
+    metadata::Dict{String, Any} # Custom data (e.g., user info)
 end
 
 # Global connection registry
@@ -56,16 +56,13 @@ function handle_websocket(stream::HTTP.Stream)
             try
                 cb(conn)
             catch e
-                @warn "WebSocket on_connect callback error" exception=e
+                @warn "WebSocket on_connect callback error" exception = e
             end
         end
 
         try
             # Send initial connection acknowledgment
-            send_ws_message(conn, Dict(
-                "type" => "connected",
-                "connection_id" => conn_id
-            ))
+            send_ws_message(conn, Dict("type" => "connected", "connection_id" => conn_id))
 
             # Message loop
             while !HTTP.WebSockets.isclosed(ws)
@@ -77,20 +74,20 @@ function handle_websocket(stream::HTTP.Stream)
                             msg = JSON.parse(msg_str)
                             handle_ws_message(conn, msg)
                         catch e
-                            @warn "WebSocket message parse error" exception=e message=msg_str
+                            @warn "WebSocket message parse error" exception = e message = msg_str
                             send_ws_error(conn, "Invalid JSON message")
                         end
                     end
                 catch e
                     if e isa HTTP.WebSockets.WebSocketError
-                        break  # Clean close
+                        break # Clean close
                     end
                     rethrow(e)
                 end
             end
         catch e
             if !(e isa EOFError || e isa HTTP.WebSockets.WebSocketError)
-                @warn "WebSocket error" exception=e
+                @warn "WebSocket error" exception = e
             end
         finally
             # Run disconnect callbacks
@@ -98,7 +95,7 @@ function handle_websocket(stream::HTTP.Stream)
                 try
                     cb(conn)
                 catch e
-                    @warn "WebSocket on_disconnect callback error" exception=e
+                    @warn "WebSocket on_disconnect callback error" exception = e
                 end
             end
             delete!(WS_CONNECTIONS, conn_id)
@@ -116,11 +113,9 @@ function handle_ws_message(conn::WSConnection, msg::AbstractDict{String, Any})
     if msg_type == "action"
         # Custom client action (extensible by application code)
         handle_client_action(conn, msg)
-
     elseif msg_type == "ping"
         # Keepalive ping
         send_ws_message(conn, Dict("type" => "pong"))
-
     elseif msg_type == "subscribe"
         # Subscribe to a channel
         channel = get(msg, "channel", nothing)
@@ -130,7 +125,6 @@ function handle_ws_message(conn::WSConnection, msg::AbstractDict{String, Any})
         else
             send_ws_error(conn, "subscribe requires 'channel' field")
         end
-
     elseif msg_type == "unsubscribe"
         # Unsubscribe from a channel
         channel = get(msg, "channel", nothing)
@@ -140,7 +134,6 @@ function handle_ws_message(conn::WSConnection, msg::AbstractDict{String, Any})
         else
             send_ws_error(conn, "unsubscribe requires 'channel' field")
         end
-
     elseif msg_type == "channel_message"
         # Message to a channel — dispatch to callbacks
         channel = get(msg, "channel", nothing)
@@ -149,7 +142,7 @@ function handle_ws_message(conn::WSConnection, msg::AbstractDict{String, Any})
                 try
                     cb(String(channel), conn, msg)
                 catch e
-                    @warn "Channel message callback error" exception=e channel=channel
+                    @warn "Channel message callback error" exception = e channel = channel
                 end
             end
         elseif channel !== nothing
@@ -157,7 +150,6 @@ function handle_ws_message(conn::WSConnection, msg::AbstractDict{String, Any})
         else
             send_ws_error(conn, "channel_message requires 'channel' field")
         end
-
     else
         # Dispatch as custom event for application-level handling
         send_ws_error(conn, "Unknown message type: $msg_type")
@@ -172,7 +164,7 @@ function handle_client_action(conn::WSConnection, msg::AbstractDict{String, Any}
     payload = get(msg, "payload", nothing)
 
     # Default implementation: log and ignore
-    @info "Client action" connection=conn.id action=action payload=payload
+    @info "Client action" connection = conn.id action = action payload = payload
 end
 
 """
@@ -184,7 +176,7 @@ function send_ws_message(conn::WSConnection, msg::Dict)
         json_msg = JSON.json(msg)
         HTTP.WebSockets.send(conn.socket, json_msg)
     catch e
-        @warn "Failed to send WebSocket message" exception=e connection=conn.id
+        @warn "Failed to send WebSocket message" exception = e connection = conn.id
     end
 end
 
@@ -192,10 +184,7 @@ end
 Send an error message to a WebSocket connection.
 """
 function send_ws_error(conn::WSConnection, error_msg::String)
-    send_ws_message(conn, Dict(
-        "type" => "error",
-        "message" => error_msg
-    ))
+    send_ws_message(conn, Dict("type" => "error", "message" => error_msg))
 end
 
 """
@@ -328,7 +317,7 @@ struct WSRoute
     segments::Vector{String}
     param_names::Vector{Symbol}
     handler::Function
-    middleware::Vector{Function}  # Middleware applied to upgrade request
+    middleware::Vector{Function} # Middleware applied to upgrade request
 end
 
 # Global route registry
@@ -361,19 +350,26 @@ websocket("/ws/room/:id") do ws, params
 end
 ```
 """
-function websocket(path::String, handler::Function; middleware::Vector=Function[])
-    segments = collect(String, split(path, "/"; keepempty=false))
+function websocket(path::String, handler::Function; middleware::Vector = Function[])
+    segments = collect(String, split(path, "/"; keepempty = false))
     param_names = Symbol[]
     for seg in segments
         if startswith(seg, ":")
             push!(param_names, Symbol(seg[2:end]))
         end
     end
-    push!(WS_ROUTE_REGISTRY, WSRoute(path, segments, param_names, handler, Function[mw for mw in middleware]))
+    push!(
+        WS_ROUTE_REGISTRY,
+        WSRoute(path, segments, param_names, handler, Function[mw for mw in middleware]),
+    )
 end
 
 # do-block support (Julia convention)
-websocket(handler::Function, path::String; middleware::Vector=Function[]) = websocket(path, handler; middleware=middleware)
+websocket(handler::Function, path::String; middleware::Vector = Function[]) = websocket(
+    path,
+    handler;
+    middleware = middleware,
+)
 
 """
     ws_routes() -> Vector{String}
@@ -396,7 +392,7 @@ Match a URL path against registered WebSocket routes.
 Returns (handler, params, middleware) on match, nothing otherwise.
 """
 function match_ws_route(path::AbstractString)
-    path_parts = split(path, "/"; keepempty=false)
+    path_parts = split(path, "/"; keepempty = false)
 
     for route in WS_ROUTE_REGISTRY
         params = _try_match_ws(route, path_parts)
@@ -461,8 +457,8 @@ function handle_ws_upgrade(stream::HTTP.Stream)
     # Check if this is a WebSocket upgrade request
     is_upgrade = any(
         h -> lowercase(String(h.first)) == "upgrade" &&
-             lowercase(String(h.second)) == "websocket",
-        request.headers
+            lowercase(String(h.second)) == "websocket",
+        request.headers,
     )
     !is_upgrade && return false
 

@@ -95,7 +95,14 @@ export Canvas
 export render_component
 
 # Exports - Islands (interactive components compiled to JavaScript)
-export @island, island, IslandDef, IslandVNode, ChildrenSlot, get_islands, clear_islands!, is_island
+export @island,
+    island,
+    IslandDef,
+    IslandVNode,
+    ChildrenSlot,
+    get_islands,
+    clear_islands!,
+    is_island
 
 # Exports - Lifecycle
 export on_mount, on_cleanup
@@ -109,7 +116,7 @@ export render_to_string, render_page
 
 # Exports - Router
 export create_router, match_route, handle_request, NavLink, router_script, print_routes
-export client_router_script  # Client-side routing
+export client_router_script # Client-side routing
 
 # Exports - Router Hooks (reactive route access)
 export use_params, use_query, use_location
@@ -156,7 +163,6 @@ export signal_runtime_js, signal_runtime_script
 export compute_position, SIDE_BOTTOM, SIDE_TOP, SIDE_RIGHT, SIDE_LEFT
 export ALIGN_START, ALIGN_CENTER, ALIGN_END, VIEWPORT_PAD
 
-
 # Exports - Static Site Generator
 export SiteConfig, PageRoute, BuildResult, build_static_site
 
@@ -165,7 +171,6 @@ export App, InteractiveComponent
 export dev, build, run
 
 # Module initialization
-function __init__()
-end
+function __init__() end
 
 end # module

@@ -6,37 +6,68 @@ These correspond to DOM event names.
 """
 const EVENT_NAMES = Set([
     # Mouse events
-    :on_click, :on_dblclick, :on_mousedown, :on_mouseup,
-    :on_mouseenter, :on_mouseleave, :on_mousemove, :on_mouseover, :on_mouseout,
+    :on_click,
+    :on_dblclick,
+    :on_mousedown,
+    :on_mouseup,
+    :on_mouseenter,
+    :on_mouseleave,
+    :on_mousemove,
+    :on_mouseover,
+    :on_mouseout,
     :on_contextmenu,
-
     # Keyboard events
-    :on_keydown, :on_keyup, :on_keypress,
-
+    :on_keydown,
+    :on_keyup,
+    :on_keypress,
     # Form events
-    :on_submit, :on_reset, :on_input, :on_change, :on_focus, :on_blur,
-    :on_focusin, :on_focusout,
-
+    :on_submit,
+    :on_reset,
+    :on_input,
+    :on_change,
+    :on_focus,
+    :on_blur,
+    :on_focusin,
+    :on_focusout,
     # Touch events
-    :on_touchstart, :on_touchend, :on_touchmove, :on_touchcancel,
-
+    :on_touchstart,
+    :on_touchend,
+    :on_touchmove,
+    :on_touchcancel,
     # Drag events
-    :on_drag, :on_dragstart, :on_dragend, :on_dragenter, :on_dragleave,
-    :on_dragover, :on_drop,
-
+    :on_drag,
+    :on_dragstart,
+    :on_dragend,
+    :on_dragenter,
+    :on_dragleave,
+    :on_dragover,
+    :on_drop,
     # Scroll and resize
-    :on_scroll, :on_resize, :on_wheel,
-
+    :on_scroll,
+    :on_resize,
+    :on_wheel,
     # Media events
-    :on_play, :on_pause, :on_ended, :on_volumechange, :on_timeupdate,
-    :on_loadeddata, :on_loadedmetadata, :on_canplay, :on_canplaythrough,
-
+    :on_play,
+    :on_pause,
+    :on_ended,
+    :on_volumechange,
+    :on_timeupdate,
+    :on_loadeddata,
+    :on_loadedmetadata,
+    :on_canplay,
+    :on_canplaythrough,
     # Animation events
-    :on_animationstart, :on_animationend, :on_animationiteration,
+    :on_animationstart,
+    :on_animationend,
+    :on_animationiteration,
     :on_transitionend,
-
     # Other
-    :on_load, :on_error, :on_copy, :on_cut, :on_paste, :on_select,
+    :on_load,
+    :on_error,
+    :on_copy,
+    :on_cut,
+    :on_paste,
+    :on_select,
 ])
 
 """

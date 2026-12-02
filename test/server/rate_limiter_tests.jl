@@ -15,13 +15,12 @@ end
 const RL_HOST = "127.0.0.1"
 
 @testset "MW-003: RateLimiterMiddleware" begin
-
     function test_handler(req::HTTP.Request)
-        HTTP.Response(200, ["Content-Type" => "text/plain"], body="OK")
+        HTTP.Response(200, ["Content-Type" => "text/plain"], body = "OK")
     end
 
     @testset "requests under limit pass through with headers" begin
-        limiter = RateLimiterMiddleware(rate_limit=5, window=60)
+        limiter = RateLimiterMiddleware(rate_limit = 5, window = 60)
         pipeline = compose_middleware(test_handler, [limiter])
 
         resp = pipeline(HTTP.Request("GET", "/"))
@@ -32,7 +31,7 @@ const RL_HOST = "127.0.0.1"
     end
 
     @testset "remaining count decrements" begin
-        limiter = RateLimiterMiddleware(rate_limit=5, window=60)
+        limiter = RateLimiterMiddleware(rate_limit = 5, window = 60)
         pipeline = compose_middleware(test_handler, [limiter])
 
         for i in 1:5
@@ -43,7 +42,7 @@ const RL_HOST = "127.0.0.1"
     end
 
     @testset "exceeding limit returns 429" begin
-        limiter = RateLimiterMiddleware(rate_limit=3, window=60)
+        limiter = RateLimiterMiddleware(rate_limit = 3, window = 60)
         pipeline = compose_middleware(test_handler, [limiter])
 
         # Use up the limit
@@ -61,7 +60,7 @@ const RL_HOST = "127.0.0.1"
     end
 
     @testset "window reset allows new requests" begin
-        limiter = RateLimiterMiddleware(rate_limit=2, window=1)
+        limiter = RateLimiterMiddleware(rate_limit = 2, window = 1)
         pipeline = compose_middleware(test_handler, [limiter])
 
         # Exhaust limit
@@ -80,7 +79,7 @@ const RL_HOST = "127.0.0.1"
     end
 
     @testset "different IPs tracked independently" begin
-        limiter = RateLimiterMiddleware(rate_limit=2, window=60)
+        limiter = RateLimiterMiddleware(rate_limit = 2, window = 60)
         pipeline = compose_middleware(test_handler, [limiter])
 
         # Client A uses up limit
@@ -101,10 +100,14 @@ const RL_HOST = "127.0.0.1"
     end
 
     @testset "X-Forwarded-For uses first IP" begin
-        limiter = RateLimiterMiddleware(rate_limit=1, window=60)
+        limiter = RateLimiterMiddleware(rate_limit = 1, window = 60)
         pipeline = compose_middleware(test_handler, [limiter])
 
-        req = HTTP.Request("GET", "/", ["X-Forwarded-For" => "203.0.113.50, 70.41.3.18, 150.172.238.178"])
+        req = HTTP.Request(
+            "GET",
+            "/",
+            ["X-Forwarded-For" => "203.0.113.50, 70.41.3.18, 150.172.238.178"],
+        )
         resp = pipeline(req)
         @test resp.status == 200
 
@@ -116,7 +119,7 @@ const RL_HOST = "127.0.0.1"
 
     @testset "real HTTP server: rate limiting" begin
         port = find_free_port()
-        limiter = RateLimiterMiddleware(rate_limit=3, window=60)
+        limiter = RateLimiterMiddleware(rate_limit = 3, window = 60)
         pipeline = compose_middleware(test_handler, [limiter])
         server = HTTP.serve!(pipeline, RL_HOST, port)
 
@@ -125,13 +128,18 @@ const RL_HOST = "127.0.0.1"
             for i in 1:3
                 # retry=false: HTTP.jl 2.x retries 4xx/connection by default,
                 # which would inflate the per-client count and break exact-count asserts.
-                resp = HTTP.get("http://$RL_HOST:$port/"; retry=false, redirect=false)
+                resp = HTTP.get("http://$RL_HOST:$port/"; retry = false, redirect = false)
                 @test resp.status == 200
                 @test HTTP.header(resp, "X-RateLimit-Remaining") == string(3 - i)
             end
 
             # 4th request → 429
-            resp = HTTP.get("http://$RL_HOST:$port/"; status_exception=false, retry=false, redirect=false)
+            resp = HTTP.get(
+                "http://$RL_HOST:$port/";
+                status_exception = false,
+                retry = false,
+                redirect = false,
+            )
             @test resp.status == 429
             @test HTTP.header(resp, "X-RateLimit-Remaining") == "0"
             retry_after = parse(Int, HTTP.header(resp, "Retry-After"))
@@ -144,20 +152,25 @@ const RL_HOST = "127.0.0.1"
     @testset "real HTTP server: rate limit with CORS stacking" begin
         port = find_free_port()
         cors = CorsMiddleware()
-        limiter = RateLimiterMiddleware(rate_limit=2, window=60)
+        limiter = RateLimiterMiddleware(rate_limit = 2, window = 60)
         pipeline = compose_middleware(test_handler, [cors, limiter])
         server = HTTP.serve!(pipeline, RL_HOST, port)
 
         try
             # First request: both CORS and rate limit headers
-            resp = HTTP.get("http://$RL_HOST:$port/"; retry=false, redirect=false)
+            resp = HTTP.get("http://$RL_HOST:$port/"; retry = false, redirect = false)
             @test resp.status == 200
             @test HTTP.header(resp, "Access-Control-Allow-Origin") == "*"
             @test HTTP.header(resp, "X-RateLimit-Remaining") == "1"
 
             # Exhaust limit
-            HTTP.get("http://$RL_HOST:$port/"; retry=false, redirect=false)
-            resp = HTTP.get("http://$RL_HOST:$port/"; status_exception=false, retry=false, redirect=false)
+            HTTP.get("http://$RL_HOST:$port/"; retry = false, redirect = false)
+            resp = HTTP.get(
+                "http://$RL_HOST:$port/";
+                status_exception = false,
+                retry = false,
+                redirect = false,
+            )
             @test resp.status == 429
             # 429 response should still NOT have CORS headers
             # (short-circuited before CORS post-processing in the onion model)
@@ -165,5 +178,4 @@ const RL_HOST = "127.0.0.1"
             close(server)
         end
     end
-
 end

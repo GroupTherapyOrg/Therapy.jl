@@ -15,9 +15,8 @@ end
 const CORS_HOST = "127.0.0.1"
 
 @testset "MW-002: CorsMiddleware" begin
-
     function test_handler(req::HTTP.Request)
-        HTTP.Response(200, ["Content-Type" => "text/plain"], body="OK")
+        HTTP.Response(200, ["Content-Type" => "text/plain"], body = "OK")
     end
 
     @testset "default config adds wildcard CORS headers" begin
@@ -44,15 +43,19 @@ const CORS_HOST = "127.0.0.1"
     end
 
     @testset "custom allowed_origins" begin
-        cors = CorsMiddleware(allowed_origins=["https://example.com", "https://app.example.com"])
+        cors = CorsMiddleware(allowed_origins = [
+            "https://example.com",
+            "https://app.example.com",
+        ])
         pipeline = compose_middleware(test_handler, [cors])
 
         resp = pipeline(HTTP.Request("GET", "/"))
-        @test HTTP.header(resp, "Access-Control-Allow-Origin") == "https://example.com, https://app.example.com"
+        @test HTTP.header(resp, "Access-Control-Allow-Origin") ==
+            "https://example.com, https://app.example.com"
     end
 
     @testset "custom allowed_methods" begin
-        cors = CorsMiddleware(allowed_methods=["GET", "POST"])
+        cors = CorsMiddleware(allowed_methods = ["GET", "POST"])
         pipeline = compose_middleware(test_handler, [cors])
 
         resp = pipeline(HTTP.Request("GET", "/"))
@@ -60,15 +63,16 @@ const CORS_HOST = "127.0.0.1"
     end
 
     @testset "custom allowed_headers" begin
-        cors = CorsMiddleware(allowed_headers=["Content-Type", "Authorization"])
+        cors = CorsMiddleware(allowed_headers = ["Content-Type", "Authorization"])
         pipeline = compose_middleware(test_handler, [cors])
 
         resp = pipeline(HTTP.Request("GET", "/"))
-        @test HTTP.header(resp, "Access-Control-Allow-Headers") == "Content-Type, Authorization"
+        @test HTTP.header(resp, "Access-Control-Allow-Headers") ==
+            "Content-Type, Authorization"
     end
 
     @testset "allow_credentials" begin
-        cors = CorsMiddleware(allow_credentials=true)
+        cors = CorsMiddleware(allow_credentials = true)
         pipeline = compose_middleware(test_handler, [cors])
 
         resp = pipeline(HTTP.Request("GET", "/"))
@@ -76,7 +80,7 @@ const CORS_HOST = "127.0.0.1"
     end
 
     @testset "no credentials header when allow_credentials=false" begin
-        cors = CorsMiddleware(allow_credentials=false)
+        cors = CorsMiddleware(allow_credentials = false)
         pipeline = compose_middleware(test_handler, [cors])
 
         resp = pipeline(HTTP.Request("GET", "/"))
@@ -84,7 +88,7 @@ const CORS_HOST = "127.0.0.1"
     end
 
     @testset "max_age" begin
-        cors = CorsMiddleware(max_age=3600)
+        cors = CorsMiddleware(max_age = 3600)
         pipeline = compose_middleware(test_handler, [cors])
 
         resp = pipeline(HTTP.Request("OPTIONS", "/"))
@@ -101,7 +105,11 @@ const CORS_HOST = "127.0.0.1"
 
     @testset "handler response preserved with CORS headers added" begin
         function json_handler(req::HTTP.Request)
-            HTTP.Response(201, ["Content-Type" => "application/json"], body="""{"created":true}""")
+            HTTP.Response(
+                201,
+                ["Content-Type" => "application/json"],
+                body = """{"created":true}""",
+            )
         end
 
         cors = CorsMiddleware()
@@ -116,7 +124,7 @@ const CORS_HOST = "127.0.0.1"
 
     @testset "real HTTP server: CORS on GET request" begin
         port = find_free_port()
-        cors = CorsMiddleware(allowed_origins=["https://myapp.com"])
+        cors = CorsMiddleware(allowed_origins = ["https://myapp.com"])
         pipeline = compose_middleware(test_handler, [cors])
         server = HTTP.serve!(pipeline, CORS_HOST, port)
 
@@ -132,16 +140,20 @@ const CORS_HOST = "127.0.0.1"
     @testset "real HTTP server: CORS preflight" begin
         port = find_free_port()
         cors = CorsMiddleware(
-            allowed_origins=["https://myapp.com"],
-            allowed_methods=["GET", "POST"],
-            allow_credentials=true,
-            max_age=86400
+            allowed_origins = ["https://myapp.com"],
+            allowed_methods = ["GET", "POST"],
+            allow_credentials = true,
+            max_age = 86400,
         )
         pipeline = compose_middleware(test_handler, [cors])
         server = HTTP.serve!(pipeline, CORS_HOST, port)
 
         try
-            resp = HTTP.request("OPTIONS", "http://$CORS_HOST:$port/api/data"; status_exception=false)
+            resp = HTTP.request(
+                "OPTIONS",
+                "http://$CORS_HOST:$port/api/data";
+                status_exception = false,
+            )
             @test resp.status == 200
             @test HTTP.header(resp, "Access-Control-Allow-Origin") == "https://myapp.com"
             @test HTTP.header(resp, "Access-Control-Allow-Methods") == "GET, POST"
@@ -151,5 +163,4 @@ const CORS_HOST = "127.0.0.1"
             close(server)
         end
     end
-
 end

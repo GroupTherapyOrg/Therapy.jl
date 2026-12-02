@@ -7,10 +7,10 @@
 Enum representing the current state of a Resource.
 """
 @enum ResourceState begin
-    RESOURCE_PENDING   # Initial state, no fetch has been initiated
-    RESOURCE_LOADING   # Fetcher is currently running
-    RESOURCE_READY     # Data is available
-    RESOURCE_ERROR     # Fetch resulted in an error
+    RESOURCE_PENDING # Initial state, no fetch has been initiated
+    RESOURCE_LOADING # Fetcher is currently running
+    RESOURCE_READY   # Data is available
+    RESOURCE_ERROR   # Fetch resulted in an error
 end
 
 """
@@ -95,7 +95,7 @@ end
 Read the resource's data. Returns `nothing` if data is not yet loaded.
 This also registers the current effect as a subscriber for reactivity.
 """
-function (r::Resource{T})()::Union{T, Nothing} where T
+function (r::Resource{T})()::Union{T, Nothing} where {T}
     # Track dependency if inside an effect
     effect = current_effect()
     if effect !== nothing
@@ -136,7 +136,7 @@ end
 
 Manually trigger a refetch of the resource data.
 """
-function refetch!(r::Resource{T}) where T
+function refetch!(r::Resource{T}) where {T}
     # Get current source value
     source_value = if r.source isa Function
         try
@@ -225,7 +225,7 @@ function create_resource(source, fetcher::Function)
         source,
         fetcher,
         nothing,
-        Set{Any}()
+        Set{Any}(),
     )
 
     # Create an effect that tracks the source and triggers refetch

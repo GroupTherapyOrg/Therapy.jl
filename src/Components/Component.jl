@@ -51,7 +51,7 @@ function component(render::Function, name::Symbol)
     def = ComponentDef(name, render)
 
     # Return a callable that creates instances
-    return function(args...; kwargs...)
+    return function (args...; kwargs...)
         props_data, children = parse_element_args(args...; kwargs...)
         props = Props(props_data, children)
         ComponentInstance(def, props)
@@ -84,11 +84,7 @@ function expand_tree(node)
         # Deprecated path: ComponentInstance from legacy component() calls
         expand_tree(render_component(node))
     elseif node isa VNode
-        VNode(
-            node.tag,
-            node.props,
-            [expand_tree(child) for child in node.children]
-        )
+        VNode(node.tag, node.props, [expand_tree(child) for child in node.children])
     elseif node isa Fragment
         Fragment([expand_tree(child) for child in node.children])
     elseif node isa Vector

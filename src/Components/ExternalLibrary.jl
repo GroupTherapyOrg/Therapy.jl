@@ -13,9 +13,9 @@ Configuration for an external JavaScript library integration.
 struct ExternalLibraryConfig
     name::Symbol
     import_url::String
-    init_selector::String  # CSS selector for elements to initialize
-    init_script::String    # JS code to run for each matched element
-    reinit_on_navigate::Bool  # Whether to reinit after SPA navigation
+    init_selector::String    # CSS selector for elements to initialize
+    init_script::String      # JS code to run for each matched element
+    reinit_on_navigate::Bool # Whether to reinit after SPA navigation
 end
 
 # Registry of external libraries
@@ -52,14 +52,14 @@ function register_external_library(
     import_url::String,
     init_selector::String,
     init_script::String;
-    reinit_on_navigate::Bool=true
+    reinit_on_navigate::Bool = true,
 )
     EXTERNAL_LIBRARIES[name] = ExternalLibraryConfig(
         name,
         import_url,
         init_selector,
         init_script,
-        reinit_on_navigate
+        reinit_on_navigate,
     )
 end
 
@@ -69,7 +69,7 @@ end
 Generate JavaScript to initialize registered external libraries.
 If `libs` is empty, initializes all registered libraries.
 """
-function external_library_script(libs::Vector{Symbol}=Symbol[])
+function external_library_script(libs::Vector{Symbol} = Symbol[])
     configs = isempty(libs) ?
         collect(values(EXTERNAL_LIBRARIES)) :
         [EXTERNAL_LIBRARIES[lib] for lib in libs if haskey(EXTERNAL_LIBRARIES, lib)]
@@ -90,7 +90,9 @@ function external_library_script(libs::Vector{Symbol}=Symbol[])
     reinit_selectors = String[]
 
     for config in configs
-        push!(init_blocks, """
+        push!(
+            init_blocks,
+            """
         // Initialize $(config.name)
         (async function() {
             const initFn = $(config.init_script);
@@ -104,7 +106,8 @@ function external_library_script(libs::Vector{Symbol}=Symbol[])
                 }
             });
         })();
-        """)
+        """,
+        )
 
         if config.reinit_on_navigate
             push!(reinit_selectors, config.init_selector)
@@ -112,7 +115,8 @@ function external_library_script(libs::Vector{Symbol}=Symbol[])
     end
 
     # Generate the complete script
-    RawHtml("""
+    RawHtml(
+        """
 <script type="importmap">
 {
     "imports": $imports_json
@@ -145,7 +149,8 @@ function external_library_script(libs::Vector{Symbol}=Symbol[])
     };
 })();
 </script>
-""")
+""",
+    )
 end
 
 # Pre-register CodeMirror with Pluto's julia_andrey syntax
@@ -258,6 +263,6 @@ function register_codemirror_pluto()
             console.log('[Therapy] CodeMirror initialized for:', cellId || 'element');
         }
         """;
-        reinit_on_navigate = true
+        reinit_on_navigate = true,
     )
 end

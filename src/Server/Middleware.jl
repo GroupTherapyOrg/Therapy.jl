@@ -102,10 +102,13 @@ function CorsMiddleware(;
     allowed_headers::Vector{String} = ["*"],
     allowed_methods::Vector{String} = ["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
     allow_credentials::Bool = false,
-    max_age::Union{Int, Nothing} = nothing
+    max_age::Union{Int, Nothing} = nothing,
 )
     # Pre-build the CORS headers (Oxygen pattern: compute once, reuse)
-    cors_headers = Pair{String,String}[
+    cors_headers = Pair{
+        String,
+        String,
+    }[
         "Access-Control-Allow-Origin" => join(allowed_origins, ", "),
         "Access-Control-Allow-Methods" => join(allowed_methods, ", "),
         "Access-Control-Allow-Headers" => join(allowed_headers, ", "),
@@ -117,8 +120,8 @@ function CorsMiddleware(;
         push!(cors_headers, "Access-Control-Max-Age" => string(max_age))
     end
 
-    return function(handler::Function)
-        return function(req::HTTP.Request)
+    return function (handler::Function)
+        return function (req::HTTP.Request)
             # Preflight: return 200 with CORS headers immediately
             if uppercase(req.method) == "OPTIONS"
                 return HTTP.Response(200, cors_headers)
@@ -158,10 +161,7 @@ limiter = RateLimiterMiddleware(rate_limit=10, window=60)
 pipeline = compose_middleware(handler, [limiter])
 ```
 """
-function RateLimiterMiddleware(;
-    rate_limit::Int = 100,
-    window::Int = 60
-)
+function RateLimiterMiddleware(; rate_limit::Int = 100, window::Int = 60)
     # Oxygen pattern: Dict{IP, Tuple{count, window_start}} with ReentrantLock
     clients = Dict{String, Tuple{Int, Float64}}()
     lock = ReentrantLock()
@@ -190,8 +190,8 @@ function RateLimiterMiddleware(;
         HTTP.setheader(response, "X-RateLimit-Reset" => string(round(Int, reset_time)))
     end
 
-    return function(handler::Function)
-        return function(req::HTTP.Request)
+    return function (handler::Function)
+        return function (req::HTTP.Request)
             ip = get_client_ip(req)
             now_ts = time()
 
@@ -222,7 +222,7 @@ function RateLimiterMiddleware(;
             # Over limit → 429
             if count > rate_limit
                 retry_after = max(0, round(Int, reset_time - now_ts))
-                response = HTTP.Response(429, body="Too Many Requests")
+                response = HTTP.Response(429, body = "Too Many Requests")
                 set_rate_headers!(response, 0, reset_time)
                 HTTP.setheader(response, "Retry-After" => string(retry_after))
                 return response
@@ -268,22 +268,30 @@ pipeline = compose_middleware(handler, [auth])
 function BearerAuthMiddleware(
     validate_token::Function;
     header::String = "Authorization",
-    scheme::String = "Bearer"
+    scheme::String = "Bearer",
 )
     prefix = scheme * " "
 
-    return function(handler::Function)
-        return function(req::HTTP.Request)
+    return function (handler::Function)
+        return function (req::HTTP.Request)
             auth_value = HTTP.header(req, header)
 
             # Missing header → 401
             if isempty(auth_value)
-                return HTTP.Response(401, ["Content-Type" => "text/plain"], body="Unauthorized: missing $header header")
+                return HTTP.Response(
+                    401,
+                    ["Content-Type" => "text/plain"],
+                    body = "Unauthorized: missing $header header",
+                )
             end
 
             # Wrong scheme → 401
             if !startswith(auth_value, prefix)
-                return HTTP.Response(401, ["Content-Type" => "text/plain"], body="Unauthorized: expected $scheme scheme")
+                return HTTP.Response(
+                    401,
+                    ["Content-Type" => "text/plain"],
+                    body = "Unauthorized: expected $scheme scheme",
+                )
             end
 
             # Extract token (Oxygen uses SubString for zero-copy)
@@ -292,7 +300,11 @@ function BearerAuthMiddleware(
             # Validate
             user_info = validate_token(String(token))
             if user_info === nothing
-                return HTTP.Response(401, ["Content-Type" => "text/plain"], body="Unauthorized: invalid token")
+                return HTTP.Response(
+                    401,
+                    ["Content-Type" => "text/plain"],
+                    body = "Unauthorized: invalid token",
+                )
             end
 
             # Store user info in request context (Oxygen pattern: req.context[:user])

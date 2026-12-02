@@ -9,7 +9,9 @@
 
 using Test
 
-dist_dir = length(ARGS) >= 1 ? ARGS[1] : joinpath(@__DIR__, "..", "..", "Suite.jl", "docs", "dist")
+dist_dir = length(ARGS) >= 1 ?
+    ARGS[1] :
+    joinpath(@__DIR__, "..", "..", "Suite.jl", "docs", "dist")
 if !isdir(dist_dir)
     error("dist dir not found: $dist_dir")
 end
@@ -19,7 +21,7 @@ OLD_STUB_SIZE = 2279
 WASM_MAGIC = UInt8[0x00, 0x61, 0x73, 0x6d]
 
 @testset "Wasm File Verification ($dist_dir)" begin
-    @test length(wasm_files) >= 42  # At least 42 Suite.jl components
+    @test length(wasm_files) >= 42 # At least 42 Suite.jl components
 
     @testset "Valid wasm magic bytes" begin
         for f in wasm_files
@@ -34,14 +36,22 @@ WASM_MAGIC = UInt8[0x00, 0x61, 0x73, 0x6d]
         for f in wasm_files
             path = joinpath(dist_dir, f)
             size = filesize(path)
-            @test size > OLD_STUB_SIZE  # Old stubs were exactly 2279 bytes
+            @test size > OLD_STUB_SIZE # Old stubs were exactly 2279 bytes
         end
     end
 
     @testset "Previously-broken components have real wasm" begin
-        broken_9 = ["accordion", "tabs", "togglegroup", "codeblock",
-                     "treeview", "command", "carousel", "toaster",
-                     "resizablepanelgroup"]
+        broken_9 = [
+            "accordion",
+            "tabs",
+            "togglegroup",
+            "codeblock",
+            "treeview",
+            "command",
+            "carousel",
+            "toaster",
+            "resizablepanelgroup",
+        ]
         for name in broken_9
             fname = "$name.wasm"
             @test fname in wasm_files

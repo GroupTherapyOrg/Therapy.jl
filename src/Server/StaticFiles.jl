@@ -81,13 +81,16 @@ function mountfolder(folder::String, mountdir::String, addroute)
 
     _sf_iteratefiles(folder) do filepath
         # remove the first occurrence of the root folder from the filepath before "mounting"
-        cleanedmountpath = replace(filepath, "$(folder)$(separator)" => "", count=1)
+        cleanedmountpath = replace(filepath, "$(folder)$(separator)" => "", count = 1)
 
         # make sure to replace any system path separator with "/"
         cleanedmountpath = replace(cleanedmountpath, separator => "/")
 
         # generate the path to mount the file to
-        mountpath = mountdir == "/" || isnothing(mountdir) || isempty(mountdir) || all(isspace, mountdir) ?
+        mountpath = mountdir == "/" ||
+            isnothing(mountdir) ||
+            isempty(mountdir) ||
+            all(isspace, mountdir) ?
             "/$cleanedmountpath" :
             "/$mountdir/$cleanedmountpath"
 
@@ -120,11 +123,17 @@ Direct port of Oxygen.jl/src/utilities/render.jl `file`.
 - `status`: HTTP status code (default 200).
 - `headers`: extra response headers (default `[]`).
 """
-function file(filepath::String; loadfile = nothing, status::Int = 200, headers = [])::HTTP.Response
-    has_loadfile    = !isnothing(loadfile)
-    content         = has_loadfile ? loadfile(filepath) : read(filepath, String)
-    content_length  = has_loadfile ? string(sizeof(content)) : string(filesize(filepath))
-    content_type    = mime_from_path(filepath, MIME"application/octet-stream"()) |> contenttype_from_mime
+function file(
+    filepath::String;
+    loadfile = nothing,
+    status::Int = 200,
+    headers = [],
+)::HTTP.Response
+    has_loadfile = !isnothing(loadfile)
+    content = has_loadfile ? loadfile(filepath) : read(filepath, String)
+    content_length = has_loadfile ? string(sizeof(content)) : string(filesize(filepath))
+    content_type = mime_from_path(filepath, MIME"application/octet-stream"()) |>
+        contenttype_from_mime
     response = HTTP.Response(status, headers, body = content)
     HTTP.setheader(response, "Content-Type" => content_type)
     HTTP.setheader(response, "Content-Length" => content_length)
@@ -138,12 +147,12 @@ end
 # it, so a user only declares `staticfiles(app, ...)` once.
 
 mutable struct StaticMount
-    mountpath::String                                  # URL path (e.g. "/static/app.js")
-    filepath::String                                   # Disk path
-    headers::Vector{Pair{String,String}}
+    mountpath::String # URL path (e.g. "/static/app.js")
+    filepath::String  # Disk path
+    headers::Vector{Pair{String, String}}
     loadfile::Union{Function, Nothing}
-    cached::Bool                                       # true = staticfiles, false = dynamicfiles
-    cached_response::Union{HTTP.Response, Nothing}     # populated for cached mounts
+    cached::Bool # true = staticfiles, false = dynamicfiles
+    cached_response::Union{HTTP.Response, Nothing} # populated for cached mounts
 end
 
 """
@@ -157,9 +166,7 @@ function serve_mount(mount::StaticMount, ::HTTP.Request)::HTTP.Response
     if mount.cached && mount.cached_response !== nothing
         return mount.cached_response
     end
-    return file(mount.filepath;
-        loadfile = mount.loadfile,
-        headers  = mount.headers)
+    return file(mount.filepath; loadfile = mount.loadfile, headers = mount.headers)
 end
 
 """
@@ -191,7 +198,7 @@ function copy_static_mounts!(app, output_dir::String)
         out_path = joinpath(output_dir, rel)
         mkpath(dirname(out_path))
         if mount.loadfile === nothing
-            cp(mount.filepath, out_path; force=true)
+            cp(mount.filepath, out_path; force = true)
         else
             content = mount.loadfile(mount.filepath)
             write(out_path, content)
@@ -206,16 +213,27 @@ end
 # Keeping the two public functions (matching Oxygen's API surface)
 # but routing both through one implementation avoids duplicating the
 # mount loop, header normalisation, and slash-stripping logic.
-function _mount!(app, folder::String, mountdir::String,
-                 headers::Vector, loadfile, cached::Bool)
+function _mount!(
+    app,
+    folder::String,
+    mountdir::String,
+    headers::Vector,
+    loadfile,
+    cached::Bool,
+)
     if !isempty(mountdir) && first(mountdir) == '/'
         mountdir = mountdir[2:end]
     end
-    hdrs = Pair{String,String}[Pair{String,String}(string(p[1]), string(p[2])) for p in headers]
+    hdrs = Pair{String, String}[
+        Pair{String, String}(string(p[1]), string(p[2]))
+        for p in headers
+    ]
     function addroute(currentroute, filepath)
-        resp = cached ? file(filepath; loadfile=loadfile, headers=hdrs) : nothing
-        push!(app.static_mounts,
-            StaticMount(currentroute, filepath, hdrs, loadfile, cached, resp))
+        resp = cached ? file(filepath; loadfile = loadfile, headers = hdrs) : nothing
+        push!(
+            app.static_mounts,
+            StaticMount(currentroute, filepath, hdrs, loadfile, cached, resp),
+        )
     end
     mountfolder(folder, mountdir, addroute)
 end
@@ -244,9 +262,13 @@ staticfiles(app, joinpath(@__DIR__, "public"), "static";
             headers=["Cache-Control" => "public, max-age=3600"])
 ```
 """
-staticfiles(app, folder::String, mountdir::String="static";
-            headers::Vector=[], loadfile::Union{Function,Nothing}=nothing) =
-    _mount!(app, folder, mountdir, headers, loadfile, true)
+staticfiles(
+    app,
+    folder::String,
+    mountdir::String = "static";
+    headers::Vector = [],
+    loadfile::Union{Function, Nothing} = nothing,
+) = _mount!(app, folder, mountdir, headers, loadfile, true)
 
 """
     dynamicfiles(app, folder::String, mountdir::String="static";
@@ -259,6 +281,10 @@ fast-path.
 
 Direct port of Oxygen.jl/src/core.jl `dynamicfiles`.
 """
-dynamicfiles(app, folder::String, mountdir::String="static";
-             headers::Vector=[], loadfile::Union{Function,Nothing}=nothing) =
-    _mount!(app, folder, mountdir, headers, loadfile, false)
+dynamicfiles(
+    app,
+    folder::String,
+    mountdir::String = "static";
+    headers::Vector = [],
+    loadfile::Union{Function, Nothing} = nothing,
+) = _mount!(app, folder, mountdir, headers, loadfile, false)

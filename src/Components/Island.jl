@@ -18,14 +18,33 @@ struct IslandDef
     render_fn::Function
     has_children::Bool
     body::Union{Expr, Nothing}
-    prop_names::Vector{Symbol}  # keyword argument names (for JS prop hydration)
-    prop_types::Vector{Type}    # declared types, in the same order as prop_names
+    prop_names::Vector{Symbol} # keyword argument names (for JS prop hydration)
+    prop_types::Vector{Type}   # declared types, in the same order as prop_names
 end
 
 # Backward-compatible constructors
-IslandDef(name::Symbol, render_fn::Function) = IslandDef(name, render_fn, false, nothing, Symbol[], Type[])
-IslandDef(name::Symbol, render_fn::Function, has_children::Bool) = IslandDef(name, render_fn, has_children, nothing, Symbol[], Type[])
-IslandDef(name::Symbol, render_fn::Function, has_children::Bool, body::Union{Expr, Nothing}) = IslandDef(name, render_fn, has_children, body, Symbol[], Type[])
+IslandDef(name::Symbol, render_fn::Function) = IslandDef(
+    name,
+    render_fn,
+    false,
+    nothing,
+    Symbol[],
+    Type[],
+)
+IslandDef(name::Symbol, render_fn::Function, has_children::Bool) = IslandDef(
+    name,
+    render_fn,
+    has_children,
+    nothing,
+    Symbol[],
+    Type[],
+)
+IslandDef(
+    name::Symbol,
+    render_fn::Function,
+    has_children::Bool,
+    body::Union{Expr, Nothing},
+) = IslandDef(name, render_fn, has_children, body, Symbol[], Type[])
 
 """
 Marker wrapping children content for SSR rendering as `<therapy-children>`.
@@ -34,7 +53,7 @@ During SSR, ChildrenSlot renders as `<therapy-children>...content...</therapy-ch
 During hydration, the parent island's cursor skips past this element.
 """
 struct ChildrenSlot
-    content::Any  # VNode or other renderable
+    content::Any # VNode or other renderable
 end
 
 """
@@ -42,8 +61,8 @@ Rendered island ready for hydration.
 """
 struct IslandVNode
     name::Symbol
-    content::Any  # VNode or other renderable
-    props::Dict{Symbol, Any}  # Serialized as data-props for hydration
+    content::Any             # VNode or other renderable
+    props::Dict{Symbol, Any} # Serialized as data-props for hydration
 end
 
 IslandVNode(name::Symbol, content::Any) = IslandVNode(name, content, Dict{Symbol, Any}())
@@ -76,7 +95,9 @@ Register a function `f(props::Dict{Symbol,Any}, args::Tuple)` that adds computed
 for hydration. Called during `IslandDef()(args...; kwargs...)` before SSR.
 The `args` parameter provides access to positional children for counting items.
 """
-register_island_props_transform!(name::Symbol, f::Function) = (ISLAND_PROPS_TRANSFORMS[name] = f)
+register_island_props_transform!(name::Symbol, f::Function) = (
+    ISLAND_PROPS_TRANSFORMS[name] = f
+)
 
 """
     @island function Counter(; initial=0) ... end
@@ -109,7 +130,9 @@ Counter(initial=5)
 macro island(expr)
     # Validate: must be a function definition
     if !_is_function_def(expr)
-        error("@island requires a function definition: @island function Name(; kwargs...) ... end")
+        error(
+            "@island requires a function definition: @island function Name(; kwargs...) ... end",
+        )
     end
 
     # Extract function name and create internal render function name
@@ -145,17 +168,23 @@ macro island(expr)
     _IslandDef = GlobalRef(@__MODULE__, :IslandDef)
     _REGISTRY = GlobalRef(@__MODULE__, :ISLAND_REGISTRY)
 
-    return esc(quote
-        # Define the underlying render function with internal name
-        $expr_copy
+    return esc(
+        quote
+            # Define the underlying render function with internal name
+            $expr_copy
 
-        # Register in ISLAND_REGISTRY and bind the user-visible name to IslandDef
-        $fname = $_IslandDef(
-            $name_sym, $render_fname, $has_children, $body_expr,
-            $prop_names_val, Type[$(prop_types_val...)],
-        )
-        $_REGISTRY[$name_sym] = $fname
-    end)
+            # Register in ISLAND_REGISTRY and bind the user-visible name to IslandDef
+            $fname = $_IslandDef(
+                $name_sym,
+                $render_fname,
+                $has_children,
+                $body_expr,
+                $prop_names_val,
+                Type[$(prop_types_val...)],
+            )
+            $_REGISTRY[$name_sym] = $fname
+        end,
+    )
 end
 
 # Helper: check if an expression is a function definition
@@ -223,7 +252,7 @@ Legacy syntax for defining islands. Prefer `@island function Name(...) end`.
 function island(render_fn::Function, name::Symbol)
     Base.depwarn(
         "island(:$name) do ... end is deprecated. Use @island function $name(; kwargs...) ... end instead.",
-        :island
+        :island,
     )
     def = IslandDef(name, render_fn)
     ISLAND_REGISTRY[name] = def
@@ -327,14 +356,18 @@ function _check_kwarg_types(expr, fname)
                 end
                 # Bare symbol: `title` — no type, no default
                 if kwarg isa Symbol
-                    error("@island $fname: kwarg `$kwarg` needs a type annotation. Fix: $kwarg::String")
+                    error(
+                        "@island $fname: kwarg `$kwarg` needs a type annotation. Fix: $kwarg::String",
+                    )
                 end
                 # Expr with :kw head: `name = default` or `name::Type = default`
                 if kwarg isa Expr && kwarg.head === :kw
                     name_part = kwarg.args[1]
                     # If name_part is just a Symbol, it has no type annotation
                     if name_part isa Symbol
-                        error("@island $fname: kwarg `$name_part` needs a type annotation. Fix: $name_part::Type = $(kwarg.args[2])")
+                        error(
+                            "@island $fname: kwarg `$name_part` needs a type annotation. Fix: $name_part::Type = $(kwarg.args[2])",
+                        )
                     end
                     # If name_part is Expr with :: head, it's typed — OK
                 end
@@ -371,13 +404,18 @@ function _extract_kwarg_names(expr)
                     kw_name = kwarg.args[1]
                     if kw_name isa Symbol
                         push!(names, kw_name)
-                    elseif kw_name isa Expr && kw_name.head === :(::) && kw_name.args[1] isa Symbol
+                    elseif kw_name isa Expr &&
+                            kw_name.head === :(::) &&
+                            kw_name.args[1] isa Symbol
                         push!(names, kw_name.args[1])
                     end
                 elseif kwarg isa Expr && kwarg.head === :(::) && kwarg.args[1] isa Symbol
                     # Handle `name::Type` without default
                     push!(names, kwarg.args[1])
-                elseif kwarg isa Expr && kwarg.head === :... && length(kwarg.args) >= 1 && kwarg.args[1] isa Symbol
+                elseif kwarg isa Expr &&
+                        kwarg.head === :... &&
+                        length(kwarg.args) >= 1 &&
+                        kwarg.args[1] isa Symbol
                     # kwargs... splat — skip, not a named prop
                 end
             end
@@ -388,8 +426,9 @@ end
 
 """Extract the declared type expression for each named keyword argument."""
 function _extract_kwarg_types(expr)
-    sig = expr.head === :function ? expr.args[1] :
-          expr.head === :(=) ? expr.args[1] : nothing
+    sig = expr.head === :function ?
+        expr.args[1] :
+        expr.head === :(=) ? expr.args[1] : nothing
     sig isa Expr || return Any[]
     types = Any[]
     for arg in sig.args[2:end]
@@ -458,7 +497,9 @@ function _add_children_param(expr)
             # When keyword args exist, :parameters node sits at position 2 —
             # positional args must come AFTER it in Julia's AST.
             insert_pos = 2
-            if length(sig.args) >= 2 && sig.args[2] isa Expr && sig.args[2].head === :parameters
+            if length(sig.args) >= 2 &&
+                    sig.args[2] isa Expr &&
+                    sig.args[2].head === :parameters
                 insert_pos = 3
             end
             insert!(sig.args, insert_pos, Expr(:kw, :children, :nothing))
@@ -468,7 +509,9 @@ function _add_children_param(expr)
         call = copy(expr.args[1])
         call.args = copy(call.args)
         insert_pos = 2
-        if length(call.args) >= 2 && call.args[2] isa Expr && call.args[2].head === :parameters
+        if length(call.args) >= 2 &&
+                call.args[2] isa Expr &&
+                call.args[2].head === :parameters
             insert_pos = 3
         end
         insert!(call.args, insert_pos, Expr(:kw, :children, :nothing))

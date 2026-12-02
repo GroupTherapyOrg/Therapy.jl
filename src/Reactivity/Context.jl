@@ -10,27 +10,54 @@ Global context for tracking which effect is currently running.
 This enables automatic dependency tracking when signals are read.
 """
 mutable struct AnalysisState
-    signals::Vector{Any}; getter_map::Dict{Any,UInt64}
-    effects::Vector{Any}; effect_counter::Int
-    mounts::Vector{Any}; mount_counter::Int
-    memos::Vector{Any}; memo_counter::Int
-    memo_getter_map::Dict{Any,Int}; effect_memo_deps::Vector{Int}
+    signals::Vector{Any}
+    getter_map::Dict{Any, UInt64}
+    effects::Vector{Any}
+    effect_counter::Int
+    mounts::Vector{Any}
+    mount_counter::Int
+    memos::Vector{Any}
+    memo_counter::Int
+    memo_getter_map::Dict{Any, Int}
+    effect_memo_deps::Vector{Int}
 end
-AnalysisState() = AnalysisState(Any[], Dict{Any,UInt64}(), Any[], 0, Any[], 0,
-    Any[], 0, Dict{Any,Int}(), Int[])
+AnalysisState() = AnalysisState(
+    Any[],
+    Dict{Any, UInt64}(),
+    Any[],
+    0,
+    Any[],
+    0,
+    Any[],
+    0,
+    Dict{Any, Int}(),
+    Int[],
+)
 
 mutable struct ReactiveTaskState
     owner::Task
-    effect_stack::Vector{Any}; batch_depth::Int; pending_updates::Set{Any}
+    effect_stack::Vector{Any}
+    batch_depth::Int
+    pending_updates::Set{Any}
     analysis_stack::Vector{AnalysisState}
-    context_stack::Vector{Dict{DataType,Any}}
-    symbol_context_stack::Vector{Dict{Symbol,Any}}
+    context_stack::Vector{Dict{DataType, Any}}
+    symbol_context_stack::Vector{Dict{Symbol, Any}}
     lifecycle_scope::Any
     suspense_stack::Vector{Any}
     outlet_stack::Vector{Any}
 end
-ReactiveTaskState() = ReactiveTaskState(current_task(), Any[], 0, Set{Any}(), AnalysisState[],
-    Dict{DataType,Any}[], Dict{Symbol,Any}[], nothing, Any[], Any[])
+ReactiveTaskState() = ReactiveTaskState(
+    current_task(),
+    Any[],
+    0,
+    Set{Any}(),
+    AnalysisState[],
+    Dict{DataType, Any}[],
+    Dict{Symbol, Any}[],
+    nothing,
+    Any[],
+    Any[],
+)
 
 const _REACTIVE_TASK_STATE_KEY = gensym(:therapy_reactive_state)
 function _reactive_task_state()::ReactiveTaskState
@@ -68,7 +95,8 @@ end
 Get the currently running effect, or nothing if none.
 """
 function current_effect()
-    stack = _effect_stack(); isempty(stack) ? nothing : last(stack)
+    stack = _effect_stack()
+    isempty(stack) ? nothing : last(stack)
 end
 
 """
@@ -139,10 +167,15 @@ end
 
 function disable_signal_analysis!()
     stack = _reactive_task_state().analysis_stack
-    isempty(stack) && error("disable_signal_analysis! called without matching enable_signal_analysis!")
+    isempty(stack) &&
+        error("disable_signal_analysis! called without matching enable_signal_analysis!")
     state = pop!(stack)
-    return state.signals, state.getter_map, state.effects,
-           state.mounts, state.memos, state.memo_getter_map
+    return state.signals,
+        state.getter_map,
+        state.effects,
+        state.mounts,
+        state.memos,
+        state.memo_getter_map
 end
 
 function get_signal_id_for_getter(getter)
@@ -222,7 +255,7 @@ end
 
 Set a context value in the current scope.
 """
-function set_context_value!(::Type{T}, value::T) where T
+function set_context_value!(::Type{T}, value::T) where {T}
     if isempty(_context_stack())
         push_context_scope!()
     end
@@ -235,7 +268,7 @@ end
 Get a context value, searching from innermost to outermost scope.
 Returns nothing if the context is not found.
 """
-function get_context_value(::Type{T})::Union{T, Nothing} where T
+function get_context_value(::Type{T})::Union{T, Nothing} where {T}
     # Search from innermost to outermost scope
     stack = _context_stack()
     for i in length(stack):-1:1
@@ -294,7 +327,7 @@ end
 - Nested provides of the same type shadow outer provides
 - If an exception occurs in the block, the context is still cleaned up
 """
-function provide_context(f, ::Type{T}, value::T) where T
+function provide_context(f, ::Type{T}, value::T) where {T}
     push_context_scope!()
     try
         set_context_value!(T, value)
@@ -305,7 +338,7 @@ function provide_context(f, ::Type{T}, value::T) where T
 end
 
 # Convenience method that infers the type from the value
-function provide_context(f, value::T) where T
+function provide_context(f, value::T) where {T}
     provide_context(f, T, value)
 end
 
@@ -357,7 +390,7 @@ render(ThemedButton())  # use_context(Theme) returns nothing
 - Works with nested contexts - returns the nearest (innermost) provider's value
 - The search is performed at call time, so context changes affect subsequent calls
 """
-function use_context(::Type{T})::Union{T, Nothing} where T
+function use_context(::Type{T})::Union{T, Nothing} where {T}
     return get_context_value(T)
 end
 

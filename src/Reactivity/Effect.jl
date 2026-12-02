@@ -56,7 +56,10 @@ function create_effect(fn::Function)
         memo_dep_idxs = copy(state.effect_memo_deps)
         empty!(state.effect_memo_deps)
 
-        push!(state.effects, (id=eid, fn=fn, signal_deps=signal_dep_ids, memo_deps=memo_dep_idxs))
+        push!(
+            state.effects,
+            (id = eid, fn = fn, signal_deps = signal_dep_ids, memo_deps = memo_dep_idxs),
+        )
         return nothing
     end
 
@@ -85,7 +88,7 @@ function run_effect!(effect::Effect)
     catch e
         # Effects may fail during SSR (e.g., Makie display without backend, no DOM).
         # This is OK — effects are for client-side hydration/WASM, not server rendering.
-        @debug "Effect $(effect.id) failed during SSR" exception=e
+        @debug "Effect $(effect.id) failed during SSR" exception = e
     finally
         pop_effect_context!()
     end

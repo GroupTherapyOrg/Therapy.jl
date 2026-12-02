@@ -2,7 +2,7 @@
 
 # Helper to create element function
 function make_element(tag::Symbol)
-    return function(args...; kwargs...)
+    return function (args...; kwargs...)
         props, children = parse_element_args(args...; kwargs...)
         VNode(tag, props, children)
     end
@@ -69,7 +69,7 @@ const Caption = make_element(:caption)
 const Header = make_element(:header)
 const Footer = make_element(:footer)
 const Nav = make_element(:nav)
-const MainEl = make_element(:main)  # Named MainEl to avoid conflict with Julia's Main module
+const MainEl = make_element(:main) # Named MainEl to avoid conflict with Julia's Main module
 const Section = make_element(:section)
 const Article = make_element(:article)
 const Aside = make_element(:aside)

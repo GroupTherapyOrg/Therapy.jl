@@ -12,10 +12,10 @@ This enables async data loading patterns where loading states are
 handled declaratively at component boundaries.
 """
 struct SuspenseNode
-    fallback::Any       # Content to show while loading (VNode, Function, etc.)
-    children::Any       # Content to show when loaded (VNode, Function, etc.)
-    resources::Vector{Resource}  # Resources being tracked for loading state
-    initial_loading::Bool  # Whether initially in loading state
+    fallback::Any               # Content to show while loading (VNode, Function, etc.)
+    children::Any               # Content to show when loaded (VNode, Function, etc.)
+    resources::Vector{Resource} # Resources being tracked for loading state
+    initial_loading::Bool       # Whether initially in loading state
 end
 
 """
@@ -27,7 +27,7 @@ ancestor so loading states are properly tracked.
 """
 struct SuspenseContext
     resources::Vector{Resource}
-    loading_signal::Tuple{Any, Any}  # (getter, setter) for reactive loading state
+    loading_signal::Tuple{Any, Any} # (getter, setter) for reactive loading state
 end
 
 """
@@ -169,7 +169,7 @@ function Suspense(children::Function; fallback::Any = nothing)
             any_loading = false
             for r in resources
                 # Reading the resource registers the effect as a subscriber
-                _ = r()  # This establishes dependency tracking
+                _ = r() # This establishes dependency tracking
                 if loading(r)
                     any_loading = true
                 end
@@ -179,12 +179,7 @@ function Suspense(children::Function; fallback::Any = nothing)
     end
 
     # Create the SuspenseNode
-    SuspenseNode(
-        fallback,
-        children_content,
-        resources,
-        initial_loading
-    )
+    SuspenseNode(fallback, children_content, resources, initial_loading)
 end
 
 # Alternative syntax: Suspense(fallback, children)

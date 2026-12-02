@@ -4,7 +4,6 @@ using Therapy
 include("task_local_context_tests.jl")
 
 @testset "Therapy.jl" begin
-
     @testset "Signals" begin
         @testset "basic signal" begin
             count, set_count = create_signal(0)
@@ -58,13 +57,14 @@ include("task_local_context_tests.jl")
         end
 
         missing = Therapy.InteractiveComponent(
-            "DefinitelyMissingIsland", "#missing", () -> Div())
-        app = App(interactive=[missing], tailwind=false)
-        @test_throws Exception Therapy.compile_interactive_components(
-            app; for_build=true)
+            "DefinitelyMissingIsland",
+            "#missing",
+            () -> Div(),
+        )
+        app = App(interactive = [missing], tailwind = false)
+        @test_throws Exception Therapy.compile_interactive_components(app; for_build = true)
         @test_logs (:warn, r"Failed to compile DefinitelyMissingIsland") begin
-            @test isempty(Therapy.compile_interactive_components(
-                app; for_build=false))
+            @test isempty(Therapy.compile_interactive_components(app; for_build = false))
         end
     end
 
@@ -77,7 +77,7 @@ include("task_local_context_tests.jl")
                 push!(log, count())
             end
 
-            @test log == [0]  # Effect runs immediately
+            @test log == [0] # Effect runs immediately
 
             set_count(1)
             @test log == [0, 1]
@@ -116,7 +116,7 @@ include("task_local_context_tests.jl")
 
             dispose!(effect)
             set_count(1)
-            @test log == [0]  # Effect no longer runs
+            @test log == [0] # Effect no longer runs
         end
     end
 
@@ -178,7 +178,7 @@ include("task_local_context_tests.jl")
 
     @testset "VNodes" begin
         @testset "basic vnode" begin
-            node = VNode(:div, Dict{Symbol,Any}(), Any["hello"])
+            node = VNode(:div, Dict{Symbol, Any}(), Any["hello"])
             @test node.tag == :div
             @test node.children == ["hello"]
         end
@@ -191,10 +191,7 @@ include("task_local_context_tests.jl")
         end
 
         @testset "nested elements" begin
-            node = Div(
-                H1("Title"),
-                P("Paragraph")
-            )
+            node = Div(H1("Title"), P("Paragraph"))
             @test length(node.children) == 2
             @test node.children[1].tag == :h1
             @test node.children[2].tag == :p
@@ -203,17 +200,17 @@ include("task_local_context_tests.jl")
 
     @testset "Components (plain functions)" begin
         @testset "basic function component" begin
-            function TestGreeting(; name="World")
+            function TestGreeting(; name = "World")
                 P("Hello, ", name, "!")
             end
 
-            node = TestGreeting(name="Julia")
+            node = TestGreeting(name = "Julia")
             @test node isa VNode
             @test node.tag == :p
         end
 
         @testset "function component with children" begin
-            function TestCard(children...; class="card")
+            function TestCard(children...; class = "card")
                 Div(:class => class, children...)
             end
 
@@ -223,7 +220,7 @@ include("task_local_context_tests.jl")
         end
 
         @testset "@island macro" begin
-            @island function TestIsland(; initial::Int=0)
+            @island function TestIsland(; initial::Int = 0)
                 count, set_count = create_signal(initial)
                 Div(Span(count))
             end
@@ -239,7 +236,7 @@ include("task_local_context_tests.jl")
             @test node.name == :TestIsland
             @test isempty(node.props)
 
-            node2 = TestIsland(initial=5)
+            node2 = TestIsland(initial = 5)
             @test node2.props[:initial] == 5
         end
 
@@ -256,15 +253,15 @@ include("task_local_context_tests.jl")
         end
 
         @testset "@island SSR with data-props" begin
-            @island function TestPropsIsland(; label::String="default")
+            @island function TestPropsIsland(; label::String = "default")
                 Div(Span(label))
             end
 
             html = render_to_string(TestPropsIsland())
             @test occursin("therapy-island", html)
-            @test !occursin("data-props", html)  # No props = no attribute
+            @test !occursin("data-props", html) # No props = no attribute
 
-            html2 = render_to_string(TestPropsIsland(label="custom"))
+            html2 = render_to_string(TestPropsIsland(label = "custom"))
             @test occursin("data-props", html2)
             @test occursin("label", html2)
         end
@@ -284,12 +281,7 @@ include("task_local_context_tests.jl")
         end
 
         @testset "nested elements" begin
-            html = render_to_string(
-                Div(
-                    H1("Title"),
-                    P("Paragraph")
-                )
-            )
+            html = render_to_string(Div(H1("Title"), P("Paragraph")))
             @test occursin("<h1", html)
             @test occursin("</h1>", html)
             @test occursin("<p", html)
@@ -326,11 +318,11 @@ include("task_local_context_tests.jl")
         end
 
         @testset "function component rendering" begin
-            function SSRGreeting(; name="World")
+            function SSRGreeting(; name = "World")
                 P("Hello, ", name, "!")
             end
 
-            html = render_to_string(SSRGreeting(name="Julia"))
+            html = render_to_string(SSRGreeting(name = "Julia"))
             @test occursin("Hello, Julia!", html)
         end
     end
@@ -422,7 +414,7 @@ include("task_local_context_tests.jl")
             # Context can hold reactive signals
             # Use Any type since create_signal returns specialized SignalGetter/SignalSetter types
             struct SignalCtx
-                count::Tuple{Any, Any}  # (SignalGetter, SignalSetter)
+                count::Tuple{Any, Any} # (SignalGetter, SignalSetter)
             end
 
             count, set_count = create_signal(0)
@@ -522,7 +514,7 @@ include("task_local_context_tests.jl")
                 (x) -> begin
                     fetch_count[] += 1
                     x * 10
-                end
+                end,
             )
 
             # Initial fetch
@@ -564,10 +556,7 @@ include("task_local_context_tests.jl")
         @testset "resource with effect tracking" begin
             # Resource should track effects that read from it
             count, set_count = create_signal(1)
-            resource = create_resource(
-                () -> count(),
-                x -> x * 2
-            )
+            resource = create_resource(() -> count(), x -> x * 2)
 
             effect_runs = Ref(0)
             result_values = Int[]
@@ -618,7 +607,7 @@ include("task_local_context_tests.jl")
                 x -> begin
                     fetch_count[] += 1
                     x
-                end
+                end,
             )
 
             @test fetch_count[] == 1
@@ -628,7 +617,7 @@ include("task_local_context_tests.jl")
 
             # Changing source should not trigger refetch anymore
             set_count(2)
-            @test fetch_count[] == 1  # No new fetch
+            @test fetch_count[] == 1 # No new fetch
         end
 
         @testset "resource with different types" begin
@@ -666,7 +655,7 @@ include("task_local_context_tests.jl")
             end
 
             @test suspense_node isa SuspenseNode
-            @test !suspense_node.initial_loading  # Should not be loading
+            @test !suspense_node.initial_loading # Should not be loading
             @test suspense_node.children !== nothing
 
             # SSR should render children, not fallback
@@ -687,7 +676,7 @@ include("task_local_context_tests.jl")
                 () -> nothing,
                 _ -> "data",
                 nothing,
-                Set{Any}()
+                Set{Any}(),
             )
 
             suspense_node = Suspense(fallback = () -> P("Loading...")) do
@@ -740,7 +729,7 @@ include("task_local_context_tests.jl")
                     Span(outer_resource()),
                     Suspense(fallback = () -> P("Inner loading...")) do
                         Span(inner_resource())
-                    end
+                    end,
                 )
             end
 
@@ -759,7 +748,7 @@ include("task_local_context_tests.jl")
                 Div(
                     P("User: ", user()),
                     P("Posts: ", length(posts())),
-                    P("Comments: ", comments())
+                    P("Comments: ", comments()),
                 )
             end
 
@@ -835,10 +824,7 @@ include("task_local_context_tests.jl")
             user_resource = create_resource(() -> TestUser("Bob", 100))
 
             node = Await(user_resource; fallback = () -> P("Loading...")) do user
-                Div(
-                    P("Name: ", user.name),
-                    P("Score: ", user.score)
-                )
+                Div(P("Name: ", user.name), P("Score: ", user.score))
             end
 
             html = render_to_string(node)
@@ -851,7 +837,7 @@ include("task_local_context_tests.jl")
         @testset "basic ErrorBoundary without error" begin
             node = ErrorBoundary(
                 fallback = (e, r) -> P("Error: ", string(e)),
-                children = () -> P("OK")
+                children = () -> P("OK"),
             )
 
             @test node isa ErrorBoundaryNode
@@ -867,7 +853,7 @@ include("task_local_context_tests.jl")
         @testset "ErrorBoundary catches errors" begin
             node = ErrorBoundary(
                 fallback = (e, r) -> P("Caught: ", string(e)),
-                children = () -> error("Test error!")
+                children = () -> error("Test error!"),
             )
 
             @test node isa ErrorBoundaryNode
@@ -900,9 +886,9 @@ include("task_local_context_tests.jl")
                         ErrorBoundary(fallback = (e, r) -> P("Inner error")) do
                             error("Inner!")
                         end,
-                        P("After")
+                        P("After"),
                     )
-                end
+                end,
             )
 
             # Inner error should be caught by inner boundary
@@ -916,7 +902,7 @@ include("task_local_context_tests.jl")
             # No error case
             node_ok = ErrorBoundary(
                 fallback = (e, r) -> P("Error"),
-                children = () -> P("OK")
+                children = () -> P("OK"),
             )
             @test has_error(node_ok) == false
             @test get_error(node_ok) === nothing
@@ -924,7 +910,7 @@ include("task_local_context_tests.jl")
             # Error case
             node_err = ErrorBoundary(
                 fallback = (e, r) -> P("Error"),
-                children = () -> error("Boom!")
+                children = () -> error("Boom!"),
             )
             @test has_error(node_err) == true
             @test get_error(node_err) !== nothing
@@ -942,7 +928,7 @@ include("task_local_context_tests.jl")
                 children = () -> begin
                     seen_ctx[] = current_error_boundary()
                     P("Test")
-                end
+                end,
             )
 
             # Context was set during render
@@ -958,7 +944,7 @@ include("task_local_context_tests.jl")
         @testset "use_params returns empty dict initially" begin
             params = use_params()
             @test params isa Dict{Symbol, String}
-            @test isempty(params) || params isa Dict  # May have state from other tests
+            @test isempty(params) || params isa Dict # May have state from other tests
         end
 
         @testset "set_route_params! and use_params" begin
@@ -984,7 +970,7 @@ include("task_local_context_tests.jl")
         end
 
         @testset "use_query returns empty dict initially" begin
-            set_route_query!(Dict{Symbol, String}())  # Clear first
+            set_route_query!(Dict{Symbol, String}()) # Clear first
             query = use_query()
             @test query isa Dict{Symbol, String}
         end
@@ -1067,9 +1053,12 @@ include("task_local_context_tests.jl")
                 # Create a simple route file
                 route_file = joinpath(routes_dir, "users", "[id].jl")
                 mkpath(dirname(route_file))
-                write(route_file, """
+                write(
+                    route_file,
+                    """
                 (params) -> Therapy.P("User \$(params[:id])")
-                """)
+                """,
+                )
 
                 # Create router and handle request
                 router = create_router(routes_dir)
@@ -1088,12 +1077,19 @@ include("task_local_context_tests.jl")
             mktempdir() do routes_dir
                 # Create a simple route file
                 route_file = joinpath(routes_dir, "search.jl")
-                write(route_file, """
+                write(
+                    route_file,
+                    """
                 (params) -> Therapy.P("Search")
-                """)
+                """,
+                )
 
                 router = create_router(routes_dir)
-                html, route, params = handle_request(router, "/search"; query_string="q=test&page=3")
+                html, route, params = handle_request(
+                    router,
+                    "/search";
+                    query_string = "q=test&page=3",
+                )
 
                 # Verify query params were set
                 query = use_query()
@@ -1171,13 +1167,15 @@ include("task_local_context_tests.jl")
 
         @testset "NestedRoute matching" begin
             # Create nested route structure
-            routes = [
-                NestedRoute("/users", () -> Div("Users Layout"), children=[
+            routes = [NestedRoute(
+                "/users",
+                () -> Div("Users Layout"),
+                children = [
                     NestedRoute("", () -> P("Users Index")),
                     NestedRoute(":id", () -> P("User Detail")),
-                    NestedRoute(":id/posts", () -> P("User Posts"))
-                ])
-            ]
+                    NestedRoute(":id/posts", () -> P("User Posts")),
+                ],
+            )]
 
             # Match /users
             matched = match_nested_route(routes, "/users")
@@ -1230,24 +1228,33 @@ include("task_local_context_tests.jl")
 
                 # Create _layout.jl
                 layout_file = joinpath(users_dir, "_layout.jl")
-                write(layout_file, """
+                write(
+                    layout_file,
+                    """
                 (params) -> Therapy.Div(:class => "users-layout",
                     Therapy.P("Users Layout"),
                     Therapy.Outlet()
                 )
-                """)
+                """,
+                )
 
                 # Create index.jl
                 index_file = joinpath(users_dir, "index.jl")
-                write(index_file, """
+                write(
+                    index_file,
+                    """
                 (params) -> Therapy.P("Users Index Content")
-                """)
+                """,
+                )
 
                 # Create [id].jl
                 user_file = joinpath(users_dir, "[id].jl")
-                write(user_file, """
+                write(
+                    user_file,
+                    """
                 (params) -> Therapy.P("User: ", params[:id])
-                """)
+                """,
+                )
 
                 # Create router
                 router = create_router(routes_dir)
@@ -1300,15 +1307,21 @@ include("task_local_context_tests.jl")
         end
 
         @testset "custom class and active_class" begin
-            html = render_to_string(NavLink("/features", "Features",
-                class="text-sm font-medium",
-                active_class="text-accent-700 dark:text-accent-400"))
+            html = render_to_string(NavLink(
+                "/features",
+                "Features",
+                class = "text-sm font-medium",
+                active_class = "text-accent-700 dark:text-accent-400",
+            ))
             @test occursin("class=\"text-sm font-medium\"", html)
-            @test occursin("data-active-class=\"text-accent-700 dark:text-accent-400\"", html)
+            @test occursin(
+                "data-active-class=\"text-accent-700 dark:text-accent-400\"",
+                html,
+            )
         end
 
         @testset "exact matching" begin
-            html = render_to_string(NavLink("/", "Home", exact=true))
+            html = render_to_string(NavLink("/", "Home", exact = true))
             @test occursin("data-exact=\"true\"", html)
 
             html_no_exact = render_to_string(NavLink("/docs", "Docs"))
@@ -1324,8 +1337,7 @@ include("task_local_context_tests.jl")
         end
 
         @testset "multiple children" begin
-            html = render_to_string(NavLink("/home",
-                Span("Home"), " ", Span("Page")))
+            html = render_to_string(NavLink("/home", Span("Home"), " ", Span("Page")))
             @test occursin("<span", html)
             @test occursin("Home", html)
             @test occursin("Page", html)
@@ -1337,23 +1349,38 @@ include("task_local_context_tests.jl")
         end
 
         @testset "inactive_class rendered as data-inactive-class" begin
-            html = render_to_string(NavLink("/features", "Features",
-                class="text-sm font-medium transition-colors",
-                active_class="text-accent-700 dark:text-accent-400 font-semibold",
-                inactive_class="text-warm-600 dark:text-warm-400 hover:text-accent-600"))
-            @test occursin("data-inactive-class=\"text-warm-600 dark:text-warm-400 hover:text-accent-600\"", html)
+            html = render_to_string(NavLink(
+                "/features",
+                "Features",
+                class = "text-sm font-medium transition-colors",
+                active_class = "text-accent-700 dark:text-accent-400 font-semibold",
+                inactive_class = "text-warm-600 dark:text-warm-400 hover:text-accent-600",
+            ))
+            @test occursin(
+                "data-inactive-class=\"text-warm-600 dark:text-warm-400 hover:text-accent-600\"",
+                html,
+            )
             # Server render includes class + inactive_class (default state)
-            @test occursin("text-sm font-medium transition-colors text-warm-600 dark:text-warm-400 hover:text-accent-600", html)
+            @test occursin(
+                "text-sm font-medium transition-colors text-warm-600 dark:text-warm-400 hover:text-accent-600",
+                html,
+            )
             # active_class is stored in data attribute, NOT in class
-            @test occursin("data-active-class=\"text-accent-700 dark:text-accent-400 font-semibold\"", html)
+            @test occursin(
+                "data-active-class=\"text-accent-700 dark:text-accent-400 font-semibold\"",
+                html,
+            )
         end
 
         @testset "three-class model: no conflicting classes" begin
-            html = render_to_string(NavLink("/", "Home",
-                class="text-sm",
-                active_class="text-accent-700",
-                inactive_class="text-warm-600",
-                exact=true))
+            html = render_to_string(NavLink(
+                "/",
+                "Home",
+                class = "text-sm",
+                active_class = "text-accent-700",
+                inactive_class = "text-warm-600",
+                exact = true,
+            ))
             # class attr should have structural + inactive (server default state)
             @test occursin("class=\"text-sm text-warm-600\"", html)
             # active NOT in rendered class attribute
@@ -1378,8 +1405,20 @@ include("task_local_context_tests.jl")
         flt_w, flt_h = 200.0, 150.0
 
         @testset "basic placement — bottom (default)" begin
-            result = compute_position(ref_x, ref_y, ref_w, ref_h, flt_w, flt_h, vw, vh,
-                SIDE_BOTTOM, ALIGN_CENTER, 0.0, 0.0)
+            result = compute_position(
+                ref_x,
+                ref_y,
+                ref_w,
+                ref_h,
+                flt_w,
+                flt_h,
+                vw,
+                vh,
+                SIDE_BOTTOM,
+                ALIGN_CENTER,
+                0.0,
+                0.0,
+            )
             # x = ref_x + (ref_w - flt_w)/2 = 100 + (120-200)/2 = 100 - 40 = 60
             @test result.x ≈ 60.0
             # y = ref_y + ref_h = 200 + 40 = 240
@@ -1388,8 +1427,20 @@ include("task_local_context_tests.jl")
         end
 
         @testset "basic placement — top" begin
-            result = compute_position(ref_x, ref_y, ref_w, ref_h, flt_w, flt_h, vw, vh,
-                SIDE_TOP, ALIGN_CENTER, 0.0, 0.0)
+            result = compute_position(
+                ref_x,
+                ref_y,
+                ref_w,
+                ref_h,
+                flt_w,
+                flt_h,
+                vw,
+                vh,
+                SIDE_TOP,
+                ALIGN_CENTER,
+                0.0,
+                0.0,
+            )
             # x = 60 (same centering)
             @test result.x ≈ 60.0
             # y = ref_y - flt_h = 200 - 150 = 50
@@ -1398,8 +1449,20 @@ include("task_local_context_tests.jl")
         end
 
         @testset "basic placement — right" begin
-            result = compute_position(ref_x, ref_y, ref_w, ref_h, flt_w, flt_h, vw, vh,
-                SIDE_RIGHT, ALIGN_CENTER, 0.0, 0.0)
+            result = compute_position(
+                ref_x,
+                ref_y,
+                ref_w,
+                ref_h,
+                flt_w,
+                flt_h,
+                vw,
+                vh,
+                SIDE_RIGHT,
+                ALIGN_CENTER,
+                0.0,
+                0.0,
+            )
             # x = ref_x + ref_w = 100 + 120 = 220
             @test result.x ≈ 220.0
             # y = ref_y + (ref_h - flt_h)/2 = 200 + (40-150)/2 = 200 - 55 = 145
@@ -1408,8 +1471,20 @@ include("task_local_context_tests.jl")
         end
 
         @testset "basic placement — left" begin
-            result = compute_position(ref_x, ref_y, ref_w, ref_h, flt_w, flt_h, vw, vh,
-                SIDE_LEFT, ALIGN_CENTER, 0.0, 0.0)
+            result = compute_position(
+                ref_x,
+                ref_y,
+                ref_w,
+                ref_h,
+                flt_w,
+                flt_h,
+                vw,
+                vh,
+                SIDE_LEFT,
+                ALIGN_CENTER,
+                0.0,
+                0.0,
+            )
             # left = ref_x - flt_w = 100 - 200 = -100 < pad → flip to right
             # flipped: x = ref_x + ref_w = 100 + 120 = 220
             @test result.x ≈ 220.0
@@ -1419,39 +1494,99 @@ include("task_local_context_tests.jl")
         end
 
         @testset "alignment — start" begin
-            result = compute_position(ref_x, ref_y, ref_w, ref_h, flt_w, flt_h, vw, vh,
-                SIDE_BOTTOM, ALIGN_START, 0.0, 0.0)
+            result = compute_position(
+                ref_x,
+                ref_y,
+                ref_w,
+                ref_h,
+                flt_w,
+                flt_h,
+                vw,
+                vh,
+                SIDE_BOTTOM,
+                ALIGN_START,
+                0.0,
+                0.0,
+            )
             # x = ref_x = 100
             @test result.x ≈ 100.0
             @test result.y ≈ 240.0
         end
 
         @testset "alignment — end" begin
-            result = compute_position(ref_x, ref_y, ref_w, ref_h, flt_w, flt_h, vw, vh,
-                SIDE_BOTTOM, ALIGN_END, 0.0, 0.0)
+            result = compute_position(
+                ref_x,
+                ref_y,
+                ref_w,
+                ref_h,
+                flt_w,
+                flt_h,
+                vw,
+                vh,
+                SIDE_BOTTOM,
+                ALIGN_END,
+                0.0,
+                0.0,
+            )
             # x = ref_x + ref_w - flt_w = 100 + 120 - 200 = 20
             @test result.x ≈ 20.0
             @test result.y ≈ 240.0
         end
 
         @testset "side offset" begin
-            result = compute_position(ref_x, ref_y, ref_w, ref_h, flt_w, flt_h, vw, vh,
-                SIDE_BOTTOM, ALIGN_CENTER, 8.0, 0.0)
+            result = compute_position(
+                ref_x,
+                ref_y,
+                ref_w,
+                ref_h,
+                flt_w,
+                flt_h,
+                vw,
+                vh,
+                SIDE_BOTTOM,
+                ALIGN_CENTER,
+                8.0,
+                0.0,
+            )
             # y = ref_y + ref_h + offset = 200 + 40 + 8 = 248
             @test result.y ≈ 248.0
         end
 
         @testset "align offset" begin
-            result = compute_position(ref_x, ref_y, ref_w, ref_h, flt_w, flt_h, vw, vh,
-                SIDE_BOTTOM, ALIGN_START, 0.0, 10.0)
+            result = compute_position(
+                ref_x,
+                ref_y,
+                ref_w,
+                ref_h,
+                flt_w,
+                flt_h,
+                vw,
+                vh,
+                SIDE_BOTTOM,
+                ALIGN_START,
+                0.0,
+                10.0,
+            )
             # x = ref_x + align_offset = 100 + 10 = 110
             @test result.x ≈ 110.0
         end
 
         @testset "flip — bottom to top when near bottom edge" begin
             # Reference near bottom of viewport
-            result = compute_position(100.0, 700.0, 120.0, 40.0, 200.0, 150.0, 1024.0, 768.0,
-                SIDE_BOTTOM, ALIGN_CENTER, 0.0, 0.0)
+            result = compute_position(
+                100.0,
+                700.0,
+                120.0,
+                40.0,
+                200.0,
+                150.0,
+                1024.0,
+                768.0,
+                SIDE_BOTTOM,
+                ALIGN_CENTER,
+                0.0,
+                0.0,
+            )
             # bottom placement: y = 700+40 = 740, 740+150 = 890 > 768-4 = 764 → flip
             # flipped: y = 700 - 150 = 550, 550 >= 4 → accepted
             @test result.y ≈ 550.0
@@ -1459,8 +1594,20 @@ include("task_local_context_tests.jl")
         end
 
         @testset "flip — top to bottom when near top edge" begin
-            result = compute_position(100.0, 10.0, 120.0, 40.0, 200.0, 150.0, 1024.0, 768.0,
-                SIDE_TOP, ALIGN_CENTER, 0.0, 0.0)
+            result = compute_position(
+                100.0,
+                10.0,
+                120.0,
+                40.0,
+                200.0,
+                150.0,
+                1024.0,
+                768.0,
+                SIDE_TOP,
+                ALIGN_CENTER,
+                0.0,
+                0.0,
+            )
             # top placement: y = 10 - 150 = -140, -140 < 4 → flip
             # flipped: y = 10 + 40 = 50, 50+150 = 200 <= 764 → accepted
             @test result.y ≈ 50.0
@@ -1468,8 +1615,20 @@ include("task_local_context_tests.jl")
         end
 
         @testset "flip — right to left when near right edge" begin
-            result = compute_position(900.0, 200.0, 120.0, 40.0, 200.0, 150.0, 1024.0, 768.0,
-                SIDE_RIGHT, ALIGN_CENTER, 0.0, 0.0)
+            result = compute_position(
+                900.0,
+                200.0,
+                120.0,
+                40.0,
+                200.0,
+                150.0,
+                1024.0,
+                768.0,
+                SIDE_RIGHT,
+                ALIGN_CENTER,
+                0.0,
+                0.0,
+            )
             # right: x = 900+120 = 1020, 1020+200 = 1220 > 1020 → flip
             # flipped: x = 900 - 200 = 700, 700 >= 4 → accepted
             @test result.x ≈ 700.0
@@ -1477,8 +1636,20 @@ include("task_local_context_tests.jl")
         end
 
         @testset "flip — left to right when near left edge" begin
-            result = compute_position(50.0, 200.0, 40.0, 40.0, 200.0, 150.0, 1024.0, 768.0,
-                SIDE_LEFT, ALIGN_CENTER, 0.0, 0.0)
+            result = compute_position(
+                50.0,
+                200.0,
+                40.0,
+                40.0,
+                200.0,
+                150.0,
+                1024.0,
+                768.0,
+                SIDE_LEFT,
+                ALIGN_CENTER,
+                0.0,
+                0.0,
+            )
             # left: x = 50 - 200 = -150, -150 < 4 → flip
             # flipped: x = 50 + 40 = 90, 90+200 = 290 <= 1020 → accepted
             @test result.x ≈ 90.0
@@ -1487,8 +1658,20 @@ include("task_local_context_tests.jl")
 
         @testset "shift — clamps to viewport bounds" begin
             # Very wide floating element that can't fit with centering
-            result = compute_position(10.0, 300.0, 40.0, 40.0, 980.0, 100.0, 1024.0, 768.0,
-                SIDE_BOTTOM, ALIGN_CENTER, 0.0, 0.0)
+            result = compute_position(
+                10.0,
+                300.0,
+                40.0,
+                40.0,
+                980.0,
+                100.0,
+                1024.0,
+                768.0,
+                SIDE_BOTTOM,
+                ALIGN_CENTER,
+                0.0,
+                0.0,
+            )
             # center: x = 10 + (40-980)/2 = -460 → clamped to 4
             @test result.x ≈ 4.0
             @test result.y ≈ 340.0
@@ -1510,8 +1693,20 @@ include("task_local_context_tests.jl")
 
         @testset "combined side offset + alignment" begin
             # Right side, end alignment, with offsets
-            result = compute_position(400.0, 300.0, 100.0, 50.0, 150.0, 120.0, 1024.0, 768.0,
-                SIDE_RIGHT, ALIGN_END, 5.0, -10.0)
+            result = compute_position(
+                400.0,
+                300.0,
+                100.0,
+                50.0,
+                150.0,
+                120.0,
+                1024.0,
+                768.0,
+                SIDE_RIGHT,
+                ALIGN_END,
+                5.0,
+                -10.0,
+            )
             # x = 400 + 100 + 5 = 505
             @test result.x ≈ 505.0
             # y = ref_y + ref_h - flt_h + align_offset = 300 + 50 - 120 + (-10) = 220
@@ -1521,7 +1716,6 @@ include("task_local_context_tests.jl")
     end
 
     # (Old WASM pipeline tests continued removal — DOM Bridge E2E, compile_island_body)
-
 end
 
 # (Old WASM pipeline testsets THERAPY-3115 through THERAPY-3149 removed)
@@ -1531,18 +1725,17 @@ end
 # =========================================================================
 
 @testset "H-001: Island Hydration Pipeline" begin
-
     @testset "H-001: prop specialization is deterministic and fail-closed" begin
         @island function HPropVariant(; items::Vector{String} = String[])
             count, _ = create_signal(length(items))
             Div(Span(count))
         end
 
-        HPropVariant(items=["a", "b"])
-        HPropVariant(items=["a", "b"])
+        HPropVariant(items = ["a", "b"])
+        HPropVariant(items = ["a", "b"])
         @test length(Therapy.ISLAND_PROP_VARIANTS[:HPropVariant]) == 1
 
-        HPropVariant(items=["different"])
+        HPropVariant(items = ["different"])
         @test length(Therapy.ISLAND_PROP_VARIANTS[:HPropVariant]) == 2
         @test_throws ErrorException compile_island(:HPropVariant)
     end
@@ -1550,10 +1743,7 @@ end
     @testset "H-001: compile_island produces IslandJSOutput" begin
         @island function HTestCounter(; initial::Int = 0)
             count, set_count = create_signal(initial)
-            Div(
-                Button(:on_click => () -> set_count(count() + 1), "+"),
-                Span(count)
-            )
+            Div(Button(:on_click => () -> set_count(count() + 1), "+"), Span(count))
         end
 
         result = compile_island(:HTestCounter)
@@ -1567,10 +1757,7 @@ end
     @testset "H-001: JS IIFE has correct structure" begin
         @island function HStructCounter(; initial::Int = 0)
             count, set_count = create_signal(initial)
-            Div(
-                Button(:on_click => () -> set_count(count() + 1), "+"),
-                Span(count)
-            )
+            Div(Button(:on_click => () -> set_count(count() + 1), "+"), Span(count))
         end
 
         result = compile_island(:HStructCounter)
@@ -1608,7 +1795,7 @@ end
             Div(Span(count))
         end
 
-        node = HSSRIsland(label="world")
+        node = HSSRIsland(label = "world")
         html = render_to_string(node)
 
         # therapy-island wrapper
@@ -1631,7 +1818,7 @@ end
             Div(
                 Button(:on_click => () -> set_count(count() - 1), "-"),
                 Span(count),
-                Button(:on_click => () -> set_count(count() + 1), "+")
+                Button(:on_click => () -> set_count(count() + 1), "+"),
             )
         end
 
@@ -1658,7 +1845,6 @@ end
 # =========================================================================
 
 @testset "H-002: SPA Router Integration" begin
-
     @testset "H-002: JS registers with TherapyHydrate" begin
         @island function H002SPACounter(; initial::Int = 0)
             count, set_count = create_signal(initial)
@@ -1709,7 +1895,10 @@ end
         @test occursin("commitQueue.catch(() => {}).then", router_html)
         @test occursin("phase === 'fetch'", router_html)
         @test occursin("hardNavigationPending", router_html)
-        @test occursin("currentNavigation !== navigation ? window.location.href : path", router_html)
+        @test occursin(
+            "currentNavigation !== navigation ? window.location.href : path",
+            router_html,
+        )
         @test occursin("script:not([src]):not([data-therapy-rerun])", router_html)
         @test occursin("if (inert.nonce) active.nonce = inert.nonce", router_html)
         @test occursin("Navigation script timed out", router_html)
@@ -1718,7 +1907,10 @@ end
         @test occursin("therapy:router:loaded", router_html)
         @test occursin("therapy:router:before-swap", router_html)
         @test occursin("await transition.updateCallbackDone", router_html)
-        commit_guard = findfirst("if (currentNavigation !== navigation) return false", router_html)
+        commit_guard = findfirst(
+            "if (currentNavigation !== navigation) return false",
+            router_html,
+        )
         @test commit_guard !== nothing
         head_diff = findnext("diffHead(newDoc)", router_html, last(commit_guard) + 1)
         @test head_diff !== nothing
@@ -1735,7 +1927,6 @@ end
 # Reactivity is now handled entirely in WASM (WasmReactiveRuntime.jl).
 
 @testset "Reactive Parity: Show() with Owner Cleanup" begin
-
     @testset "Show generates owner variables" begin
         @island function RPShowOwner(; active::Int = 0)
             state, set_state = create_signal(active)
@@ -1743,7 +1934,7 @@ end
                 Button(:on_click => () -> set_state(1 - state()), "Toggle"),
                 Show(state) do
                     P("Visible")
-                end
+                end,
             )
         end
 
@@ -1762,9 +1953,9 @@ end
             state, set_state = create_signal(active)
             Div(
                 Button(:on_click => () -> set_state(1 - state()), "Toggle"),
-                Show(state; fallback=P("Hidden")) do
+                Show(state; fallback = P("Hidden")) do
                     P("Visible")
-                end
+                end,
             )
         end
 
@@ -1773,7 +1964,7 @@ end
 
         @test occursin("createDocumentFragment", js)
         @test occursin("appendChild", js)
-        @test occursin("_fb_frag", js)  # fallback fragment stored
+        @test occursin("_fb_frag", js) # fallback fragment stored
     end
 
     @testset "Closure Show condition with owner" begin
@@ -1783,7 +1974,7 @@ end
                 Button(:on_click => () -> set_val(val() + 1), "+"),
                 Show(() -> val() > 3) do
                     P("Over 3!")
-                end
+                end,
             )
         end
 
@@ -1801,7 +1992,6 @@ end
 # For() will be rebuilt as WASM in BUILD phase (LEPTOS-5002).
 
 @testset "Reactive Parity: Closure Signal Dep Detection" begin
-
     @testset "Direct signal in Show closure detected" begin
         @island function RPDepDirect(; initial::Int = 0)
             count, set_count = create_signal(initial)
@@ -1809,7 +1999,7 @@ end
                 Button(:on_click => () -> set_count(count() + 1), "+"),
                 Show(() -> count() > 5) do
                     P("Over 5")
-                end
+                end,
             )
         end
 
@@ -1825,7 +2015,7 @@ end
                 Button(:on_click => () -> set_a(a() + 1), "+"),
                 Show(() -> a() < b()) do
                     P("a < b")
-                end
+                end,
             )
         end
 
@@ -1840,7 +2030,6 @@ end
 # =========================================================================
 
 @testset "H-003: Props Deserialization" begin
-
     @testset "H-003: typed kwargs populate prop_names" begin
         @island function H003Card(; title::String = "", count::Int = 0)
             c, set_c = create_signal(count)
@@ -1867,7 +2056,7 @@ end
             Div(Span(count))
         end
 
-        html = render_to_string(H003Match(initial=99))
+        html = render_to_string(H003Match(initial = 99))
         @test occursin("data-props=", html)
         @test occursin("99", html)
 
@@ -1876,7 +2065,7 @@ end
     end
 
     @testset "H-003: island with no props skips data-props reading" begin
-        @island function H003NoProps(; )
+        @island function H003NoProps(;)
             count, set_count = create_signal(0)
             Div(Span(count))
         end
@@ -1890,7 +2079,6 @@ end
 # =========================================================================
 
 @testset "V-001: Island Compilation Validation" begin
-
     # Counter pattern: increment/decrement
     @testset "V-001: Counter (decrement + increment)" begin
         @island function V001Counter(; initial::Int = 0)
@@ -1898,7 +2086,7 @@ end
             Div(
                 Button(:on_click => () -> set_count(count() - 1), "-"),
                 Span(count),
-                Button(:on_click => () -> set_count(count() + 1), "+")
+                Button(:on_click => () -> set_count(count() + 1), "+"),
             )
         end
         result = compile_island(:V001Counter)
@@ -1907,7 +2095,7 @@ end
         @test occursin("TherapyHydrate", result.js)
         @test length(result.js) < 8192
 
-        html = render_to_string(V001Counter(initial=5))
+        html = render_to_string(V001Counter(initial = 5))
         @test occursin("<therapy-island", html)
         @test occursin("data-props=", html)
     end
@@ -1917,16 +2105,20 @@ end
         @island function V001Toggle(; active::Int = 0)
             state, set_state = create_signal(active)
             Div(
-                Button(:on_click => () -> begin
-                    if state() == 0
-                        set_state(1)
-                    else
-                        set_state(0)
-                    end
-                end, "Toggle"),
+                Button(
+                    :on_click =>
+                        () -> begin
+                            if state() == 0
+                                set_state(1)
+                            else
+                                set_state(0)
+                            end
+                        end,
+                    "Toggle",
+                ),
                 Show(state) do
                     P("Active!")
-                end
+                end,
             )
         end
         result = compile_island(:V001Toggle)
@@ -1939,10 +2131,7 @@ end
     @testset "V-001: Text input binding compiles" begin
         @island function V001Input(; value::String = "")
             text, set_text = create_signal(value)
-            Div(
-                Input(:type => "text", :value => text, :on_input => set_text),
-                P(text)
-            )
+            Div(Input(:type => "text", :value => text, :on_input => set_text), P(text))
         end
         result = compile_island(:V001Input)
         @test result isa IslandJSOutput
@@ -1955,10 +2144,7 @@ end
     @testset "V-001: Number input binding compiles" begin
         @island function V001NumInput(; value::Int = 0)
             num, set_num = create_signal(value)
-            Div(
-                Input(:type => "number", :value => num, :on_input => set_num),
-                Span(num)
-            )
+            Div(Input(:type => "number", :value => num, :on_input => set_num), Span(num))
         end
         result = compile_island(:V001NumInput)
         @test result isa IslandJSOutput
@@ -1967,7 +2153,14 @@ end
 
     # InteractiveCounter (production island with memo + effect)
     @testset "V-001: InteractiveCounter (production)" begin
-        include(joinpath(@__DIR__, "..", "docs", "src", "components", "InteractiveCounter.jl"))
+        include(joinpath(
+            @__DIR__,
+            "..",
+            "docs",
+            "src",
+            "components",
+            "InteractiveCounter.jl",
+        ))
         result = compile_island(:InteractiveCounter)
         @test result.n_signals == 1
         @test result.n_handlers == 2
@@ -1980,15 +2173,14 @@ end
 # =========================================================================
 
 @testset "SIG-001: Cross-Island Signal Runtime" begin
-
     @testset "SIG-002: Signal Runtime API" begin
         @testset "signal_runtime_js contains pub/sub API" begin
             js = signal_runtime_js()
             @test occursin("window.__therapy", js)
-            @test occursin("reg:", js)     # Register subscriber
-            @test occursin("set:", js)     # Set value + notify
-            @test occursin("get:", js)     # Get value
-            @test occursin("_s:", js)      # Internal signal store
+            @test occursin("reg:", js) # Register subscriber
+            @test occursin("set:", js) # Set value + notify
+            @test occursin("get:", js) # Get value
+            @test occursin("_s:", js)  # Internal signal store
         end
 
         @testset "signal_runtime_script wraps in <script> tag" begin
@@ -2015,7 +2207,6 @@ end
             @test length(html) < 6144
         end
     end
-
 end
 
 # =========================================================================
@@ -2023,23 +2214,24 @@ end
 # =========================================================================
 
 @testset "Memo-dependent Show conditions" begin
-
     @testset "MemoShowTest: Show condition depending on signal (via memo pattern)" begin
         @island function MemoShowTest(; initial::Int = 0)
             count, set_count = create_signal(initial)
-            items = create_memo(() -> begin
-                n = count()
-                result = Int64[]
-                for i in 1:n
-                    push!(result, i)
-                end
-                result
-            end)
+            items = create_memo(
+                () -> begin
+                    n = count()
+                    result = Int64[]
+                    for i in 1:n
+                        push!(result, i)
+                    end
+                    result
+                end,
+            )
             Div(
                 Button(:on_click => () -> set_count(count() + 1), "+"),
                 Show(() -> count() > 3) do
                     Div("More than 3!")
-                end
+                end,
             )
         end
 
@@ -2062,7 +2254,7 @@ end
                 Button(:on_click => () -> set_a(a() + 1), "+"),
                 Show(() -> a() < b()) do
                     P("a < b")
-                end
+                end,
             )
         end
 
@@ -2086,7 +2278,7 @@ end
                 Button(:on_click => () -> set_count(count() + 1), "+"),
                 Show(() -> count() > 5) do
                     P("Over 5")
-                end
+                end,
             )
         end
 
@@ -2108,7 +2300,7 @@ end
                 Button(:on_click => () -> set_count(count() + 1), "+"),
                 Show(() -> count() > 5) do
                     P("Over 5")
-                end
+                end,
             )
         end
 
@@ -2134,71 +2326,76 @@ end
 @island function TB001FloatList(; scale::Int = 1)
     s, set_s = create_signal(scale)
 
-    values = create_memo(() -> begin
-        f = Float64(s())
-        result = Float64[]
-        for i in 1:5
-            push!(result, Float64(i) * f)
-        end
-        result
-    end)
+    values = create_memo(
+        () -> begin
+            f = Float64(s())
+            result = Float64[]
+            for i in 1:5
+                push!(result, Float64(i) * f)
+            end
+            result
+        end,
+    )
 
     Div(
         Button(:on_click => () -> set_s(s() + 1), "+"),
         Div(
             For(values) do val
                 Span(val)
-            end
-        )
+            end,
+        ),
     )
 end
 
 @island function TB001IntList(; n::Int = 3)
     count, set_count = create_signal(n)
 
-    indices = create_memo(() -> begin
-        result = Int64[]
-        for i in 1:count()
-            push!(result, i)
-        end
-        result
-    end)
+    indices = create_memo(
+        () -> begin
+            result = Int64[]
+            for i in 1:count()
+                push!(result, i)
+            end
+            result
+        end,
+    )
 
     Div(
         Button(:on_click => () -> set_count(count() + 1), "+"),
         Div(
             For(indices) do idx
                 Span(idx)
-            end
-        )
+            end,
+        ),
     )
 end
 
 @island function TB001SinWave(; freq::Int = 5)
     f, set_f = create_signal(freq)
 
-    ys = create_memo(() -> begin
-        frequency = Float64(f())
-        result = Float64[]
-        for i in 1:10
-            x = Float64(i) * 0.1
-            push!(result, sin(x * frequency))
-        end
-        result
-    end)
+    ys = create_memo(
+        () -> begin
+            frequency = Float64(f())
+            result = Float64[]
+            for i in 1:10
+                x = Float64(i) * 0.1
+                push!(result, sin(x * frequency))
+            end
+            result
+        end,
+    )
 
     Div(
         Input(:type => "range", :on_input => set_f),
         Div(
             For(ys) do y
                 Span(y)
-            end
-        )
+            end,
+        ),
     )
 end
 
 @testset "TB-001: Vector{Float64} memo bridge" begin
-
     @testset "TB-001: For() with Vector{Float64} memo compiles with f64 bridge" begin
         result = compile_island(:TB001FloatList)
         @test result isa IslandJSOutput
@@ -2232,7 +2429,6 @@ end
         @test occursin("_bv_f64_get", js)
         @test result.wasm_size > 0
     end
-
 end
 
 # ── Server Tests ──────────────────────────────────────────────────────────────
@@ -2258,7 +2454,9 @@ println("\nAll Julia tests passed!")
         mirror_reads = collect(eachmatch(r"s\d+\[0\]\(\)", content))
         @test length(mirror_reads) == 0
         if !isempty(mirror_reads)
-            println("  FAIL: found $(length(mirror_reads)) signal mirror reads (s0[0]() etc.) in compiled output")
+            println(
+                "  FAIL: found $(length(mirror_reads)) signal mirror reads (s0[0]() etc.) in compiled output",
+            )
         else
             println("  Build integrity: zero signal mirror reads ✓")
         end
@@ -2271,7 +2469,11 @@ end
 # ── E2E Browser Tests (Playwright) ──────────────────────────────────────────
 # Run Playwright island tests if npx is available and docs/dist exists
 @testset "E2E Browser Tests (Playwright)" begin
-    has_npx = try success(`npx --version`); catch; false; end
+    has_npx = try
+        success(`npx --version`)
+    catch
+        false
+    end
     has_dist = isdir(joinpath(@__DIR__, "..", "docs", "dist"))
 
     if has_npx && has_dist
@@ -2291,7 +2493,7 @@ end
                 println("  Playwright: $n_passed passed, $n_failed failed")
             catch e
                 if e isa ProcessFailedException
-                    @warn "Playwright test run failed" exception=e
+                    @warn "Playwright test run failed" exception = e
                     @test_broken false
                 else
                     rethrow(e)

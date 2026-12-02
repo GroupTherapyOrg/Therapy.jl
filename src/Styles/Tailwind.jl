@@ -15,20 +15,25 @@ const TAILWIND_VERSION = "v4.1.18"
 
 # Platform → binary name mapping
 const TAILWIND_BINARIES = Dict{Tuple{Symbol, Symbol}, String}(
-    (:Darwin, :aarch64)  => "tailwindcss-macos-arm64",
-    (:Darwin, :x86_64)   => "tailwindcss-macos-x64",
-    (:Linux, :x86_64)    => "tailwindcss-linux-x64",
-    (:Linux, :aarch64)   => "tailwindcss-linux-arm64",
-    (:Windows, :x86_64)  => "tailwindcss-windows-x64.exe",
+    (:Darwin, :aarch64) => "tailwindcss-macos-arm64",
+    (:Darwin, :x86_64) => "tailwindcss-macos-x64",
+    (:Linux, :x86_64) => "tailwindcss-linux-x64",
+    (:Linux, :aarch64) => "tailwindcss-linux-arm64",
+    (:Windows, :x86_64) => "tailwindcss-windows-x64.exe",
 )
 
 # SHA256 checksums for v4.1.18 binaries
 const TAILWIND_CHECKSUMS = Dict{String, String}(
-    "tailwindcss-macos-arm64"     => "7f27711dceac1a580b6ad58ddac46e59202c85a6c16f2f08f6fdcdee261008e1",
-    "tailwindcss-macos-x64"       => "1e8a77fd796a3a4aa3d8727887de926ef9d38477aba113fd7c32c0d31a32a3ab",
-    "tailwindcss-linux-x64"       => "737becf8d4ad1115ea98df69fa94026d402ca8feb91306a035b5b004167da8dd",
-    "tailwindcss-linux-arm64"     => "7a7702db6c93718a9b6655d455304edda18600f5a4f195242342ed3b5b70ebe8",
-    "tailwindcss-windows-x64.exe" => "55bc5a2e294520a74fe3523eaa11915ef50047e7228a545aa181ec413cf52612",
+    "tailwindcss-macos-arm64" =>
+        "7f27711dceac1a580b6ad58ddac46e59202c85a6c16f2f08f6fdcdee261008e1",
+    "tailwindcss-macos-x64" =>
+        "1e8a77fd796a3a4aa3d8727887de926ef9d38477aba113fd7c32c0d31a32a3ab",
+    "tailwindcss-linux-x64" =>
+        "737becf8d4ad1115ea98df69fa94026d402ca8feb91306a035b5b004167da8dd",
+    "tailwindcss-linux-arm64" =>
+        "7a7702db6c93718a9b6655d455304edda18600f5a4f195242342ed3b5b70ebe8",
+    "tailwindcss-windows-x64.exe" =>
+        "55bc5a2e294520a74fe3523eaa11915ef50047e7228a545aa181ec413cf52612",
 )
 
 """
@@ -41,12 +46,14 @@ function _tailwind_binary_name()
     if haskey(TAILWIND_BINARIES, key)
         return TAILWIND_BINARIES[key]
     end
-    error("""
+    error(
+        """
         Unsupported platform: $(Sys.KERNEL)-$(Sys.ARCH)
         Supported platforms: $(join(["$k[1]-$k[2]" for k in keys(TAILWIND_BINARIES)], ", "))
         You can manually download the Tailwind CLI from:
         https://github.com/tailwindlabs/tailwindcss/releases/tag/$(TAILWIND_VERSION)
-        """)
+        """,
+    )
 end
 
 """
@@ -67,17 +74,19 @@ Deletes the file and throws an error if verification fails.
 """
 function _verify_tailwind_checksum(path::String, binary_name::String)
     expected = get(TAILWIND_CHECKSUMS, binary_name, nothing)
-    expected === nothing && return  # No checksum available, skip verification
+    expected === nothing && return # No checksum available, skip verification
 
     actual = bytes2hex(open(SHA.sha256, path))
     if actual != expected
-        rm(path, force=true)
-        error("""
+        rm(path, force = true)
+        error(
+            """
             SHA256 checksum mismatch for $(binary_name)!
             Expected: $(expected)
             Got:      $(actual)
             The downloaded binary has been deleted. Please try again.
-            """)
+            """,
+        )
     end
 end
 
@@ -104,14 +113,17 @@ function ensure_tailwind_cli()::String
     mkpath(cache_dir)
     url = "https://github.com/tailwindlabs/tailwindcss/releases/download/$(TAILWIND_VERSION)/$(binary_name)"
 
-    println("  Downloading Tailwind CSS $(TAILWIND_VERSION) for $(Sys.KERNEL)-$(Sys.ARCH)...")
+    println(
+        "  Downloading Tailwind CSS $(TAILWIND_VERSION) for $(Sys.KERNEL)-$(Sys.ARCH)...",
+    )
     println("  URL: $(url)")
 
     try
         Downloads.download(url, cached_path)
     catch e
-        rm(cached_path, force=true)
-        error("""
+        rm(cached_path, force = true)
+        error(
+            """
             Failed to download Tailwind CSS CLI: $(e)
 
             You can manually download it from:
@@ -119,7 +131,8 @@ function ensure_tailwind_cli()::String
 
             Then place it at: $(cached_path)
             Or anywhere in your project directory as 'tailwindcss'
-            """)
+            """,
+        )
     end
 
     # 3. Make executable (Unix only)
@@ -147,11 +160,11 @@ render_page(MyApp();
 )
 ```
 """
-function tailwind_cdn(; plugins::Vector{String}=String[], dark_mode::String="class")
-    plugin_urls = join([
-        "<script src=\"https://cdn.tailwindcss.com/\$(p)\"></script>"
-        for p in plugins
-    ], "\n    ")
+function tailwind_cdn(; plugins::Vector{String} = String[], dark_mode::String = "class")
+    plugin_urls = join(
+        ["<script src=\"https://cdn.tailwindcss.com/\$(p)\"></script>" for p in plugins],
+        "\n    ",
+    )
 
     config_script = """
     <script>
@@ -188,10 +201,10 @@ write("tailwind.config.js", config)
 ```
 """
 function tailwind_config(;
-    content::Vector{String}=["**/*.jl"],
-    theme::Dict=Dict(),
-    plugins::Vector{String}=String[],
-    dark_mode::String="class"
+    content::Vector{String} = ["**/*.jl"],
+    theme::Dict = Dict(),
+    plugins::Vector{String} = String[],
+    dark_mode::String = "class",
 )
     content_json = "[" * join(["\"$c\"" for c in content], ", ") * "]"
     theme_json = dict_to_js(theme)
@@ -278,36 +291,36 @@ end
 Common Tailwind class combinations as Julia constants for convenience.
 """
 module TW
-    # Layout
-    const FLEX_CENTER = "flex items-center justify-center"
-    const FLEX_BETWEEN = "flex items-center justify-between"
-    const FLEX_COL = "flex flex-col"
-    const GRID_CENTER = "grid place-items-center"
+# Layout
+const FLEX_CENTER = "flex items-center justify-center"
+const FLEX_BETWEEN = "flex items-center justify-between"
+const FLEX_COL = "flex flex-col"
+const GRID_CENTER = "grid place-items-center"
 
-    # Sizing
-    const FULL = "w-full h-full"
-    const SCREEN = "w-screen h-screen"
+# Sizing
+const FULL = "w-full h-full"
+const SCREEN = "w-screen h-screen"
 
-    # Spacing
-    const CONTAINER = "container mx-auto px-4"
+# Spacing
+const CONTAINER = "container mx-auto px-4"
 
-    # Buttons
-    const BTN = "px-4 py-2 rounded font-medium transition-colors"
-    const BTN_PRIMARY = "px-4 py-2 rounded font-medium bg-blue-500 text-white hover:bg-blue-600"
-    const BTN_SECONDARY = "px-4 py-2 rounded font-medium bg-gray-200 text-gray-800 hover:bg-gray-300"
-    const BTN_DANGER = "px-4 py-2 rounded font-medium bg-red-500 text-white hover:bg-red-600"
+# Buttons
+const BTN = "px-4 py-2 rounded font-medium transition-colors"
+const BTN_PRIMARY = "px-4 py-2 rounded font-medium bg-blue-500 text-white hover:bg-blue-600"
+const BTN_SECONDARY = "px-4 py-2 rounded font-medium bg-gray-200 text-gray-800 hover:bg-gray-300"
+const BTN_DANGER = "px-4 py-2 rounded font-medium bg-red-500 text-white hover:bg-red-600"
 
-    # Inputs
-    const INPUT = "px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-blue-500"
+# Inputs
+const INPUT = "px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-blue-500"
 
-    # Cards
-    const CARD = "bg-warm-50 rounded-lg shadow p-6"
-    const CARD_DARK = "bg-warm-800 rounded-lg shadow p-6"
+# Cards
+const CARD = "bg-warm-50 rounded-lg shadow p-6"
+const CARD_DARK = "bg-warm-800 rounded-lg shadow p-6"
 
-    # Text
-    const HEADING = "text-2xl font-bold"
-    const SUBHEADING = "text-lg font-semibold text-gray-600"
-    const MUTED = "text-gray-500 text-sm"
+# Text
+const HEADING = "text-2xl font-bold"
+const SUBHEADING = "text-lg font-semibold text-gray-600"
+const MUTED = "text-gray-500 text-sm"
 end
 
 export TW
@@ -345,8 +358,8 @@ success = build_tailwind_css(
 function build_tailwind_css(;
     input_css::String,
     output_file::String,
-    minify::Bool=true,
-    cwd::String="."
+    minify::Bool = true,
+    cwd::String = ".",
 )
     # Ensure output directory exists
     mkpath(dirname(output_file))
@@ -363,7 +376,7 @@ function build_tailwind_css(;
     try
         cli_path = ensure_tailwind_cli()
         cmd = `$cli_path -i $abs_input -o $abs_output $minify_flag $cwd_flag`
-        Base.run(cmd, wait=true)
+        Base.run(cmd, wait = true)
         return true
     catch e
         @debug "Auto-provisioned Tailwind CLI failed: $e"
@@ -372,7 +385,7 @@ function build_tailwind_css(;
     # 2. Try standalone CLI in PATH
     try
         cmd = `tailwindcss -i $abs_input -o $abs_output $minify_flag $cwd_flag`
-        Base.run(cmd, wait=true)
+        Base.run(cmd, wait = true)
         return true
     catch
         # Standalone CLI not found, try npx
@@ -381,7 +394,7 @@ function build_tailwind_css(;
     # 3. Try npx (requires Node.js + tailwindcss installed)
     try
         cmd = `npx tailwindcss -i $abs_input -o $abs_output $minify_flag $cwd_flag`
-        Base.run(cmd, wait=true)
+        Base.run(cmd, wait = true)
         return true
     catch
         # npx also failed
@@ -398,7 +411,10 @@ Create input.css in the given directory if it doesn't exist.
 Uses Tailwind v4 CSS-first configuration format with @source directives.
 Returns the path to the input file.
 """
-function ensure_tailwind_input(dir::String; source_paths::Vector{String}=["./src/**/*.jl"])
+function ensure_tailwind_input(
+    dir::String;
+    source_paths::Vector{String} = ["./src/**/*.jl"],
+)
     input_path = joinpath(dir, "input.css")
 
     if !isfile(input_path)

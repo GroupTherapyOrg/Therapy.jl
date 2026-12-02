@@ -18,8 +18,8 @@ end
 const CH_HOST = "127.0.0.1"
 
 # Helper: create a mock WSConnection in the registry
-function mock_connection(id=string(uuid4()))
-    ws = nothing  # Can't easily create a real WebSocket without a connection
+function mock_connection(id = string(uuid4()))
+    ws = nothing # Can't easily create a real WebSocket without a connection
     conn = WSConnection(id, ws, Set{String}(), Dict{String, Any}())
     WS_CONNECTIONS[id] = conn
     return conn
@@ -31,7 +31,6 @@ function cleanup_connections()
 end
 
 @testset "WS-003: Channel/Room Subscriptions" begin
-
     @testset "subscribe adds channel to connection" begin
         cleanup_connections()
         conn = mock_connection("test-1")
@@ -63,7 +62,7 @@ end
     @testset "unsubscribe non-existent channel is no-op" begin
         cleanup_connections()
         conn = mock_connection("test-3")
-        unsubscribe(conn, "nonexistent")  # Should not error
+        unsubscribe(conn, "nonexistent") # Should not error
         @test isempty(get_subscriptions(conn))
         cleanup_connections()
     end
@@ -140,7 +139,10 @@ end
                 conn_id = ack["connection_id"]
 
                 # Subscribe
-                WebSockets.send(ws, JSON.json(Dict("type" => "subscribe", "channel" => "room1")))
+                WebSockets.send(
+                    ws,
+                    JSON.json(Dict("type" => "subscribe", "channel" => "room1")),
+                )
                 resp = JSON.parse(String(WebSockets.receive(ws)))
                 @test resp["type"] == "subscribed"
                 @test resp["channel"] == "room1"
@@ -149,7 +151,10 @@ end
                 @test "room1" in get_subscriptions(WS_CONNECTIONS[conn_id])
 
                 # Unsubscribe
-                WebSockets.send(ws, JSON.json(Dict("type" => "unsubscribe", "channel" => "room1")))
+                WebSockets.send(
+                    ws,
+                    JSON.json(Dict("type" => "unsubscribe", "channel" => "room1")),
+                )
                 resp = JSON.parse(String(WebSockets.receive(ws)))
                 @test resp["type"] == "unsubscribed"
                 @test resp["channel"] == "room1"
@@ -188,15 +193,21 @@ end
                 WebSockets.receive(ws)
 
                 # Subscribe to channel
-                WebSockets.send(ws, JSON.json(Dict("type" => "subscribe", "channel" => "chat")))
-                WebSockets.receive(ws)  # subscribed ack
+                WebSockets.send(
+                    ws,
+                    JSON.json(Dict("type" => "subscribe", "channel" => "chat")),
+                )
+                WebSockets.receive(ws) # subscribed ack
 
                 # Send channel message
-                WebSockets.send(ws, JSON.json(Dict(
-                    "type" => "channel_message",
-                    "channel" => "chat",
-                    "data" => "hello world"
-                )))
+                WebSockets.send(
+                    ws,
+                    JSON.json(Dict(
+                        "type" => "channel_message",
+                        "channel" => "chat",
+                        "data" => "hello world",
+                    )),
+                )
 
                 # Give server a moment to process
                 sleep(0.1)
@@ -231,11 +242,14 @@ end
                 WebSockets.receive(ws)
 
                 # Try to send channel message without subscribing
-                WebSockets.send(ws, JSON.json(Dict(
-                    "type" => "channel_message",
-                    "channel" => "secret",
-                    "data" => "sneaky"
-                )))
+                WebSockets.send(
+                    ws,
+                    JSON.json(Dict(
+                        "type" => "channel_message",
+                        "channel" => "secret",
+                        "data" => "sneaky",
+                    )),
+                )
 
                 # Should get error response
                 resp = JSON.parse(String(WebSockets.receive(ws)))
@@ -269,28 +283,36 @@ end
 
             # Client 1
             ws1_task = @async WebSockets.open("ws://$CH_HOST:$port/ws") do ws
-                WebSockets.receive(ws)  # ack
-                WebSockets.send(ws, JSON.json(Dict("type" => "subscribe", "channel" => "room")))
-                WebSockets.receive(ws)  # subscribed ack
+                WebSockets.receive(ws) # ack
+                WebSockets.send(
+                    ws,
+                    JSON.json(Dict("type" => "subscribe", "channel" => "room")),
+                )
+                WebSockets.receive(ws) # subscribed ack
 
                 # Wait for broadcast
                 try
                     msg = JSON.parse(String(WebSockets.receive(ws)))
                     push!(messages_1, msg)
-                catch; end
+                catch
+                end
             end
 
             # Client 2
             ws2_task = @async WebSockets.open("ws://$CH_HOST:$port/ws") do ws
-                WebSockets.receive(ws)  # ack
-                WebSockets.send(ws, JSON.json(Dict("type" => "subscribe", "channel" => "room")))
-                WebSockets.receive(ws)  # subscribed ack
+                WebSockets.receive(ws) # ack
+                WebSockets.send(
+                    ws,
+                    JSON.json(Dict("type" => "subscribe", "channel" => "room")),
+                )
+                WebSockets.receive(ws) # subscribed ack
 
                 # Wait for broadcast
                 try
                     msg = JSON.parse(String(WebSockets.receive(ws)))
                     push!(messages_2, msg)
-                catch; end
+                catch
+                end
             end
 
             # Poll until both clients are subscribed (up to 5 seconds)
@@ -302,7 +324,10 @@ end
             @test channel_count("room") == 2
 
             # Server-side broadcast to the channel
-            broadcast_channel("room", Dict("type" => "announcement", "text" => "Hello room!"))
+            broadcast_channel(
+                "room",
+                Dict("type" => "announcement", "text" => "Hello room!"),
+            )
 
             # Wait for async tasks to complete
             for _ in 1:50
@@ -319,5 +344,4 @@ end
             close(server)
         end
     end
-
 end

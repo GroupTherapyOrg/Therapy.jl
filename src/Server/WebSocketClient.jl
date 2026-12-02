@@ -22,11 +22,12 @@ Generate client-side JavaScript for WebSocket connectivity.
 - Exposes window.TherapyWS API for programmatic use
 """
 function websocket_client_script(;
-    signals::Vector{String}=String[],
-    reconnect_delay::Int=1000,
-    max_reconnect_delay::Int=30000
+    signals::Vector{String} = String[],
+    reconnect_delay::Int = 1000,
+    max_reconnect_delay::Int = 30000,
 )
-    RawHtml("""
+    RawHtml(
+        """
 <script>
 // Therapy.jl WebSocket Client
 (function() {
@@ -348,5 +349,6 @@ function websocket_client_script(;
     }
 })();
 </script>
-""")
+""",
+    )
 end

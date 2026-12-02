@@ -5,14 +5,14 @@
 
 # Side constants (i32)
 const SIDE_BOTTOM = Int32(0)
-const SIDE_TOP    = Int32(1)
-const SIDE_RIGHT  = Int32(2)
-const SIDE_LEFT   = Int32(3)
+const SIDE_TOP = Int32(1)
+const SIDE_RIGHT = Int32(2)
+const SIDE_LEFT = Int32(3)
 
 # Alignment constants (i32)
-const ALIGN_START  = Int32(0)
+const ALIGN_START = Int32(0)
 const ALIGN_CENTER = Int32(1)
-const ALIGN_END    = Int32(2)
+const ALIGN_END = Int32(2)
 
 # Viewport padding (matches suite.js pad = 4)
 const VIEWPORT_PAD = 4.0
@@ -37,11 +37,18 @@ Named tuple `(x::Float64, y::Float64, actual_side::Int32)` where `actual_side` m
 differ from `side` if the element was flipped to avoid viewport overflow.
 """
 function compute_position(
-    ref_x::Float64, ref_y::Float64, ref_w::Float64, ref_h::Float64,
-    flt_w::Float64, flt_h::Float64,
-    vw::Float64, vh::Float64,
-    side::Int32, align::Int32,
-    side_offset::Float64, align_offset::Float64
+    ref_x::Float64,
+    ref_y::Float64,
+    ref_w::Float64,
+    ref_h::Float64,
+    flt_w::Float64,
+    flt_h::Float64,
+    vw::Float64,
+    vh::Float64,
+    side::Int32,
+    align::Int32,
+    side_offset::Float64,
+    align_offset::Float64,
 )
     pad = VIEWPORT_PAD
     actual_side = side
@@ -53,7 +60,8 @@ function compute_position(
             return ref_start + align_offset
         elseif align == ALIGN_END
             return ref_start + ref_size - flt_size + align_offset
-        else  # ALIGN_CENTER
+        else
+            # ALIGN_CENTER
             return ref_start + (ref_size - flt_size) / 2.0 + align_offset
         end
     end
@@ -71,7 +79,8 @@ function compute_position(
     elseif side == SIDE_RIGHT
         left = ref_x + ref_w + side_offset
         top = align_pos(ref_y, ref_h, flt_h)
-    else  # SIDE_LEFT
+    else
+        # SIDE_LEFT
         left = ref_x - flt_w - side_offset
         top = align_pos(ref_y, ref_h, flt_h)
     end
@@ -107,5 +116,5 @@ function compute_position(
     left = max(pad, min(left, vw - flt_w - pad))
     top = max(pad, min(top, vh - flt_h - pad))
 
-    return (x=left, y=top, actual_side=actual_side)
+    return (x = left, y = top, actual_side = actual_side)
 end

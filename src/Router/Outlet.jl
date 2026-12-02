@@ -137,7 +137,7 @@ function AdminLayout()
 end
 ```
 """
-function Outlet(; fallback=nothing)
+function Outlet(; fallback = nothing)
     OutletNode(fallback)
 end
 
@@ -174,7 +174,7 @@ end
 Execute a function within a new outlet context.
 Used by the router when rendering nested routes.
 """
-function with_outlet_context(f, params::Dict{Symbol, String}=Dict{Symbol, String}())
+function with_outlet_context(f, params::Dict{Symbol, String} = Dict{Symbol, String}())
     ctx = OutletContext(Any[], params)
     push_outlet_context!(ctx)
     try
@@ -192,7 +192,7 @@ Used for programmatic route definitions (alternative to file-based).
 """
 struct NestedRoute
     path::String
-    component::Any  # Function that returns VNode
+    component::Any # Function that returns VNode
     children::Vector{NestedRoute}
 end
 
@@ -210,7 +210,7 @@ routes = NestedRoute("/users", UsersLayout, children=[
 ])
 ```
 """
-function NestedRoute(path::String, component; children::Vector{NestedRoute}=NestedRoute[])
+function NestedRoute(path::String, component; children::Vector{NestedRoute} = NestedRoute[])
     NestedRoute(path, component, children)
 end
 
@@ -223,19 +223,24 @@ The stack includes all parent routes that need to be rendered.
 function match_nested_route(routes::Vector{NestedRoute}, path::String)
     path = isempty(path) ? "/" : path
     startswith(path, "/") || (path = "/" * path)
-    length(path) > 1 && endswith(path, "/") && (path = path[1:end-1])
+    length(path) > 1 && endswith(path, "/") && (path = path[1:end - 1])
 
-    path_parts = split(path, "/"; keepempty=false)
+    path_parts = split(path, "/"; keepempty = false)
 
-    function match_recursive(routes::Vector{NestedRoute}, remaining_parts::Vector, matched_stack::Vector, params::Dict{Symbol, String})
+    function match_recursive(
+        routes::Vector{NestedRoute},
+        remaining_parts::Vector,
+        matched_stack::Vector,
+        params::Dict{Symbol, String},
+    )
         for route in routes
-            route_parts = split(route.path, "/"; keepempty=false)
+            route_parts = split(route.path, "/"; keepempty = false)
 
             # Try to match this route's path segment
             new_params = copy(params)
             if try_match_parts(route_parts, remaining_parts, new_params)
                 consumed = isempty(route_parts) ? 0 : length(route_parts)
-                new_remaining = remaining_parts[consumed+1:end]
+                new_remaining = remaining_parts[consumed + 1:end]
 
                 new_stack = push!(copy(matched_stack), (route, new_params))
 
@@ -256,7 +261,12 @@ function match_nested_route(routes::Vector{NestedRoute}, path::String)
 
                 # Try to match children
                 if !isempty(route.children)
-                    result = match_recursive(route.children, new_remaining, new_stack, new_params)
+                    result = match_recursive(
+                        route.children,
+                        new_remaining,
+                        new_stack,
+                        new_params,
+                    )
                     if result !== nothing
                         return result
                     end
@@ -267,13 +277,22 @@ function match_nested_route(routes::Vector{NestedRoute}, path::String)
         return nothing
     end
 
-    return match_recursive(routes, collect(path_parts), Tuple{NestedRoute, Dict{Symbol,String}}[], Dict{Symbol, String}())
+    return match_recursive(
+        routes,
+        collect(path_parts),
+        Tuple{NestedRoute, Dict{Symbol, String}}[],
+        Dict{Symbol, String}(),
+    )
 end
 
 """
 Helper to match path segments against route pattern segments.
 """
-function try_match_parts(route_parts::Vector, path_parts::Vector, params::Dict{Symbol, String})
+function try_match_parts(
+    route_parts::Vector,
+    path_parts::Vector,
+    params::Dict{Symbol, String},
+)
     # Empty route pattern matches at this level
     if isempty(route_parts)
         return true

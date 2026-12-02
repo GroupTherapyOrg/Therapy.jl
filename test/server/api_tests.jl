@@ -16,7 +16,6 @@ end
 const API_HOST = "127.0.0.1"
 
 @testset "API-001: API Route Support" begin
-
     @testset "json_response basic" begin
         resp = json_response(["a", "b", "c"])
         @test resp.status == 200
@@ -25,14 +24,14 @@ const API_HOST = "127.0.0.1"
     end
 
     @testset "json_response with status" begin
-        resp = json_response(Dict("error" => "not found"); status=404)
+        resp = json_response(Dict("error" => "not found"); status = 404)
         @test resp.status == 404
         data = JSON.parse(String(resp.body))
         @test data["error"] == "not found"
     end
 
     @testset "json_response with custom headers" begin
-        resp = json_response("ok"; headers=["X-Custom" => "value"])
+        resp = json_response("ok"; headers = ["X-Custom" => "value"])
         @test HTTP.header(resp, "X-Custom") == "value"
         @test HTTP.header(resp, "Content-Type") == "application/json"
     end
@@ -44,11 +43,9 @@ const API_HOST = "127.0.0.1"
     end
 
     @testset "create_api_router: basic GET" begin
-        api = create_api_router([
-            "/api/hello" => Dict(
-                "GET" => (req, params) -> Dict("message" => "hello")
-            )
-        ])
+        api = create_api_router(["/api/hello" => Dict(
+            "GET" => (req, params) -> Dict("message" => "hello"),
+        )])
 
         resp = api(HTTP.Request("GET", "/api/hello"))
         @test resp.status == 200
@@ -57,12 +54,10 @@ const API_HOST = "127.0.0.1"
     end
 
     @testset "create_api_router: multiple methods" begin
-        api = create_api_router([
-            "/api/items" => Dict(
-                "GET" => (req, params) -> ["item1", "item2"],
-                "POST" => (req, params) -> Dict("created" => true)
-            )
-        ])
+        api = create_api_router(["/api/items" => Dict(
+            "GET" => (req, params) -> ["item1", "item2"],
+            "POST" => (req, params) -> Dict("created" => true),
+        )])
 
         resp = api(HTTP.Request("GET", "/api/items"))
         @test JSON.parse(String(resp.body)) == ["item1", "item2"]
@@ -73,11 +68,7 @@ const API_HOST = "127.0.0.1"
     end
 
     @testset "create_api_router: 405 for unsupported method" begin
-        api = create_api_router([
-            "/api/readonly" => Dict(
-                "GET" => (req, params) -> "data"
-            )
-        ])
+        api = create_api_router(["/api/readonly" => Dict("GET" => (req, params) -> "data")])
 
         resp = api(HTTP.Request("DELETE", "/api/readonly"))
         @test resp.status == 405
@@ -85,20 +76,16 @@ const API_HOST = "127.0.0.1"
     end
 
     @testset "create_api_router: 404 for unknown path" begin
-        api = create_api_router([
-            "/api/exists" => Dict("GET" => (req, params) -> "ok")
-        ])
+        api = create_api_router(["/api/exists" => Dict("GET" => (req, params) -> "ok")])
 
         resp = api(HTTP.Request("GET", "/api/nope"))
         @test resp.status == 404
     end
 
     @testset "create_api_router: dynamic params" begin
-        api = create_api_router([
-            "/api/users/:id" => Dict(
-                "GET" => (req, params) -> Dict("id" => params[:id])
-            )
-        ])
+        api = create_api_router(["/api/users/:id" => Dict(
+            "GET" => (req, params) -> Dict("id" => params[:id]),
+        )])
 
         resp = api(HTTP.Request("GET", "/api/users/42"))
         data = JSON.parse(String(resp.body))
@@ -106,14 +93,13 @@ const API_HOST = "127.0.0.1"
     end
 
     @testset "create_api_router: multiple dynamic params" begin
-        api = create_api_router([
-            "/api/users/:user_id/posts/:post_id" => Dict(
-                "GET" => (req, params) -> Dict(
+        api = create_api_router(["/api/users/:user_id/posts/:post_id" => Dict(
+            "GET" =>
+                (req, params) -> Dict(
                     "user" => params[:user_id],
-                    "post" => params[:post_id]
-                )
-            )
-        ])
+                    "post" => params[:post_id],
+                ),
+        )])
 
         resp = api(HTTP.Request("GET", "/api/users/5/posts/99"))
         data = JSON.parse(String(resp.body))
@@ -122,14 +108,13 @@ const API_HOST = "127.0.0.1"
     end
 
     @testset "create_api_router: nested param extraction (/items/:item/reviews)" begin
-        api = create_api_router([
-            "/api/items/:item/reviews" => Dict(
-                "GET" => (req, params) -> Dict(
+        api = create_api_router(["/api/items/:item/reviews" => Dict(
+            "GET" =>
+                (req, params) -> Dict(
                     "item" => params[:item],
-                    "reviews" => ["great", "good"]
-                )
-            )
-        ])
+                    "reviews" => ["great", "good"],
+                ),
+        )])
 
         resp = api(HTTP.Request("GET", "/api/items/abc/reviews"))
         data = JSON.parse(String(resp.body))
@@ -142,14 +127,13 @@ const API_HOST = "127.0.0.1"
     end
 
     @testset "create_api_router: typed param parsing in handler" begin
-        api = create_api_router([
-            "/api/users/:id" => Dict(
-                "GET" => (req, params) -> begin
+        api = create_api_router(["/api/users/:id" => Dict(
+            "GET" =>
+                (req, params) -> begin
                     id = parse(Int, params[:id])
                     Dict("id" => id, "doubled" => id * 2)
-                end
-            )
-        ])
+                end,
+        )])
 
         resp = api(HTTP.Request("GET", "/api/users/42"))
         data = JSON.parse(String(resp.body))
@@ -158,15 +142,14 @@ const API_HOST = "127.0.0.1"
     end
 
     @testset "create_api_router: handler returns HTTP.Response directly" begin
-        api = create_api_router([
-            "/api/custom" => Dict(
-                "GET" => (req, params) -> HTTP.Response(
+        api = create_api_router(["/api/custom" => Dict(
+            "GET" =>
+                (req, params) -> HTTP.Response(
                     201,
                     ["Content-Type" => "text/plain", "X-Custom" => "yes"],
-                    body="Created"
-                )
-            )
-        ])
+                    body = "Created",
+                ),
+        )])
 
         resp = api(HTTP.Request("GET", "/api/custom"))
         @test resp.status == 201
@@ -175,29 +158,27 @@ const API_HOST = "127.0.0.1"
     end
 
     @testset "create_api_router: handler returns nothing → 204" begin
-        api = create_api_router([
-            "/api/void" => Dict(
-                "DELETE" => (req, params) -> nothing
-            )
-        ])
+        api = create_api_router(["/api/void" => Dict("DELETE" => (req, params) -> nothing)])
 
         resp = api(HTTP.Request("DELETE", "/api/void"))
         @test resp.status == 204
     end
 
     @testset "create_api_router: handler can read request body" begin
-        api = create_api_router([
-            "/api/echo" => Dict(
-                "POST" => (req, params) -> begin
+        api = create_api_router(["/api/echo" => Dict(
+            "POST" =>
+                (req, params) -> begin
                     body = JSON.parse(String(req.body))
                     Dict("echoed" => body["input"])
-                end
-            )
-        ])
+                end,
+        )])
 
-        req = HTTP.Request("POST", "/api/echo",
+        req = HTTP.Request(
+            "POST",
+            "/api/echo",
             ["Content-Type" => "application/json"],
-            JSON.json(Dict("input" => "hello")))
+            JSON.json(Dict("input" => "hello")),
+        )
         resp = api(req)
         data = JSON.parse(String(resp.body))
         @test data["echoed"] == "hello"
@@ -206,11 +187,11 @@ const API_HOST = "127.0.0.1"
     @testset "create_api_router: route priority (specific before dynamic)" begin
         api = create_api_router([
             "/api/users/me" => Dict(
-                "GET" => (req, params) -> Dict("type" => "current_user")
+                "GET" => (req, params) -> Dict("type" => "current_user"),
             ),
             "/api/users/:id" => Dict(
-                "GET" => (req, params) -> Dict("type" => "user_by_id", "id" => params[:id])
-            )
+                "GET" => (req, params) -> Dict("type" => "user_by_id", "id" => params[:id]),
+            ),
         ])
 
         resp = api(HTTP.Request("GET", "/api/users/me"))
@@ -226,9 +207,12 @@ const API_HOST = "127.0.0.1"
     # ── Request body extractors (Oxygen bodyparsers pattern) ───────────
 
     @testset "json_body: parses JSON request body" begin
-        req = HTTP.Request("POST", "/api/test",
+        req = HTTP.Request(
+            "POST",
+            "/api/test",
             ["Content-Type" => "application/json"],
-            JSON.json(Dict("name" => "Julia", "version" => 1.12)))
+            JSON.json(Dict("name" => "Julia", "version" => 1.12)),
+        )
         data = json_body(req)
         @test data["name"] == "Julia"
         @test data["version"] == 1.12
@@ -240,17 +224,23 @@ const API_HOST = "127.0.0.1"
     end
 
     @testset "json_body: typed parsing" begin
-        req = HTTP.Request("POST", "/api/test",
+        req = HTTP.Request(
+            "POST",
+            "/api/test",
             ["Content-Type" => "application/json"],
-            JSON.json(["a", "b", "c"]))
+            JSON.json(["a", "b", "c"]),
+        )
         data = json_body(req, Vector{String})
         @test data == ["a", "b", "c"]
     end
 
     @testset "text_body: reads body as string" begin
-        req = HTTP.Request("POST", "/api/test",
+        req = HTTP.Request(
+            "POST",
+            "/api/test",
             ["Content-Type" => "text/plain"],
-            "hello world")
+            "hello world",
+        )
         @test text_body(req) == "hello world"
     end
 
@@ -260,9 +250,12 @@ const API_HOST = "127.0.0.1"
     end
 
     @testset "form_body: parses URL-encoded form data" begin
-        req = HTTP.Request("POST", "/api/test",
+        req = HTTP.Request(
+            "POST",
+            "/api/test",
             ["Content-Type" => "application/x-www-form-urlencoded"],
-            "name=Julia&version=1.12")
+            "name=Julia&version=1.12",
+        )
         data = form_body(req)
         @test data["name"] == "Julia"
         @test data["version"] == "1.12"
@@ -289,21 +282,22 @@ const API_HOST = "127.0.0.1"
     @testset "extractors in API handler via real HTTP" begin
         port = find_free_port()
 
-        api = create_api_router([
-            "/api/echo" => Dict(
-                "POST" => (req, params) -> begin
+        api = create_api_router(["/api/echo" => Dict(
+            "POST" =>
+                (req, params) -> begin
                     body = json_body(req)
                     qp = query_params(req)
                     Dict("body" => body, "query" => qp)
-                end
-            )
-        ])
+                end,
+        )])
 
         server = HTTP.serve!(api, API_HOST, port)
         try
-            resp = HTTP.post("http://$API_HOST:$port/api/echo?sort=name",
+            resp = HTTP.post(
+                "http://$API_HOST:$port/api/echo?sort=name",
                 ["Content-Type" => "application/json"],
-                JSON.json(Dict("input" => "data")))
+                JSON.json(Dict("input" => "data")),
+            )
             data = JSON.parse(String(resp.body))
             @test data["body"]["input"] == "data"
             @test data["query"]["sort"] == "name"
@@ -317,19 +311,25 @@ const API_HOST = "127.0.0.1"
 
         api = create_api_router([
             "/api/users" => Dict(
-                "GET" => (req, params) -> [
-                    Dict("id" => 1, "name" => "Alice"),
-                    Dict("id" => 2, "name" => "Bob")
-                ],
-                "POST" => (req, params) -> begin
-                    body = JSON.parse(String(req.body))
-                    json_response(Dict("id" => 3, "name" => body["name"]); status=201)
-                end
+                "GET" =>
+                    (req, params) -> [
+                        Dict("id" => 1, "name" => "Alice"),
+                        Dict("id" => 2, "name" => "Bob"),
+                    ],
+                "POST" =>
+                    (req, params) -> begin
+                        body = JSON.parse(String(req.body))
+                        json_response(Dict("id" => 3, "name" => body["name"]); status = 201)
+                    end,
             ),
             "/api/users/:id" => Dict(
-                "GET" => (req, params) -> Dict("id" => parse(Int, params[:id]), "name" => "User"),
-                "DELETE" => (req, params) -> nothing
-            )
+                "GET" =>
+                    (req, params) -> Dict(
+                        "id" => parse(Int, params[:id]),
+                        "name" => "User",
+                    ),
+                "DELETE" => (req, params) -> nothing,
+            ),
         ])
 
         server = HTTP.serve!(api, API_HOST, port)
@@ -348,23 +348,36 @@ const API_HOST = "127.0.0.1"
             @test data["id"] == 42
 
             # POST /api/users
-            resp = HTTP.post("http://$API_HOST:$port/api/users",
+            resp = HTTP.post(
+                "http://$API_HOST:$port/api/users",
                 ["Content-Type" => "application/json"],
-                JSON.json(Dict("name" => "Charlie")))
+                JSON.json(Dict("name" => "Charlie")),
+            )
             @test resp.status == 201
             data = JSON.parse(String(resp.body))
             @test data["name"] == "Charlie"
 
             # DELETE /api/users/1 → 204
-            resp = HTTP.request("DELETE", "http://$API_HOST:$port/api/users/1"; status_exception=false)
+            resp = HTTP.request(
+                "DELETE",
+                "http://$API_HOST:$port/api/users/1";
+                status_exception = false,
+            )
             @test resp.status == 204
 
             # PUT /api/users → 405
-            resp = HTTP.request("PUT", "http://$API_HOST:$port/api/users"; status_exception=false)
+            resp = HTTP.request(
+                "PUT",
+                "http://$API_HOST:$port/api/users";
+                status_exception = false,
+            )
             @test resp.status == 405
 
             # GET /api/nonexistent → 404
-            resp = HTTP.get("http://$API_HOST:$port/api/nonexistent"; status_exception=false)
+            resp = HTTP.get(
+                "http://$API_HOST:$port/api/nonexistent";
+                status_exception = false,
+            )
             @test resp.status == 404
         finally
             close(server)
@@ -379,13 +392,12 @@ const API_HOST = "127.0.0.1"
         end
 
         api = create_api_router([
-            "/api/public" => Dict(
-                "GET" => (req, params) -> Dict("public" => true)
-            ),
+            "/api/public" => Dict("GET" => (req, params) -> Dict("public" => true)),
             "/api/private" => Dict(
-                "GET" => (req, params) -> Dict("private" => true, "user" => req.context[:user]),
-                :middleware => [BearerAuthMiddleware(test_validate)]
-            )
+                "GET" =>
+                    (req, params) -> Dict("private" => true, "user" => req.context[:user]),
+                :middleware => [BearerAuthMiddleware(test_validate)],
+            ),
         ])
 
         # Public route works without auth
@@ -415,13 +427,11 @@ const API_HOST = "127.0.0.1"
         end
 
         api = create_api_router([
-            "/api/open" => Dict(
-                "GET" => (req, params) -> Dict("open" => true)
-            ),
+            "/api/open" => Dict("GET" => (req, params) -> Dict("open" => true)),
             "/api/guarded" => Dict(
                 "GET" => (req, params) -> Dict("guarded" => true),
-                :middleware => [BearerAuthMiddleware(test_validate2)]
-            )
+                :middleware => [BearerAuthMiddleware(test_validate2)],
+            ),
         ])
 
         # App-level CORS + per-route auth
@@ -436,12 +446,14 @@ const API_HOST = "127.0.0.1"
             @test HTTP.header(resp, "Access-Control-Allow-Origin") == "*"
 
             # Guarded route without auth: has CORS, but 401
-            resp = HTTP.get("http://$API_HOST:$port/api/guarded"; status_exception=false)
+            resp = HTTP.get("http://$API_HOST:$port/api/guarded"; status_exception = false)
             @test resp.status == 401
 
             # Guarded route with auth: has CORS + 200
-            resp = HTTP.get("http://$API_HOST:$port/api/guarded";
-                headers=["Authorization" => "Bearer secret"])
+            resp = HTTP.get(
+                "http://$API_HOST:$port/api/guarded";
+                headers = ["Authorization" => "Bearer secret"],
+            )
             @test resp.status == 200
             @test HTTP.header(resp, "Access-Control-Allow-Origin") == "*"
         finally
@@ -456,11 +468,13 @@ const API_HOST = "127.0.0.1"
             token == "secret" ? Dict("role" => "admin") : nothing
         end
 
-        api = create_api_router([
-            "/api/protected" => Dict(
-                "GET" => (req, params) -> Dict("data" => "secret stuff", "user" => req.context[:user])
-            )
-        ])
+        api = create_api_router(["/api/protected" => Dict(
+            "GET" =>
+                (req, params) -> Dict(
+                    "data" => "secret stuff",
+                    "user" => req.context[:user],
+                ),
+        )])
 
         cors = CorsMiddleware()
         auth = BearerAuthMiddleware(validate)
@@ -469,17 +483,26 @@ const API_HOST = "127.0.0.1"
 
         try
             # Preflight works without auth
-            resp = HTTP.request("OPTIONS", "http://$API_HOST:$port/api/protected"; status_exception=false)
+            resp = HTTP.request(
+                "OPTIONS",
+                "http://$API_HOST:$port/api/protected";
+                status_exception = false,
+            )
             @test resp.status == 200
             @test HTTP.header(resp, "Access-Control-Allow-Origin") == "*"
 
             # Without auth → 401
-            resp = HTTP.get("http://$API_HOST:$port/api/protected"; status_exception=false)
+            resp = HTTP.get(
+                "http://$API_HOST:$port/api/protected";
+                status_exception = false,
+            )
             @test resp.status == 401
 
             # With auth → 200 + CORS + JSON
-            resp = HTTP.get("http://$API_HOST:$port/api/protected";
-                headers=["Authorization" => "Bearer secret"])
+            resp = HTTP.get(
+                "http://$API_HOST:$port/api/protected";
+                headers = ["Authorization" => "Bearer secret"],
+            )
             @test resp.status == 200
             @test HTTP.header(resp, "Access-Control-Allow-Origin") == "*"
             data = JSON.parse(String(resp.body))
@@ -489,5 +512,4 @@ const API_HOST = "127.0.0.1"
             close(server)
         end
     end
-
 end

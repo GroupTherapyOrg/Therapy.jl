@@ -25,7 +25,7 @@ struct SiteConfig
         title::String = "Therapy.jl Site",
         use_tailwind_cdn::Bool = true,
         include_prism::Bool = true,
-        base_path::String = ""
+        base_path::String = "",
     )
         new(output_dir, title, use_tailwind_cdn, include_prism, rstrip(base_path, '/'))
     end
@@ -35,9 +35,9 @@ end
 Represents a page route in the static site.
 """
 struct PageRoute
-    path::String           # URL path (e.g., "/", "/about/")
-    component::Function    # Function that returns a VNode
-    title::String          # Page title
+    path::String        # URL path (e.g., "/", "/about/")
+    component::Function # Function that returns a VNode
+    title::String       # Page title
 end
 
 """
@@ -61,7 +61,8 @@ function generate_html_page(component_fn::Function; config::SiteConfig, route::P
 
     page_title = isempty(route.title) ? config.title : "$(route.title) - $(config.title)"
 
-    tailwind_script = config.use_tailwind_cdn ? """
+    tailwind_script = config.use_tailwind_cdn ?
+        """
     <script src="https://cdn.tailwindcss.com"></script>
     <script>
         tailwind.config = {
@@ -73,14 +74,18 @@ function generate_html_page(component_fn::Function; config::SiteConfig, route::P
                 }
             }
         }
-    </script>""" : ""
+    </script>""" :
+        ""
 
     prism_css = config.include_prism ?
-        """<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/themes/prism-tomorrow.min.css">""" : ""
+        """<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/themes/prism-tomorrow.min.css">""" :
+        ""
 
-    prism_js = config.include_prism ? """
+    prism_js = config.include_prism ?
+        """
     <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/prism.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-julia.min.js"></script>""" : ""
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-julia.min.js"></script>""" :
+        ""
 
     """
 <!DOCTYPE html>
@@ -173,7 +178,7 @@ function build_static_site(routes::Vector; config::SiteConfig = SiteConfig())
     println("  Output: $(config.output_dir)")
 
     # Clean and create output directory
-    rm(config.output_dir, recursive=true, force=true)
+    rm(config.output_dir, recursive = true, force = true)
     mkpath(config.output_dir)
     mkpath(joinpath(config.output_dir, "wasm"))
 
@@ -196,7 +201,7 @@ function build_static_site(routes::Vector; config::SiteConfig = SiteConfig())
         try
             println("  Building: $(route.path)")
 
-            html = generate_html_page(route.component, config=config, route=route)
+            html = generate_html_page(route.component, config = config, route = route)
 
             # Determine output path
             if route.path == "/"
@@ -215,7 +220,9 @@ function build_static_site(routes::Vector; config::SiteConfig = SiteConfig())
     end
 
     # Create 404 page
-    write(joinpath(config.output_dir, "404.html"), """
+    write(
+        joinpath(config.output_dir, "404.html"),
+        """
 <!DOCTYPE html>
 <html>
 <head>
@@ -234,7 +241,8 @@ function build_static_site(routes::Vector; config::SiteConfig = SiteConfig())
     </div>
 </body>
 </html>
-""")
+""",
+    )
 
     # Create .nojekyll for GitHub Pages
     write(joinpath(config.output_dir, ".nojekyll"), "")

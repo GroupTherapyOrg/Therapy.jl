@@ -76,9 +76,9 @@ end
 
 """Result of compiling a For() render function."""
 struct ForRenderResult
-    render_js::String                               # JS render function code
-    item_handlers::Vector{Tuple{Symbol, Function}}  # [(event_symbol, handler_fn), ...]
-    item_tag::String                                # Tag of top-level rendered element (for event targeting)
+    render_js::String # JS render function code
+    item_handlers::Vector{Tuple{Symbol, Function}} # [(event_symbol, handler_fn), ...]
+    item_tag::String # Tag of top-level rendered element (for event targeting)
 end
 
 # ─── Render function compiler ───
@@ -112,10 +112,12 @@ function _compile_for_render(render_fn::Function, for_id::Int)::ForRenderResult
     elseif applicable(render_fn, marker)
         Base.invokelatest(render_fn, marker)
     else
-        error("For render function $(typeof(render_fn)) accepts neither (item, index) nor (item)")
+        error(
+            "For render function $(typeof(render_fn)) accepts neither (item, index) nor (item)",
+        )
     end
 
-    empty!(_FOR_PROP_REGISTRY)  # cleanup
+    empty!(_FOR_PROP_REGISTRY) # cleanup
 
     # Extract event handlers from the top-level VNode
     item_handlers = Tuple{Symbol, Function}[]
@@ -143,7 +145,12 @@ end
 
 # ─── VNode → JS HTML walker ───
 
-function _vnode_to_js_html!(parts::Vector{String}, node::VNode, item_var::String, idx_var::String)
+function _vnode_to_js_html!(
+    parts::Vector{String},
+    node::VNode,
+    item_var::String,
+    idx_var::String,
+)
     tag = string(node.tag)
     push!(parts, "        html += '<$(tag)';")
 
@@ -178,16 +185,31 @@ function _vnode_to_js_html!(parts::Vector{String}, node::VNode, item_var::String
     push!(parts, "        html += '</$(tag)>';")
 end
 
-function _vnode_to_js_html!(parts::Vector{String}, ::_ForItemRef, item_var::String, idx_var::String)
+function _vnode_to_js_html!(
+    parts::Vector{String},
+    ::_ForItemRef,
+    item_var::String,
+    idx_var::String,
+)
     push!(parts, "        html += _escH($(item_var));")
 end
 
-function _vnode_to_js_html!(parts::Vector{String}, ref::_ForPropIndexRef, item_var::String, idx_var::String)
+function _vnode_to_js_html!(
+    parts::Vector{String},
+    ref::_ForPropIndexRef,
+    item_var::String,
+    idx_var::String,
+)
     # item is a 1-based Int index; props.col_names is a JS array (0-based)
     push!(parts, "        html += _escH(props.$(ref.prop_name)[$(item_var)-1]);")
 end
 
-function _vnode_to_js_html!(parts::Vector{String}, node::ForNode, item_var::String, idx_var::String)
+function _vnode_to_js_html!(
+    parts::Vector{String},
+    node::ForNode,
+    item_var::String,
+    idx_var::String,
+)
     inner_item = item_var * "_j"
     inner_idx = idx_var * "_j"
     items_js = node.items isa _ForItemRef ? item_var : "[]"
@@ -198,31 +220,55 @@ function _vnode_to_js_html!(parts::Vector{String}, node::ForNode, item_var::Stri
     elseif applicable(node.render, inner_marker)
         Base.invokelatest(node.render, inner_marker)
     else
-        error("nested For render function $(typeof(node.render)) accepts neither (item, index) nor (item)")
+        error(
+            "nested For render function $(typeof(node.render)) accepts neither (item, index) nor (item)",
+        )
     end
 
-    push!(parts, "        for (var $(inner_idx) = 0; $(inner_idx) < $(items_js).length; $(inner_idx)++) {")
+    push!(
+        parts,
+        "        for (var $(inner_idx) = 0; $(inner_idx) < $(items_js).length; $(inner_idx)++) {",
+    )
     push!(parts, "          var $(inner_item) = $(items_js)[$(inner_idx)];")
     _vnode_to_js_html!(parts, inner_vnode, inner_item, inner_idx)
     push!(parts, "        }")
 end
 
-function _vnode_to_js_html!(parts::Vector{String}, node::Fragment, item_var::String, idx_var::String)
+function _vnode_to_js_html!(
+    parts::Vector{String},
+    node::Fragment,
+    item_var::String,
+    idx_var::String,
+)
     for child in node.children
         _vnode_to_js_html!(parts, child, item_var, idx_var)
     end
 end
 
-function _vnode_to_js_html!(parts::Vector{String}, node::AbstractString, item_var::String, idx_var::String)
+function _vnode_to_js_html!(
+    parts::Vector{String},
+    node::AbstractString,
+    item_var::String,
+    idx_var::String,
+)
     push!(parts, "        html += '$(_esc_js_str(node))';")
 end
 
-function _vnode_to_js_html!(parts::Vector{String}, node::Number, item_var::String, idx_var::String)
+function _vnode_to_js_html!(
+    parts::Vector{String},
+    node::Number,
+    item_var::String,
+    idx_var::String,
+)
     push!(parts, "        html += '$(node)';")
 end
 
-function _vnode_to_js_html!(parts::Vector{String}, node, item_var::String, idx_var::String)
-end
+function _vnode_to_js_html!(
+    parts::Vector{String},
+    node,
+    item_var::String,
+    idx_var::String,
+) end
 
 # ─── For item event handler compilation ───
 

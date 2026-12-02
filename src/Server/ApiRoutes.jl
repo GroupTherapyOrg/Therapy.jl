@@ -21,10 +21,14 @@ json_response(["a", "b"])                    # 200 + JSON
 json_response(Dict("error" => "nope"); status=400)  # 400 + JSON
 ```
 """
-function json_response(data; status::Int=200, headers::Vector{Pair{String,String}}=Pair{String,String}[])
+function json_response(
+    data;
+    status::Int = 200,
+    headers::Vector{Pair{String, String}} = Pair{String, String}[],
+)
     body = JSON.json(data)
-    all_headers = Pair{String,String}["Content-Type" => "application/json"; headers...]
-    HTTP.Response(status, all_headers, body=body)
+    all_headers = Pair{String, String}["Content-Type" => "application/json"; headers...]
+    HTTP.Response(status, all_headers, body = body)
 end
 
 # ── Request body extractors (Oxygen's bodyparsers.jl pattern) ────────────────
@@ -47,7 +51,7 @@ end
 Parse the request body as JSON into a specific type.
 Ported from Oxygen's `json(req, T)`.
 """
-function json_body(req::HTTP.Request, ::Type{T}) where T
+function json_body(req::HTTP.Request, ::Type{T}) where {T}
     body = String(req.body)
     isempty(body) && return nothing
     JSON.parse(body, T)
@@ -73,7 +77,7 @@ Ported from Oxygen's `formdata(req)`.
 function form_body(req::HTTP.Request)
     body = String(req.body)
     isempty(body) && return nothing
-    Dict{String,String}(HTTP.queryparams(body))
+    Dict{String, String}(HTTP.queryparams(body))
 end
 
 """
@@ -85,7 +89,7 @@ Returns empty Dict if no query string.
 function query_params(req::HTTP.Request)
     uri = HTTP.URI(req.target)
     query = uri.query
-    isempty(query) ? Dict{String,String}() : Dict{String,String}(HTTP.queryparams(query))
+    isempty(query) ? Dict{String, String}() : Dict{String, String}(HTTP.queryparams(query))
 end
 
 # ── Internal route matching ──────────────────────────────────────────────────
@@ -96,11 +100,11 @@ struct ApiRoute
     param_names::Vector{Symbol}
     is_catch_all::Bool
     handlers::Dict{String, Function}
-    middleware::Vector{Function}  # Per-route middleware (Oxygen pattern)
+    middleware::Vector{Function} # Per-route middleware (Oxygen pattern)
 end
 
 function _parse_api_route(pattern::String, handlers::Dict)
-    segments = collect(String, split(pattern, "/"; keepempty=false))
+    segments = collect(String, split(pattern, "/"; keepempty = false))
     param_names = Symbol[]
     is_catch_all = false
     for seg in segments
@@ -112,7 +116,7 @@ function _parse_api_route(pattern::String, handlers::Dict)
     end
     # Separate :middleware key from HTTP method handlers
     route_middleware = Function[]
-    normalized = Dict{String,Function}()
+    normalized = Dict{String, Function}()
     for (k, v) in handlers
         if k === :middleware
             append!(route_middleware, v)
@@ -197,18 +201,21 @@ function create_api_router(routes::Vector)
     api_routes = [_parse_api_route(String(p), h) for (p, h) in routes]
 
     # Sort: specific routes before dynamic (same logic as Router.jl)
-    sort!(api_routes, by = r -> begin
-        score = 0
-        r.is_catch_all && (score += 1000)
-        score += count(s -> startswith(s, ":"), r.segments) * 10
-        score += length(r.segments)
-        score
-    end)
+    sort!(
+        api_routes,
+        by = r -> begin
+            score = 0
+            r.is_catch_all && (score += 1000)
+            score += count(s -> startswith(s, ":"), r.segments) * 10
+            score += length(r.segments)
+            score
+        end,
+    )
 
-    return function(req::HTTP.Request)
+    return function (req::HTTP.Request)
         path = HTTP.URI(req.target).path
         method = uppercase(req.method)
-        path_parts = split(path, "/"; keepempty=false)
+        path_parts = split(path, "/"; keepempty = false)
 
         for route in api_routes
             params = _try_match_api(route, path_parts)
@@ -216,7 +223,11 @@ function create_api_router(routes::Vector)
                 handler = get(route.handlers, method, nothing)
                 if handler === nothing
                     allowed = join(sort(collect(keys(route.handlers))), ", ")
-                    return HTTP.Response(405, ["Allow" => allowed, "Content-Type" => "text/plain"], body="Method Not Allowed")
+                    return HTTP.Response(
+                        405,
+                        ["Allow" => allowed, "Content-Type" => "text/plain"],
+                        body = "Method Not Allowed",
+                    )
                 end
 
                 # Build a req→response function for this handler+params
@@ -241,6 +252,6 @@ function create_api_router(routes::Vector)
             end
         end
 
-        return HTTP.Response(404, ["Content-Type" => "text/plain"], body="Not Found")
+        return HTTP.Response(404, ["Content-Type" => "text/plain"], body = "Not Found")
     end
 end

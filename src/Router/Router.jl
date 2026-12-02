@@ -23,16 +23,21 @@ include("Outlet.jl")
 Represents a route with its path pattern and handler.
 """
 struct Route
-    pattern::String           # URL pattern like "/users/:id"
-    file_path::String         # File path to the route module
-    params::Vector{Symbol}    # Parameter names like [:id]
-    is_catch_all::Bool        # Whether this is a [...slug] route
-    layout_path::Union{String, Nothing}  # Optional layout file path
-    parent_layouts::Vector{String}       # Stack of parent layout paths
+    pattern::String                     # URL pattern like "/users/:id"
+    file_path::String                   # File path to the route module
+    params::Vector{Symbol}              # Parameter names like [:id]
+    is_catch_all::Bool                  # Whether this is a [...slug] route
+    layout_path::Union{String, Nothing} # Optional layout file path
+    parent_layouts::Vector{String}      # Stack of parent layout paths
 end
 
 # Constructor with defaults for backwards compatibility
-function Route(pattern::String, file_path::String, params::Vector{Symbol}, is_catch_all::Bool)
+function Route(
+    pattern::String,
+    file_path::String,
+    params::Vector{Symbol},
+    is_catch_all::Bool,
+)
     Route(pattern, file_path, params, is_catch_all, nothing, String[])
 end
 
@@ -42,8 +47,8 @@ Router configuration and state.
 mutable struct Router
     routes::Vector{Route}
     routes_dir::String
-    layout::Union{Function, Nothing}  # Optional global layout wrapper
-    layouts::Dict{String, Function}   # Cached layout functions by path
+    layout::Union{Function, Nothing} # Optional global layout wrapper
+    layouts::Dict{String, Function}  # Cached layout functions by path
 end
 
 """
@@ -71,7 +76,7 @@ router = create_router("routes")
 #     [id].jl         -> /users/:id (wrapped by both layouts)
 ```
 """
-function create_router(routes_dir::String; layout=nothing)
+function create_router(routes_dir::String; layout = nothing)
     routes = Route[]
 
     if isdir(routes_dir)
@@ -79,7 +84,7 @@ function create_router(routes_dir::String; layout=nothing)
     end
 
     # Sort routes: specific routes before dynamic, catch-all last
-    sort!(routes, by=route_priority)
+    sort!(routes, by = route_priority)
 
     Router(routes, routes_dir, layout, Dict{String, Function}())
 end
@@ -101,7 +106,12 @@ end
 Recursively scan a directory for route files.
 Collects _layout.jl files to build the layout stack for nested routing.
 """
-function scan_routes!(routes::Vector{Route}, base_dir::String, current_dir::String, parent_layouts::Vector{String})
+function scan_routes!(
+    routes::Vector{Route},
+    base_dir::String,
+    current_dir::String,
+    parent_layouts::Vector{String},
+)
     # Check for layout file in current directory
     layout_path = joinpath(current_dir, "_layout.jl")
     current_layouts = if isfile(layout_path)
@@ -127,7 +137,11 @@ end
 """
 Parse a route file path into a Route struct.
 """
-function parse_route_file(base_dir::String, file_path::String, layouts::Vector{String}=String[])
+function parse_route_file(
+    base_dir::String,
+    file_path::String,
+    layouts::Vector{String} = String[],
+)
     rel_path = relpath(file_path, base_dir)
     rel_path = replace(rel_path, r"\.jl$" => "")
 
@@ -146,13 +160,13 @@ function parse_route_file(base_dir::String, file_path::String, layouts::Vector{S
 
         if startswith(part, "[...") && endswith(part, "]")
             # Catch-all: [...slug]
-            param_name = part[5:end-1]
+            param_name = part[5:end - 1]
             push!(params, Symbol(param_name))
             push!(pattern_parts, "*")
             is_catch_all = true
         elseif startswith(part, "[") && endswith(part, "]")
             # Dynamic: [id]
-            param_name = part[2:end-1]
+            param_name = part[2:end - 1]
             push!(params, Symbol(param_name))
             push!(pattern_parts, ":" * param_name)
         else
@@ -176,7 +190,7 @@ Returns (route, params) or (nothing, nothing).
 function match_route(router::Router, path::String)
     path = isempty(path) ? "/" : path
     startswith(path, "/") || (path = "/" * path)
-    length(path) > 1 && endswith(path, "/") && (path = path[1:end-1])
+    length(path) > 1 && endswith(path, "/") && (path = path[1:end - 1])
 
     for route in router.routes
         params = try_match(route, path)
@@ -192,8 +206,8 @@ end
 Try to match a path against a route pattern.
 """
 function try_match(route::Route, path::String)
-    route_parts = split(route.pattern, "/"; keepempty=false)
-    path_parts = split(path, "/"; keepempty=false)
+    route_parts = split(route.pattern, "/"; keepempty = false)
+    path_parts = split(path, "/"; keepempty = false)
 
     # Handle root
     if isempty(route_parts) && isempty(path_parts)
@@ -243,12 +257,12 @@ to render its child content.
 - `path`: The URL path (e.g., "/users/123")
 - `query_string`: Optional query string (e.g., "page=2&sort=name")
 """
-function handle_request(router::Router, path::String; query_string::String="")
+function handle_request(router::Router, path::String; query_string::String = "")
     route, params = match_route(router, path)
 
     if route === nothing
         # 404
-        return ("<h1>404 - Not Found</h1>", nothing, Dict{Symbol,String}())
+        return ("<h1>404 - Not Found</h1>", nothing, Dict{Symbol, String}())
     end
 
     # Set route state for reactive hooks (use_params, use_query)
@@ -304,7 +318,7 @@ function render_with_layouts(router::Router, route::Route, params::Dict{Symbol, 
 
     for i in length(layout_fns):-1:1
         layout_fn = layout_fns[i]
-        inner_content = current_content  # Capture for closure
+        inner_content = current_content # Capture for closure
 
         # Render layout with outlet context
         current_content = with_outlet_context(params) do
@@ -377,11 +391,21 @@ NavLink("/", "Home",
     exact=true)
 ```
 """
-function NavLink(href::String, children...; class::String="", active_class::String="active", inactive_class::String="", exact::Bool=false, kwargs...)
+function NavLink(
+    href::String,
+    children...;
+    class::String = "",
+    active_class::String = "active",
+    inactive_class::String = "",
+    exact::Bool = false,
+    kwargs...,
+)
     props = Dict{Symbol, Any}(kwargs...)
     props[:href] = href
     # Server render: structural class + inactive_class (default state)
-    full_class = isempty(inactive_class) ? class : (isempty(class) ? inactive_class : class * " " * inactive_class)
+    full_class = isempty(inactive_class) ?
+        class :
+        (isempty(class) ? inactive_class : class * " " * inactive_class)
     props[:class] = full_class
     props[:data_navlink] = "true"
     props[:data_active_class] = active_class
@@ -398,7 +422,8 @@ end
 Generate the client-side router JavaScript.
 """
 function router_script()
-    RawHtml("""
+    RawHtml(
+        """
 <script>
 // Therapy.jl Client-Side Router
 (function() {
@@ -445,7 +470,8 @@ function router_script()
     updateNavLinks();
 })();
 </script>
-""")
+""",
+    )
 end
 
 """

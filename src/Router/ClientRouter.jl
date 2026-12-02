@@ -23,8 +23,12 @@ Generate the client-side navigation script (Astro View Transitions pattern).
 - `content_selector`: CSS selector for the content container (default: "#therapy-content")
 - `base_path`: Base path for the app (e.g., "/Therapy.jl" for GitHub Pages)
 """
-function client_router_script(; content_selector::String="#therapy-content", base_path::String="")
-    RawHtml("""
+function client_router_script(;
+    content_selector::String = "#therapy-content",
+    base_path::String = "",
+)
+    RawHtml(
+        """
 <script>
 // Therapy.jl Navigation — Astro View Transitions pattern
 (function() {
@@ -447,5 +451,6 @@ function client_router_script(; content_selector::String="#therapy-content", bas
     }
 })();
 </script>
-""")
+""",
+    )
 end

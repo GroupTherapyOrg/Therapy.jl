@@ -26,7 +26,7 @@ component(:Greeting) do props
 end
 ```
 """
-function get_prop(props::Props, key::Symbol, default=nothing)
+function get_prop(props::Props, key::Symbol, default = nothing)
     get(props.data, key, default)
 end
 
@@ -35,7 +35,7 @@ end
 
 Get a typed prop value.
 """
-function get_prop(props::Props, key::Symbol, ::Type{T}, default::T) where T
+function get_prop(props::Props, key::Symbol, ::Type{T}, default::T) where {T}
     val = get(props.data, key, default)
     val isa T ? val : default
 end

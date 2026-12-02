@@ -70,7 +70,7 @@ function on_mount(fn::Function)
         state = _analysis_state()
         mid = state.mount_counter
         state.mount_counter += 1
-        push!(state.mounts, (id=mid, fn=fn))
+        push!(state.mounts, (id = mid, fn = fn))
         return nothing
     end
 

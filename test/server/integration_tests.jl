@@ -23,7 +23,6 @@ end
 const INT_HOST = "127.0.0.1"
 
 @testset "INT-001: Full Integration" begin
-
     clear_ws_routes!()
     port = find_free_port()
 
@@ -31,58 +30,62 @@ const INT_HOST = "127.0.0.1"
     function validate_token(token::String)
         tokens = Dict(
             "admin-token" => Dict("id" => 1, "role" => "admin"),
-            "user-token" => Dict("id" => 2, "role" => "user")
+            "user-token" => Dict("id" => 2, "role" => "user"),
         )
         get(tokens, token, nothing)
     end
 
     # ── API routes ───────────────────────────────────────────────────────
     api = create_api_router([
-        "/api/health" => Dict(
-            "GET" => (req, params) -> Dict("status" => "ok")
-        ),
+        "/api/health" => Dict("GET" => (req, params) -> Dict("status" => "ok")),
         "/api/protected" => Dict(
-            "GET" => (req, params) -> begin
-                user = get(req.context, :user, nothing)
-                Dict("message" => "secret", "user" => user)
-            end
+            "GET" =>
+                (req, params) -> begin
+                    user = get(req.context, :user, nothing)
+                    Dict("message" => "secret", "user" => user)
+                end,
         ),
         "/api/users" => Dict(
-            "GET" => (req, params) -> [
-                Dict("id" => 1, "name" => "Alice"),
-                Dict("id" => 2, "name" => "Bob")
-            ],
-            "POST" => (req, params) -> begin
-                body = JSON.parse(String(req.body))
-                json_response(Dict("id" => 3, "name" => body["name"]); status=201)
-            end
+            "GET" =>
+                (req, params) -> [
+                    Dict("id" => 1, "name" => "Alice"),
+                    Dict("id" => 2, "name" => "Bob"),
+                ],
+            "POST" =>
+                (req, params) -> begin
+                    body = JSON.parse(String(req.body))
+                    json_response(Dict("id" => 3, "name" => body["name"]); status = 201)
+                end,
         ),
         "/api/users/:id" => Dict(
-            "GET" => (req, params) -> Dict("id" => parse(Int, params[:id]), "name" => "User $(params[:id])")
-        )
+            "GET" =>
+                (req, params) -> Dict(
+                    "id" => parse(Int, params[:id]),
+                    "name" => "User $(params[:id])",
+                ),
+        ),
     ])
 
     # ── Middleware stack ─────────────────────────────────────────────────
     cors = CorsMiddleware(
-        allowed_origins=["https://myapp.com"],
-        allow_credentials=true,
-        max_age=86400
+        allowed_origins = ["https://myapp.com"],
+        allow_credentials = true,
+        max_age = 86400,
     )
-    limiter = RateLimiterMiddleware(rate_limit=50, window=60)
+    limiter = RateLimiterMiddleware(rate_limit = 50, window = 60)
     auth = BearerAuthMiddleware(validate_token)
 
     # Public API: CORS + rate limiter (no auth)
     public_pipeline = compose_middleware(api, [cors, limiter])
 
     # Protected API: CORS + rate limiter + auth
-    protected_api = create_api_router([
-        "/api/protected" => Dict(
-            "GET" => (req, params) -> begin
+    protected_api = create_api_router(["/api/protected" => Dict(
+        "GET" =>
+            (req, params) -> begin
                 user = get(req.context, :user, nothing)
                 Dict("message" => "secret", "user" => user)
-            end
-        )
-    ])
+            end,
+    )])
     protected_pipeline = compose_middleware(protected_api, [cors, limiter, auth])
 
     # ── WebSocket routes ─────────────────────────────────────────────────
@@ -107,7 +110,7 @@ const INT_HOST = "127.0.0.1"
 
         # HTTP.jl 2.x: delegate to HTTP's own stream adapter, which reads the request
         # body, runs the Response handler, and writes status+headers+body back correctly.
-        router = function(request::HTTP.Request)
+        router = function (request::HTTP.Request)
             path = HTTP.URI(request.target).path
             if startswith(path, "/api/protected")
                 protected_pipeline(request)
@@ -136,7 +139,11 @@ const INT_HOST = "127.0.0.1"
         end
 
         @testset "CORS preflight" begin
-            resp = HTTP.request("OPTIONS", "http://$INT_HOST:$port/api/users"; status_exception=false)
+            resp = HTTP.request(
+                "OPTIONS",
+                "http://$INT_HOST:$port/api/users";
+                status_exception = false,
+            )
             @test resp.status == 200
             @test HTTP.header(resp, "Access-Control-Allow-Origin") == "https://myapp.com"
             @test HTTP.header(resp, "Access-Control-Allow-Credentials") == "true"
@@ -151,9 +158,11 @@ const INT_HOST = "127.0.0.1"
         end
 
         @testset "POST /api/users (public)" begin
-            resp = HTTP.post("http://$INT_HOST:$port/api/users",
+            resp = HTTP.post(
+                "http://$INT_HOST:$port/api/users",
                 ["Content-Type" => "application/json"],
-                JSON.json(Dict("name" => "Charlie")))
+                JSON.json(Dict("name" => "Charlie")),
+            )
             @test resp.status == 201
             data = JSON.parse(String(resp.body))
             @test data["name"] == "Charlie"
@@ -167,24 +176,35 @@ const INT_HOST = "127.0.0.1"
         end
 
         @testset "405 for unsupported method" begin
-            resp = HTTP.request("DELETE", "http://$INT_HOST:$port/api/users"; status_exception=false)
+            resp = HTTP.request(
+                "DELETE",
+                "http://$INT_HOST:$port/api/users";
+                status_exception = false,
+            )
             @test resp.status == 405
         end
 
         @testset "protected endpoint requires auth" begin
             # No auth → 401
-            resp = HTTP.get("http://$INT_HOST:$port/api/protected"; status_exception=false)
+            resp = HTTP.get(
+                "http://$INT_HOST:$port/api/protected";
+                status_exception = false,
+            )
             @test resp.status == 401
 
             # Bad token → 401
-            resp = HTTP.get("http://$INT_HOST:$port/api/protected";
-                headers=["Authorization" => "Bearer bad"],
-                status_exception=false)
+            resp = HTTP.get(
+                "http://$INT_HOST:$port/api/protected";
+                headers = ["Authorization" => "Bearer bad"],
+                status_exception = false,
+            )
             @test resp.status == 401
 
             # Valid token → 200
-            resp = HTTP.get("http://$INT_HOST:$port/api/protected";
-                headers=["Authorization" => "Bearer admin-token"])
+            resp = HTTP.get(
+                "http://$INT_HOST:$port/api/protected";
+                headers = ["Authorization" => "Bearer admin-token"],
+            )
             @test resp.status == 200
             data = JSON.parse(String(resp.body))
             @test data["message"] == "secret"
@@ -217,7 +237,10 @@ const INT_HOST = "127.0.0.1"
                 @test ack["type"] == "connected"
 
                 # Subscribe to channel
-                WebSockets.send(ws, JSON.json(Dict("type" => "subscribe", "channel" => "alerts")))
+                WebSockets.send(
+                    ws,
+                    JSON.json(Dict("type" => "subscribe", "channel" => "alerts")),
+                )
                 resp = JSON.parse(String(WebSockets.receive(ws)))
                 @test resp["type"] == "subscribed"
 
@@ -247,12 +270,10 @@ const INT_HOST = "127.0.0.1"
             resp = HTTP.get("http://$INT_HOST:$port/api/health")
             @test resp.status == 200
         end
-
     finally
         clear_ws_routes!()
         empty!(WS_CONNECTIONS)
         empty!(Therapy.ON_CHANNEL_MESSAGE_CALLBACKS)
         close(server)
     end
-
 end

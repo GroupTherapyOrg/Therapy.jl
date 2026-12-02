@@ -55,10 +55,10 @@ SolidJS-style: content is inserted/removed from the DOM (not display:none).
 Supports optional fallback content shown when condition is false.
 """
 struct ShowNode
-    condition::Any         # Signal getter or function returning Bool or truthy value
-    content::Any           # The rendered content (VNode, Fragment, etc.)
-    fallback::Any          # Content shown when condition is false (nothing = no fallback)
-    initial_visible::Bool  # Initial visibility state
+    condition::Any        # Signal getter or function returning Bool or truthy value
+    content::Any          # The rendered content (VNode, Fragment, etc.)
+    fallback::Any         # Content shown when condition is false (nothing = no fallback)
+    initial_visible::Bool # Initial visibility state
 end
 
 """
@@ -84,20 +84,20 @@ Show(visible; fallback=P("Nothing to show")) do
 end
 ```
 """
-function Show(render::Function, condition::Function; fallback=nothing)
+function Show(render::Function, condition::Function; fallback = nothing)
     initial = condition()
     visible = !isnothing(initial) && initial != false && initial != 0
     content = render()
     ShowNode(condition, content, fallback, visible)
 end
 
-function Show(render::Function, condition::Bool; fallback=nothing)
+function Show(render::Function, condition::Bool; fallback = nothing)
     content = condition ? render() : nothing
     ShowNode(() -> condition, content, fallback, condition)
 end
 
 # Support SignalGetter directly as condition (for JS compilation)
-function Show(render::Function, condition::SignalGetter; fallback=nothing)
+function Show(render::Function, condition::SignalGetter; fallback = nothing)
     initial = condition()
     visible = !isnothing(initial) && initial != false && initial != 0
     content = render()
@@ -107,9 +107,9 @@ end
 # Positional syntax: Show(condition, render)
 function Show(condition::Bool, render::Function)
     if condition
-        render()  # Return the content directly when true
+        render() # Return the content directly when true
     else
-        nothing   # Return nothing when false
+        nothing # Return nothing when false
     end
 end
 
@@ -139,8 +139,8 @@ A list render node for iterating over collections.
 Similar to SolidJS's <For> component.
 """
 struct ForNode
-    items::Any           # Items to iterate (can be signal getter or vector)
-    render::Function     # Function that takes (item, index) and returns VNode
+    items::Any       # Items to iterate (can be signal getter or vector)
+    render::Function # Function that takes (item, index) and returns VNode
 end
 
 """

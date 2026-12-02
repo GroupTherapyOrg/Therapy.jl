@@ -20,7 +20,7 @@ struct MemoAnalysisGetter{T}
     cached_value::T
 end
 
-@noinline function (g::MemoAnalysisGetter{T})()::T where T
+@noinline function (g::MemoAnalysisGetter{T})()::T where {T}
     # During analysis, record this memo as a dependency (read by create_effect)
     if is_signal_analysis_mode()
         push!(_analysis_state().effect_memo_deps, g.memo_idx)
@@ -77,7 +77,16 @@ function create_memo(fn::Function)
         end
 
         getter = MemoAnalysisGetter(idx, initial_value)
-        push!(state.memos, (idx=idx, fn=fn, dependencies=dep_ids, initial_value=initial_value, getter=getter))
+        push!(
+            state.memos,
+            (
+                idx = idx,
+                fn = fn,
+                dependencies = dep_ids,
+                initial_value = initial_value,
+                getter = getter,
+            ),
+        )
         state.memo_getter_map[getter] = idx
 
         return getter
@@ -91,9 +100,9 @@ function create_memo(fn::Function)
         next_memo_id(),
         fn,
         initial_value,
-        false,  # Not dirty initially
+        false, # Not dirty initially
         dependencies,
-        Set{Any}()
+        Set{Any}(),
     )
 
     # Subscribe to all dependencies to mark dirty on change
@@ -102,7 +111,7 @@ function create_memo(fn::Function)
     end
 
     # Return a getter function
-    return function()
+    return function ()
         # Track if we're inside an effect
         effect = current_effect()
         if effect !== nothing

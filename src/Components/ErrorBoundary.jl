@@ -13,10 +13,10 @@ This enables graceful error handling at component boundaries,
 preventing a single error from crashing the entire application.
 """
 struct ErrorBoundaryNode
-    children::Any          # Content to render normally (VNode, Function, etc.)
-    fallback::Any          # Function (error, reset) -> VNode to render on error
-    error::Union{Exception, Nothing}  # Captured error, if any
-    error_info::Union{String, Nothing}  # Additional error context
+    children::Any                      # Content to render normally (VNode, Function, etc.)
+    fallback::Any                      # Function (error, reset) -> VNode to render on error
+    error::Union{Exception, Nothing}   # Captured error, if any
+    error_info::Union{String, Nothing} # Additional error context
 end
 
 """
@@ -26,7 +26,7 @@ Context for tracking error state within an ErrorBoundary.
 Allows nested components to propagate errors up to the boundary.
 """
 struct ErrorBoundaryContext
-    error_signal::Tuple{Any, Any}  # (getter, setter) for reactive error state
+    error_signal::Tuple{Any, Any} # (getter, setter) for reactive error state
     boundary::Ref{Union{ErrorBoundaryNode, Nothing}}
 end
 
@@ -200,7 +200,7 @@ function _make_error_boundary(children::Function, fallback::Any)
         caught_error === nothing ? children_content : nothing,
         fallback,
         caught_error,
-        error_info
+        error_info,
     )
 
     boundary_ref[] = node

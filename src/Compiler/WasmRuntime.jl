@@ -24,10 +24,14 @@ function therapy_wasm_runtime_js()::String
     # the ACTIVE canvas provider's glue (generic protocol, E-002): defines
     # canvas2d_imports(target); exposed as window.__tw_canvas_glue
     glue = canvas_glue_js()
-    glue_script = glue === nothing ? "" :
-        "(function(){" * glue * "\nwindow.__tw_canvas_glue=canvas2d_imports;" *
-        "window.__tw_canvas_presenter=typeof canvas2d_frame_presenter==='function'?canvas2d_frame_presenter:null;})();\n"
-    return glue_script * """
+    glue_script = glue === nothing ?
+        "" :
+        "(function(){" *
+            glue *
+            "\nwindow.__tw_canvas_glue=canvas2d_imports;" *
+            "window.__tw_canvas_presenter=typeof canvas2d_frame_presenter==='function'?canvas2d_frame_presenter:null;})();\n"
+    return glue_script *
+        """
 (function(){
 var _dispatch=function(){};
 window.__tw={

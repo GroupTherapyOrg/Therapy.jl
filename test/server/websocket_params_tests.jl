@@ -16,7 +16,6 @@ end
 const WSP_HOST = "127.0.0.1"
 
 @testset "WS-002: Parameterized WebSocket Paths" begin
-
     @testset "match_ws_route extracts single param" begin
         clear_ws_routes!()
         websocket("/ws/room/:id") do ws, params
@@ -166,5 +165,4 @@ const WSP_HOST = "127.0.0.1"
             close(server)
         end
     end
-
 end

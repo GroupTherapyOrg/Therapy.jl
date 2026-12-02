@@ -15,7 +15,6 @@ end
 const AUTH_HOST = "127.0.0.1"
 
 @testset "MW-004: BearerAuthMiddleware" begin
-
     # Simple token validator
     function validate_token(token::String)
         if token == "valid-token-123"
@@ -27,7 +26,7 @@ const AUTH_HOST = "127.0.0.1"
     end
 
     function test_handler(req::HTTP.Request)
-        HTTP.Response(200, ["Content-Type" => "text/plain"], body="OK")
+        HTTP.Response(200, ["Content-Type" => "text/plain"], body = "OK")
     end
 
     @testset "missing Authorization header returns 401" begin
@@ -61,7 +60,11 @@ const AUTH_HOST = "127.0.0.1"
         auth = BearerAuthMiddleware(validate_token)
         pipeline = compose_middleware(test_handler, [auth])
 
-        resp = pipeline(HTTP.Request("GET", "/", ["Authorization" => "Bearer valid-token-123"]))
+        resp = pipeline(HTTP.Request(
+            "GET",
+            "/",
+            ["Authorization" => "Bearer valid-token-123"],
+        ))
         @test resp.status == 200
         @test String(resp.body) == "OK"
     end
@@ -71,7 +74,7 @@ const AUTH_HOST = "127.0.0.1"
 
         function context_handler(req::HTTP.Request)
             user_seen[] = get(req.context, :user, nothing)
-            HTTP.Response(200, body="OK")
+            HTTP.Response(200, body = "OK")
         end
 
         auth = BearerAuthMiddleware(validate_token)
@@ -88,7 +91,7 @@ const AUTH_HOST = "127.0.0.1"
 
         function context_handler(req::HTTP.Request)
             user_seen[] = get(req.context, :user, nothing)
-            HTTP.Response(200, body="OK")
+            HTTP.Response(200, body = "OK")
         end
 
         auth = BearerAuthMiddleware(validate_token)
@@ -103,7 +106,7 @@ const AUTH_HOST = "127.0.0.1"
             key == "my-api-key" ? Dict("app" => "test") : nothing
         end
 
-        auth = BearerAuthMiddleware(api_key_validator; header="X-API-Key", scheme="Key")
+        auth = BearerAuthMiddleware(api_key_validator; header = "X-API-Key", scheme = "Key")
         pipeline = compose_middleware(test_handler, [auth])
 
         # Missing custom header
@@ -125,7 +128,11 @@ const AUTH_HOST = "127.0.0.1"
         pipeline = compose_middleware(test_handler, [cors, auth])
 
         # Authenticated request gets both auth pass-through and CORS headers
-        resp = pipeline(HTTP.Request("GET", "/", ["Authorization" => "Bearer valid-token-123"]))
+        resp = pipeline(HTTP.Request(
+            "GET",
+            "/",
+            ["Authorization" => "Bearer valid-token-123"],
+        ))
         @test resp.status == 200
         @test HTTP.header(resp, "Access-Control-Allow-Origin") == "*"
 
@@ -143,18 +150,22 @@ const AUTH_HOST = "127.0.0.1"
 
         try
             # No auth → 401
-            resp = HTTP.get("http://$AUTH_HOST:$port/"; status_exception=false)
+            resp = HTTP.get("http://$AUTH_HOST:$port/"; status_exception = false)
             @test resp.status == 401
 
             # Bad token → 401
-            resp = HTTP.get("http://$AUTH_HOST:$port/";
-                headers=["Authorization" => "Bearer wrong"],
-                status_exception=false)
+            resp = HTTP.get(
+                "http://$AUTH_HOST:$port/";
+                headers = ["Authorization" => "Bearer wrong"],
+                status_exception = false,
+            )
             @test resp.status == 401
 
             # Valid token → 200
-            resp = HTTP.get("http://$AUTH_HOST:$port/";
-                headers=["Authorization" => "Bearer valid-token-123"])
+            resp = HTTP.get(
+                "http://$AUTH_HOST:$port/";
+                headers = ["Authorization" => "Bearer valid-token-123"],
+            )
             @test resp.status == 200
         finally
             close(server)
@@ -164,7 +175,7 @@ const AUTH_HOST = "127.0.0.1"
     @testset "real HTTP server: full middleware stack (CORS + rate limiter + auth)" begin
         port = find_free_port()
         cors = CorsMiddleware()
-        limiter = RateLimiterMiddleware(rate_limit=10, window=60)
+        limiter = RateLimiterMiddleware(rate_limit = 10, window = 60)
         auth = BearerAuthMiddleware(validate_token)
 
         # Order: CORS (outermost) → rate limiter → auth (innermost)
@@ -173,23 +184,28 @@ const AUTH_HOST = "127.0.0.1"
 
         try
             # Preflight: CORS handles it, no auth needed
-            resp = HTTP.request("OPTIONS", "http://$AUTH_HOST:$port/api"; status_exception=false)
+            resp = HTTP.request(
+                "OPTIONS",
+                "http://$AUTH_HOST:$port/api";
+                status_exception = false,
+            )
             @test resp.status == 200
             @test HTTP.header(resp, "Access-Control-Allow-Origin") == "*"
 
             # Authenticated request: gets CORS + rate limit + auth
-            resp = HTTP.get("http://$AUTH_HOST:$port/api";
-                headers=["Authorization" => "Bearer valid-token-123"])
+            resp = HTTP.get(
+                "http://$AUTH_HOST:$port/api";
+                headers = ["Authorization" => "Bearer valid-token-123"],
+            )
             @test resp.status == 200
             @test HTTP.header(resp, "Access-Control-Allow-Origin") == "*"
             @test !isempty(HTTP.header(resp, "X-RateLimit-Limit"))
 
             # Unauthenticated: CORS and rate limit process, auth rejects
-            resp = HTTP.get("http://$AUTH_HOST:$port/api"; status_exception=false)
+            resp = HTTP.get("http://$AUTH_HOST:$port/api"; status_exception = false)
             @test resp.status == 401
         finally
             close(server)
         end
     end
-
 end

@@ -4,18 +4,48 @@
 Self-closing HTML tags (void elements).
 """
 const VOID_ELEMENTS = Set([
-    :area, :base, :br, :col, :embed, :hr, :img, :input, :link,
-    :meta, :param, :source, :track, :wbr
+    :area,
+    :base,
+    :br,
+    :col,
+    :embed,
+    :hr,
+    :img,
+    :input,
+    :link,
+    :meta,
+    :param,
+    :source,
+    :track,
+    :wbr,
 ])
 
 """
 HTML attributes that don't need a value (boolean attributes).
 """
 const BOOLEAN_ATTRIBUTES = Set([
-    :async, :autofocus, :autoplay, :checked, :controls, :default,
-    :defer, :disabled, :formnovalidate, :hidden, :ismap, :loop,
-    :multiple, :muted, :nomodule, :novalidate, :open, :playsinline,
-    :readonly, :required, :reversed, :selected
+    :async,
+    :autofocus,
+    :autoplay,
+    :checked,
+    :controls,
+    :default,
+    :defer,
+    :disabled,
+    :formnovalidate,
+    :hidden,
+    :ismap,
+    :loop,
+    :multiple,
+    :muted,
+    :nomodule,
+    :novalidate,
+    :open,
+    :playsinline,
+    :readonly,
+    :required,
+    :reversed,
+    :selected,
 ])
 
 """
@@ -28,9 +58,9 @@ SSR context for tracking hydration keys and state.
 """
 mutable struct SSRContext
     hydration_key::Int
-    signals::Dict{Int, Any}  # Signal ID -> current value (for hydration)
-    in_raw_text_element::Bool  # True when inside script/style tags
-    in_for_node::Bool  # True when inside ForNode items (skip data-hk)
+    signals::Dict{Int, Any}   # Signal ID -> current value (for hydration)
+    in_raw_text_element::Bool # True when inside script/style tags
+    in_for_node::Bool         # True when inside ForNode items (skip data-hk)
 end
 
 SSRContext() = SSRContext(0, Dict{Int, Any}(), false, false)
@@ -149,7 +179,14 @@ function render_html!(io::IO, node::ShowNode, ctx::SSRContext)
     if node.fallback !== nothing
         fb_hk = next_hydration_key!(ctx)
         fb_style = node.initial_visible ? " style=\"display:none\"" : ""
-        print(io, "<span data-hk=\"", fb_hk, "\" data-show-fallback=\"true\"", fb_style, ">")
+        print(
+            io,
+            "<span data-hk=\"",
+            fb_hk,
+            "\" data-show-fallback=\"true\"",
+            fb_style,
+            ">",
+        )
         render_html!(io, node.fallback, ctx)
         print(io, "</span>")
     end
@@ -256,7 +293,9 @@ end
 
 function render_html!(io::IO, node::ForNode, ctx::SSRContext)
     # Get the items (could be a signal/memo getter, function, or a vector)
-    items = if node.items isa Function || node.items isa SignalGetter || node.items isa MemoAnalysisGetter
+    items = if node.items isa Function ||
+            node.items isa SignalGetter ||
+            node.items isa MemoAnalysisGetter
         node.items()
     else
         node.items
@@ -342,7 +381,12 @@ function render_html!(io::IO, node::ErrorBoundaryNode, ctx::SSRContext)
             render_html!(io, fallback_content, ctx)
         else
             # No fallback, render generic error message
-            print(io, "<div class=\"error\">Error: ", escape_html(string(node.error)), "</div>")
+            print(
+                io,
+                "<div class=\"error\">Error: ",
+                escape_html(string(node.error)),
+                "</div>",
+            )
         end
     else
         # Render children when no error
@@ -393,7 +437,7 @@ function render_props!(io::IO, props::Dict{Symbol, Any}, ctx::SSRContext)
             if value isa AbstractString
                 # String handler: :on_click => "jsFunc()" → onclick="jsFunc()"
                 # Convert on_click to onclick (remove underscore)
-                html_event = replace(key_str, "_" => "")  # on_click → onclick
+                html_event = replace(key_str, "_" => "") # on_click → onclick
                 print(io, " ", html_event, "=\"", escape_html(value), "\"")
             end
             # Skip closures/functions - islands compile these to JS
@@ -452,7 +496,7 @@ function _json_value(io::IO, d::Dict)
     print(io, "{")
     # Sort keys alphabetically for deterministic prop ordering.
     # JS accesses props by index matching compile-time alphabetical order.
-    sorted_keys = sort(collect(keys(d)), by=string)
+    sorted_keys = sort(collect(keys(d)), by = string)
     first = true
     for k in sorted_keys
         first || print(io, ",")
@@ -542,7 +586,12 @@ html = render_page(
 )
 ```
 """
-function render_page(node; title::String="Therapy App", wasm_url::Union{String,Nothing}=nothing, head_extra::String="")
+function render_page(
+    node;
+    title::String = "Therapy App",
+    wasm_url::Union{String, Nothing} = nothing,
+    head_extra::String = "",
+)
     body_content = render_to_string(node)
 
     # Get the runtime JS path

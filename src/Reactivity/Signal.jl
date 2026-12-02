@@ -38,7 +38,7 @@ end
 Read the signal value with effect tracking.
 @noinline prevents Julia from inlining this, keeping IR clean for JS.
 """
-@noinline function (g::SignalGetter{T})()::T where T
+@noinline function (g::SignalGetter{T})()::T where {T}
     # Track dependency if inside an effect
     effect = current_effect()
     if effect !== nothing
@@ -59,7 +59,7 @@ end
 Write the signal value with notification.
 @noinline prevents Julia from inlining this, keeping IR clean for WASM.
 """
-@noinline function (s::SignalSetter{T})(new_value)::T where T
+@noinline function (s::SignalSetter{T})(new_value)::T where {T}
     old_value = s.signal.value
     if old_value != new_value
         s.signal.value = new_value
@@ -89,7 +89,7 @@ Implementation note: The getter and setter are struct-based callables
 (not closures) with @noinline methods. This produces clean IR that
 WasmTarget can compile directly without tracing.
 """
-function create_signal(initial::T) where T
+function create_signal(initial::T) where {T}
     signal = Signal{T}(next_signal_id(), initial, Set{Any}())
 
     # Use struct-based accessors instead of closures
@@ -100,7 +100,10 @@ function create_signal(initial::T) where T
     # Record signal if in analysis mode
     if is_signal_analysis_mode()
         state = _analysis_state()
-        push!(state.signals, (id=signal.id, initial=initial, type=T, getter=getter, setter=setter))
+        push!(
+            state.signals,
+            (id = signal.id, initial = initial, type = T, getter = getter, setter = setter),
+        )
         state.getter_map[getter] = signal.id
     end
 
@@ -119,32 +122,35 @@ set_name("hello")
 name()  # => "HELLO"
 ```
 """
-function create_signal(initial::T, transform::Function) where T
+function create_signal(initial::T, transform::Function) where {T}
     transformed = transform(initial)
     signal = Signal{typeof(transformed)}(next_signal_id(), transformed, Set{Any}())
     getter = SignalGetter(signal)
     setter = TransformSignalSetter(signal, transform)
     if is_signal_analysis_mode()
         state = _analysis_state()
-        push!(state.signals, (
-            id=signal.id,
-            initial=transformed,
-            type=typeof(transformed),
-            getter=getter,
-            setter=setter,
-        ))
+        push!(
+            state.signals,
+            (
+                id = signal.id,
+                initial = transformed,
+                type = typeof(transformed),
+                getter = getter,
+                setter = setter,
+            ),
+        )
         state.getter_map[getter] = signal.id
     end
     return (getter, setter)
 end
 
 """A typed signal setter that applies a transform before notification."""
-struct TransformSignalSetter{T,F}
+struct TransformSignalSetter{T, F}
     signal::Signal{T}
     transform::F
 end
 
-@noinline function (s::TransformSignalSetter{T})(new_value)::T where T
+@noinline function (s::TransformSignalSetter{T})(new_value)::T where {T}
     transformed = convert(T, s.transform(new_value))
     if s.signal.value != transformed
         s.signal.value = transformed
@@ -223,7 +229,7 @@ end
 Simple signal read that compiles to clean IR.
 Just returns the signal's value without any runtime tracking.
 """
-@inline function _signal_read(signal::Signal{T})::T where T
+@inline function _signal_read(signal::Signal{T})::T where {T}
     return signal.value
 end
 
@@ -234,7 +240,7 @@ Simple signal write that compiles to clean IR.
 Just sets the signal's value without any runtime tracking or notification.
 Returns the written value.
 """
-@inline function _signal_write(signal::Signal{T}, value::T)::T where T
+@inline function _signal_write(signal::Signal{T}, value::T)::T where {T}
     signal.value = value
     return value
 end
@@ -248,7 +254,7 @@ struct CompilableSignal{T}
 end
 
 # Make CompilableSignal callable like a getter
-@inline function (cs::CompilableSignal{T})()::T where T
+@inline function (cs::CompilableSignal{T})()::T where {T}
     return _signal_read(cs.signal)
 end
 
@@ -260,7 +266,7 @@ struct CompilableSetter{T}
 end
 
 # Make CompilableSetter callable like a setter
-@inline function (cs::CompilableSetter{T})(value::T)::T where T
+@inline function (cs::CompilableSetter{T})(value::T)::T where {T}
     return _signal_write(cs.signal, value)
 end
 
@@ -285,7 +291,7 @@ set_count(5)    # => 5
 count()         # => 5
 ```
 """
-function create_compilable_signal(initial::T) where T
+function create_compilable_signal(initial::T) where {T}
     signal = Signal{T}(next_signal_id(), initial, Set{Any}())
     getter = CompilableSignal{T}(signal)
     setter = CompilableSetter{T}(signal)
@@ -316,9 +322,9 @@ Button(
 ```
 """
 struct BindBool
-    getter::Any      # Signal getter (SignalGetter or Function)
-    off_value::String  # Value when signal is 0/false
-    on_value::String   # Value when signal is non-zero/true
+    getter::Any       # Signal getter (SignalGetter or Function)
+    off_value::String # Value when signal is 0/false
+    on_value::String  # Value when signal is non-zero/true
 end
 
 # For SSR: convert to string based on current signal value
@@ -360,8 +366,8 @@ Div(
 ```
 """
 struct BindModal
-    getter::Any      # Signal getter (SignalGetter or Function)
-    mode::Int32      # 0=dialog (Escape+outside dismiss), 1=alert_dialog (no dismiss)
+    getter::Any # Signal getter (SignalGetter or Function)
+    mode::Int32 # 0=dialog (Escape+outside dismiss), 1=alert_dialog (no dismiss)
 end
 
 # For SSR: renders as empty string (marker prop, no visible value)
@@ -394,7 +400,7 @@ Div(Symbol("data-show") => ShowDescendants(is_open),
 ```
 """
 struct ShowDescendants
-    getter::Any  # Signal getter (SignalGetter or Function)
+    getter::Any # Signal getter (SignalGetter or Function)
 end
 
 # For SSR: renders as empty string (marker prop, no visible value)

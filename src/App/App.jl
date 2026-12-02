@@ -31,9 +31,9 @@ Interactive component configuration.
 Specifies where to inject compiled interactive components.
 """
 struct InteractiveComponent
-    name::String              # Component name (file name without .jl)
+    name::String # Component name (file name without .jl)
     container_selector::String
-    component::Union{Function, Nothing}  # Loaded component function
+    component::Union{Function, Nothing} # Loaded component function
 end
 
 """
@@ -42,7 +42,7 @@ Application configuration.
 mutable struct App
     routes_dir::String
     components_dir::String
-    routes::Vector{Pair{String, Function}}  # Discovered routes
+    routes::Vector{Pair{String, Function}} # Discovered routes
     # Static file mounts registered via staticfiles() / dynamicfiles().
     # Single source of truth used by BOTH the dev-server route handler
     # and the SSG build step (`copy_static_mounts!`). Checked AFTER
@@ -53,20 +53,20 @@ mutable struct App
     interactive::Vector{InteractiveComponent}
     title::String
     layout::Union{Function, Nothing}
-    layout_name::Union{Symbol, Nothing}  # Deferred layout resolution (for SPA)
+    layout_name::Union{Symbol, Nothing} # Deferred layout resolution (for SPA)
     output_dir::String
     tailwind::Bool
     dark_mode::Bool
-    base_path::String  # Base path for deployment (e.g., "/Therapy.jl" for GitHub Pages)
-    middleware::Vector{Function}  # Application-level middleware (Oxygen pattern)
+    base_path::String # Base path for deployment (e.g., "/Therapy.jl" for GitHub Pages)
+    middleware::Vector{Function} # Application-level middleware (Oxygen pattern)
     # Optional directory of pre-baked @island WASM/JS bundles. When set
     # and a matching `<name>.js` + manifest entry exists,
     # `compile_interactive_components` loads those bytes instead of
     # invoking WasmTarget — skips seconds-to-minutes of compile work on
     # every app boot. See `load_prebaked_island`.
     prebaked_dir::Union{Nothing, String}
-    _loaded::Bool  # Whether components/routes have been loaded
-    _tailwind_css_built::Bool  # Whether Tailwind CSS was compiled (for build mode)
+    _loaded::Bool             # Whether components/routes have been loaded
+    _tailwind_css_built::Bool # Whether Tailwind CSS was compiled (for build mode)
 
     function App(;
         routes_dir::String = "src/routes",
@@ -95,7 +95,24 @@ mutable struct App
         # Symbol is resolved after components are loaded
         layout_fn = layout isa Function ? layout : nothing
         layout_sym = layout isa Symbol ? layout : nothing
-        new(routes_dir, components_dir, routes, StaticMount[], ic, title, layout_fn, layout_sym, output_dir, tailwind, dark_mode, rstrip(base_path, '/'), Function[mw for mw in middleware], prebaked_dir, false, false)
+        new(
+            routes_dir,
+            components_dir,
+            routes,
+            StaticMount[],
+            ic,
+            title,
+            layout_fn,
+            layout_sym,
+            output_dir,
+            tailwind,
+            dark_mode,
+            rstrip(base_path, '/'),
+            Function[mw for mw in middleware],
+            prebaked_dir,
+            false,
+            false,
+        )
     end
 end
 
@@ -114,11 +131,13 @@ Attempt to load a pre-baked island loader + manifest entry from
 Callers should fall back to `compile_island(name; …)` on a `nothing`
 result so dev iteration (editing an @island file) still works.
 """
-function load_prebaked_island(prebaked_dir::AbstractString,
-                              name::AbstractString,
-                              source_file::Union{Nothing, AbstractString})
+function load_prebaked_island(
+    prebaked_dir::AbstractString,
+    name::AbstractString,
+    source_file::Union{Nothing, AbstractString},
+)
     manifest_path = joinpath(prebaked_dir, "manifest.toml")
-    js_path       = joinpath(prebaked_dir, "$(name).js")
+    js_path = joinpath(prebaked_dir, "$(name).js")
     (isfile(manifest_path) && isfile(js_path)) || return nothing
 
     manifest = try
@@ -138,7 +157,7 @@ function load_prebaked_island(prebaked_dir::AbstractString,
         live_sha = bytes2hex(SHA.sha256(read(source_file)))
         baked_sha = get(entry, "source_sha256", "")
         if baked_sha != live_sha
-            @warn "Pre-baked island is stale vs current source; falling back to live compile" island=name source=source_file
+            @warn "Pre-baked island is stale vs current source; falling back to live compile" island = name source = source_file
             return nothing
         end
     end
@@ -147,9 +166,9 @@ function load_prebaked_island(prebaked_dir::AbstractString,
     return IslandJSOutput(
         js,
         name,
-        Int(get(entry, "n_signals",  0)),
+        Int(get(entry, "n_signals", 0)),
         Int(get(entry, "n_handlers", 0)),
-        Int(get(entry, "wasm_size",  0)),
+        Int(get(entry, "wasm_size", 0)),
     )
 end
 
@@ -158,9 +177,9 @@ Compiled interactive component with JS hydration.
 """
 struct CompiledInteractive
     component::InteractiveComponent
-    compiled::Any       # IslandJSOutput
+    compiled::Any # IslandJSOutput
     html::String
-    js::String          # Inline JavaScript for hydration
+    js::String # Inline JavaScript for hydration
 end
 
 # =============================================================================
@@ -190,7 +209,11 @@ end
 Recursively scan directory for route files.
 Excludes _layout.jl files which are used for nested layouts, not routes.
 """
-function scan_routes_dir!(routes::Vector{Tuple{String, String}}, base_dir::String, current_dir::String)
+function scan_routes_dir!(
+    routes::Vector{Tuple{String, String}},
+    base_dir::String,
+    current_dir::String,
+)
     for entry in readdir(current_dir)
         full_path = joinpath(current_dir, entry)
 
@@ -227,7 +250,7 @@ function file_to_route_path(base_dir::String, file_path::String)::String
             push!(route_parts, "*")
         elseif startswith(part, "[") && endswith(part, "]")
             # Dynamic: [id] -> :id
-            param = part[2:end-1]
+            param = part[2:end - 1]
             push!(route_parts, ":" * param)
         else
             push!(route_parts, part)
@@ -283,9 +306,14 @@ function app_module(app::App)
         return getfield(Main, mod_name)
     end
     # Create the module in Main with Therapy re-exported
-    mod = Core.eval(Main, :(module $mod_name
-        using Therapy
-    end))
+    mod = Core.eval(
+        Main,
+        :(
+            module $mod_name
+            using Therapy
+            end
+        ),
+    )
     return mod
 end
 
@@ -314,7 +342,7 @@ function load_app!(app::App)
             for file in files
                 endswith(file, ".jl") || continue
                 path = joinpath(root, file)
-                rel  = relpath(path, app.components_dir)
+                rel = relpath(path, app.components_dir)
                 println("    - $rel")
                 Base.include(mod, path)
             end
@@ -342,7 +370,7 @@ function load_app!(app::App)
             app.layout = Base.invokelatest(getfield, mod, app.layout_name)
             println("  Resolved layout: $(app.layout_name)")
         catch e
-            @warn "Could not resolve layout: $(app.layout_name)" exception=e
+            @warn "Could not resolve layout: $(app.layout_name)" exception = e
         end
     end
 
@@ -354,7 +382,11 @@ function load_app!(app::App)
             component_file = joinpath(app.components_dir, "$(ic.name).jl")
             if isfile(component_file)
                 fn = Base.invokelatest(getfield, mod, Symbol(ic.name))
-                app.interactive[i] = InteractiveComponent(ic.name, ic.container_selector, fn)
+                app.interactive[i] = InteractiveComponent(
+                    ic.name,
+                    ic.container_selector,
+                    fn,
+                )
             else
                 @warn "Interactive component not found: $(ic.name) at $component_file"
             end
@@ -379,7 +411,9 @@ function load_app!(app::App)
     end
 
     app._loaded = true
-    println("  Loaded $(length(app.routes)) routes, $(length(app.interactive)) interactive components")
+    println(
+        "  Loaded $(length(app.routes)) routes, $(length(app.interactive)) interactive components",
+    )
 end
 
 """
@@ -412,14 +446,18 @@ function reload_file!(app::App, file_path::String)
             component_name = replace(basename(file_path), ".jl" => "")
             for (i, ic) in enumerate(app.interactive)
                 if ic.name == component_name && result isa Function
-                    app.interactive[i] = InteractiveComponent(ic.name, ic.container_selector, result)
+                    app.interactive[i] = InteractiveComponent(
+                        ic.name,
+                        ic.container_selector,
+                        result,
+                    )
                 end
             end
         end
 
         return true
     catch e
-        @error "Error reloading $file_path" exception=(e, catch_backtrace())
+        @error "Error reloading $file_path" exception = (e, catch_backtrace())
         return false
     end
 end
@@ -441,7 +479,11 @@ end
 """
 Compile all interactive island components to WASM via WasmTarget.jl.
 """
-function compile_interactive_components(app::App; for_build::Bool=false, optimize_wasm::Bool=false)::Vector{CompiledInteractive}
+function compile_interactive_components(
+    app::App;
+    for_build::Bool = false,
+    optimize_wasm::Bool = false,
+)::Vector{CompiledInteractive}
     compiled = CompiledInteractive[]
 
     discover_island_prop_variants!(app)
@@ -473,27 +515,39 @@ function compile_interactive_components(app::App; for_build::Bool=false, optimiz
         else
             println("  Compiling $(ic.name)...")
             try
-                result = Base.invokelatest(compile_island, island_name; optimize_wasm=optimize_wasm)
+                result = Base.invokelatest(
+                    compile_island,
+                    island_name;
+                    optimize_wasm = optimize_wasm,
+                )
             catch e
                 # A production build must never publish SSR-only shells for
                 # islands whose WASM failed to compile.  Development can keep
                 # serving the rest of the app while reporting the warning, but
                 # static generation is a release gate and therefore fail-closed.
                 for_build && rethrow()
-                @warn "Failed to compile $(ic.name), skipping" exception=(e, catch_backtrace())
+                @warn "Failed to compile $(ic.name), skipping" exception = (
+                    e,
+                    catch_backtrace(),
+                )
                 continue
             end
         end
 
-        push!(compiled, CompiledInteractive(
-            ic,
-            result,
-            "",         # html: SSR renders directly via therapy-island
-            result.js   # inline JS IIFE
-        ))
+        push!(
+            compiled,
+            CompiledInteractive(
+                ic,
+                result,
+                "",        # html: SSR renders directly via therapy-island
+                result.js, # inline JS IIFE
+            ),
+        )
 
-        wasm_kb = round(result.wasm_size / 1024; digits=1)
-        println("    WASM: $(wasm_kb) KB, $(result.n_signals) signals, $(result.n_handlers) handlers")
+        wasm_kb = round(result.wasm_size / 1024; digits = 1)
+        println(
+            "    WASM: $(wasm_kb) KB, $(result.n_signals) signals, $(result.n_handlers) handlers",
+        )
     end
 
     return compiled
@@ -519,13 +573,13 @@ function _locate_island_source(components_dir::AbstractString, name::AbstractStr
             lowercase(splitext(f)[1]) == target && return joinpath(root, f)
         end
     end
-    needle_fn   = "@island function $(name)("
+    needle_fn = "@island function $(name)("
     needle_bare = "@island $(name)("
     for (root, _, files) in walkdir(components_dir)
         for f in files
             endswith(f, ".jl") || continue
             path = joinpath(root, f)
-            src  = read(path, String)
+            src = read(path, String)
             (occursin(needle_fn, src) || occursin(needle_bare, src)) && return path
         end
     end
@@ -536,7 +590,11 @@ end
 Compile a SINGLE interactive island component by name (for surgical HMR).
 Returns the CompiledInteractive or nothing on failure.
 """
-function compile_single_island(app::App, island_name::String; optimize_wasm::Bool=false)::Union{CompiledInteractive, Nothing}
+function compile_single_island(
+    app::App,
+    island_name::String;
+    optimize_wasm::Bool = false,
+)::Union{CompiledInteractive, Nothing}
     # Find the InteractiveComponent by name (case-insensitive)
     ic = nothing
     for c in app.interactive
@@ -554,14 +612,18 @@ function compile_single_island(app::App, island_name::String; optimize_wasm::Boo
     t0 = time()
     local result
     try
-        result = Base.invokelatest(compile_island, Symbol(ic.name); optimize_wasm=optimize_wasm)
+        result = Base.invokelatest(
+            compile_island,
+            Symbol(ic.name);
+            optimize_wasm = optimize_wasm,
+        )
     catch e
-        @warn "Failed to compile $island_name" exception=(e, catch_backtrace())
+        @warn "Failed to compile $island_name" exception = (e, catch_backtrace())
         return nothing
     end
 
-    elapsed = round((time() - t0) * 1000; digits=0)
-    wasm_kb = round(result.wasm_size / 1024; digits=1)
+    elapsed = round((time() - t0) * 1000; digits = 0)
+    wasm_kb = round(result.wasm_size / 1024; digits = 1)
     println("    $(ic.name): $(wasm_kb) KB, $(elapsed)ms")
 
     return CompiledInteractive(ic, result, "", result.js)
@@ -586,8 +648,8 @@ function generate_page(
     route_path::String,
     component_fn::Function,
     compiled_components::Vector{CompiledInteractive};
-    for_build::Bool=false,
-    partial::Bool=false
+    for_build::Bool = false,
+    partial::Bool = false,
 )
     # Render the route component (should return just page content, not Layout)
     # Islands render directly as <therapy-island> elements via SSR
@@ -602,14 +664,20 @@ function generate_page(
             selector = cc.component.container_selector
             component_name = lowercase(cc.component.name)
             if startswith(selector, "therapy-island")
-                if contains(page_content, "therapy-island data-component=\"$component_name\"")
+                if contains(
+                        page_content,
+                        "therapy-island data-component=\"$component_name\"",
+                    )
                     push!(islands_used, cc.component.name)
                 end
             end
         end
 
         # Include hydration JS for islands in this page
-        all_js = join([cc.js for cc in compiled_components if cc.component.name in islands_used], "\n\n")
+        all_js = join(
+            [cc.js for cc in compiled_components if cc.component.name in islands_used],
+            "\n\n",
+        )
 
         partial_html = page_content
         if !isempty(all_js)
@@ -658,7 +726,10 @@ $(all_js)
     end
 
     # Only include hydration JS for islands actually used on this page
-    all_js = join([cc.js for cc in compiled_components if cc.component.name in islands_used], "\n\n")
+    all_js = join(
+        [cc.js for cc in compiled_components if cc.component.name in islands_used],
+        "\n\n",
+    )
 
     # Generate page title
     page_title = if route_path == "/"
@@ -772,7 +843,10 @@ $(all_js)
     # IMPORTANT: Only use base_path in build mode. In dev mode, use empty string so
     # relative paths like "./book/" resolve correctly to "/book/" (not "/Therapy.jl/book/")
     router_base_path = for_build ? app.base_path : ""
-    router_js = render_to_string(client_router_script(content_selector="#page-content", base_path=router_base_path))
+    router_js = render_to_string(client_router_script(
+        content_selector = "#page-content",
+        base_path = router_base_path,
+    ))
     html *= router_js
 
     # Include WebSocket client script (for server signals)
@@ -798,7 +872,7 @@ end
 struct HMREvent
     change_type::HMRChangeType
     file_path::String
-    island_name::String  # Only set for HMR_COMPONENT changes
+    island_name::String # Only set for HMR_COMPONENT changes
 end
 
 """
@@ -808,7 +882,12 @@ Start development server with hot module replacement.
 
 Uses FileWatching for instant OS-level file change detection.
 """
-function dev(app::App; port::Int=8080, host::String="127.0.0.1", optimize_wasm::Bool=false)
+function dev(
+    app::App;
+    port::Int = 8080,
+    host::String = "127.0.0.1",
+    optimize_wasm::Bool = false,
+)
     println("\n━━━ Therapy.jl Dev Server ━━━")
     println("Hot Module Replacement enabled")
 
@@ -827,19 +906,28 @@ function dev(app::App; port::Int=8080, host::String="127.0.0.1", optimize_wasm::
                 break
             end
         end
-        routes_rel = isempty(docs_dir) || docs_dir == "." ? app.routes_dir : relpath(app.routes_dir, docs_dir)
-        components_rel = isempty(docs_dir) || docs_dir == "." ? app.components_dir : relpath(app.components_dir, docs_dir)
+        routes_rel = isempty(docs_dir) || docs_dir == "." ?
+            app.routes_dir :
+            relpath(app.routes_dir, docs_dir)
+        components_rel = isempty(docs_dir) || docs_dir == "." ?
+            app.components_dir :
+            relpath(app.components_dir, docs_dir)
         source_paths = [
             joinpath(".", routes_rel, "**", "*.jl"),
-            joinpath(".", components_rel, "**", "*.jl")
+            joinpath(".", components_rel, "**", "*.jl"),
         ]
-        input_path = ensure_tailwind_input(docs_dir; source_paths=source_paths)
+        input_path = ensure_tailwind_input(docs_dir; source_paths = source_paths)
         css_output = tempname() * ".css"
-        if build_tailwind_css(input_css=input_path, output_file=css_output, minify=false, cwd=docs_dir)
+        if build_tailwind_css(
+                input_css = input_path,
+                output_file = css_output,
+                minify = false,
+                cwd = docs_dir,
+            )
             dev_css_bytes = read(css_output)
             app._tailwind_css_built = true
-            println("  Built: $(round(length(dev_css_bytes) / 1024, digits=1)) KB")
-            rm(css_output, force=true)
+            println("  Built: $(round(length(dev_css_bytes) / 1024, digits = 1)) KB")
+            rm(css_output, force = true)
         else
             println("  Tailwind CLI not available, using CDN fallback")
         end
@@ -848,7 +936,7 @@ function dev(app::App; port::Int=8080, host::String="127.0.0.1", optimize_wasm::
     # Compile each registered island from the unique prop specialization found
     # during route discovery.
     println("\nCompiling interactive components...")
-    compiled_components = compile_interactive_components(app; optimize_wasm=optimize_wasm)
+    compiled_components = compile_interactive_components(app; optimize_wasm = optimize_wasm)
 
     # ── HMR: FileWatching-based change detection (HM-001) ──
     # Replaces 1-second mtime polling with OS-level file watching.
@@ -874,7 +962,7 @@ function dev(app::App; port::Int=8080, host::String="127.0.0.1", optimize_wasm::
         elseif endswith(filepath, ".css")
             return HMREvent(HMR_CSS, filepath, "")
         else
-            return HMREvent(HMR_ROUTE, filepath, "")  # Default: treat as route
+            return HMREvent(HMR_ROUTE, filepath, "") # Default: treat as route
         end
     end
 
@@ -896,15 +984,20 @@ function dev(app::App; port::Int=8080, host::String="127.0.0.1", optimize_wasm::
                     try
                         (filename, events) = FileWatching.watch_folder(watch_dir)
                         # Only care about .jl and .css files
-                        (endswith(filename, ".jl") || endswith(filename, ".css")) || continue
+                        (
+                            endswith(filename, ".jl") || endswith(filename, ".css")
+                        ) || continue
                         filepath = joinpath(watch_dir, filename)
                         isfile(filepath) || continue
                         event = classify_change(filepath)
                         put!(hmr_channel, event)
                     catch e
-                        e isa InvalidStateException && break  # Channel closed
+                        e isa InvalidStateException && break # Channel closed
                         e isa InterruptException && break
-                        @error "HMR watcher error in $watch_dir" exception=(e, catch_backtrace())
+                        @error "HMR watcher error in $watch_dir" exception = (
+                            e,
+                            catch_backtrace(),
+                        )
                         sleep(0.5)
                     end
                 end
@@ -938,14 +1031,25 @@ function dev(app::App; port::Int=8080, host::String="127.0.0.1", optimize_wasm::
                     # Pre-render to populate props cache
                     for (rp, cfn) in app.routes
                         (contains(rp, ":") || contains(rp, "*")) && continue
-                        try; Base.invokelatest(cfn); catch; end
+                        try
+                            Base.invokelatest(cfn)
+                        catch
+                        end
                     end
                     # Surgical recompilation: only the changed island (HM-002)
                     println("  Recompiling island: $(event.island_name)...")
-                    new_compiled = Base.invokelatest(compile_single_island, app, event.island_name; optimize_wasm=optimize_wasm)
+                    new_compiled = Base.invokelatest(
+                        compile_single_island,
+                        app,
+                        event.island_name;
+                        optimize_wasm = optimize_wasm,
+                    )
                     if new_compiled !== nothing
                         # Update the matching entry in compiled_components
-                        idx = findfirst(cc -> lowercase(cc.component.name) == event.island_name, compiled_components)
+                        idx = findfirst(
+                            cc -> lowercase(cc.component.name) == event.island_name,
+                            compiled_components,
+                        )
                         if idx !== nothing
                             compiled_components[idx] = new_compiled
                         else
@@ -956,21 +1060,24 @@ function dev(app::App; port::Int=8080, host::String="127.0.0.1", optimize_wasm::
                             "type" => "hmr",
                             "event" => "island_update",
                             "island" => event.island_name,
-                            "wasm_js" => new_compiled.js
+                            "wasm_js" => new_compiled.js,
                         ))
-                        println("  WS push: island_update → $(ws_connection_count()) clients")
+                        println(
+                            "  WS push: island_update → $(ws_connection_count()) clients",
+                        )
                     end
                 elseif event.change_type == HMR_ROUTE
                     # HM-007: Route change → tell browser to reload
                     println("  Route reloaded — pushing page_reload")
-                    broadcast_all(Dict(
-                        "type" => "hmr",
-                        "event" => "page_reload"
-                    ))
+                    broadcast_all(Dict("type" => "hmr", "event" => "page_reload"))
                 elseif event.change_type == HMR_CSS
                     # HM-006: CSS change → rebuild and hot-inject
                     println("  Rebuilding CSS...")
-                    candidate_dirs = [".", dirname(app.routes_dir), dirname(app.components_dir)]
+                    candidate_dirs = [
+                        ".",
+                        dirname(app.routes_dir),
+                        dirname(app.components_dir),
+                    ]
                     docs_dir = "."
                     for dir in candidate_dirs
                         if isfile(joinpath(dir, "input.css"))
@@ -978,24 +1085,38 @@ function dev(app::App; port::Int=8080, host::String="127.0.0.1", optimize_wasm::
                             break
                         end
                     end
-                    routes_rel = isempty(docs_dir) || docs_dir == "." ? app.routes_dir : relpath(app.routes_dir, docs_dir)
-                    components_rel = isempty(docs_dir) || docs_dir == "." ? app.components_dir : relpath(app.components_dir, docs_dir)
+                    routes_rel = isempty(docs_dir) || docs_dir == "." ?
+                        app.routes_dir :
+                        relpath(app.routes_dir, docs_dir)
+                    components_rel = isempty(docs_dir) || docs_dir == "." ?
+                        app.components_dir :
+                        relpath(app.components_dir, docs_dir)
                     source_paths = [
                         joinpath(".", routes_rel, "**", "*.jl"),
-                        joinpath(".", components_rel, "**", "*.jl")
+                        joinpath(".", components_rel, "**", "*.jl"),
                     ]
-                    input_path = ensure_tailwind_input(docs_dir; source_paths=source_paths)
+                    input_path = ensure_tailwind_input(
+                        docs_dir;
+                        source_paths = source_paths,
+                    )
                     css_output = tempname() * ".css"
-                    if build_tailwind_css(input_css=input_path, output_file=css_output, minify=false, cwd=docs_dir)
+                    if build_tailwind_css(
+                            input_css = input_path,
+                            output_file = css_output,
+                            minify = false,
+                            cwd = docs_dir,
+                        )
                         dev_css_bytes = read(css_output)
-                        rm(css_output, force=true)
+                        rm(css_output, force = true)
                         css_str = String(dev_css_bytes)
                         broadcast_all(Dict(
                             "type" => "hmr",
                             "event" => "css_update",
-                            "css" => css_str
+                            "css" => css_str,
                         ))
-                        println("  WS push: css_update → $(ws_connection_count()) clients ($(round(length(css_str) / 1024; digits=1)) KB)")
+                        println(
+                            "  WS push: css_update → $(ws_connection_count()) clients ($(round(length(css_str) / 1024; digits = 1)) KB)",
+                        )
                     else
                         println("  CSS rebuild failed — Tailwind CLI not available")
                     end
@@ -1005,14 +1126,14 @@ function dev(app::App; port::Int=8080, host::String="127.0.0.1", optimize_wasm::
             catch e
                 e isa InvalidStateException && break
                 e isa InterruptException && break
-                @error "HMR processor error" exception=(e, catch_backtrace())
+                @error "HMR processor error" exception = (e, catch_backtrace())
             end
         end
     end
 
     # Try to find an available port
-    function find_available_port(start_port, max_attempts=10)
-        for attempt in 0:max_attempts-1
+    function find_available_port(start_port, max_attempts = 10)
+        for attempt in 0:max_attempts - 1
             test_port = start_port + attempt
             try
                 # Try to bind briefly to check if port is available
@@ -1021,7 +1142,9 @@ function dev(app::App; port::Int=8080, host::String="127.0.0.1", optimize_wasm::
                 return test_port
             catch e
                 if attempt == max_attempts - 1
-                    error("Could not find available port (tried $start_port-$(start_port + max_attempts - 1))")
+                    error(
+                        "Could not find available port (tried $start_port-$(start_port + max_attempts - 1))",
+                    )
                 end
             end
         end
@@ -1042,20 +1165,35 @@ function dev(app::App; port::Int=8080, host::String="127.0.0.1", optimize_wasm::
         path = HTTP.URI(req.target).path
         path = path == "" ? "/" : path
 
-        is_partial = any(h -> lowercase(String(h.first)) == "x-therapy-partial" && String(h.second) == "1", req.headers)
+        is_partial = any(
+            h -> lowercase(String(h.first)) == "x-therapy-partial" &&
+                String(h.second) == "1",
+            req.headers,
+        )
 
         for (route_path, component_fn) in app.routes
             route_match = route_path == path ||
-                         (endswith(route_path, "/") && path == rstrip(route_path, '/')) ||
-                         (path == route_path * "/")
+                (endswith(route_path, "/") && path == rstrip(route_path, '/')) ||
+                (path == route_path * "/")
 
             if route_match
                 try
-                    html = Base.invokelatest(generate_page, app, String(path), component_fn, compiled_components; partial=is_partial)
-                    return HTTP.Response(200, ["Content-Type" => "text/html; charset=utf-8"], body=html)
+                    html = Base.invokelatest(
+                        generate_page,
+                        app,
+                        String(path),
+                        component_fn,
+                        compiled_components;
+                        partial = is_partial,
+                    )
+                    return HTTP.Response(
+                        200,
+                        ["Content-Type" => "text/html; charset=utf-8"],
+                        body = html,
+                    )
                 catch e
-                    @error "Error rendering page" exception=(e, catch_backtrace())
-                    return HTTP.Response(500, body="Error: $e")
+                    @error "Error rendering page" exception = (e, catch_backtrace())
+                    return HTTP.Response(500, body = "Error: $e")
                 end
             end
         end
@@ -1068,13 +1206,13 @@ function dev(app::App; port::Int=8080, host::String="127.0.0.1", optimize_wasm::
                 try
                     return serve_mount(mount, req)
                 catch e
-                    @error "Error serving static file" exception=(e, catch_backtrace())
-                    return HTTP.Response(500, body="Error: $e")
+                    @error "Error serving static file" exception = (e, catch_backtrace())
+                    return HTTP.Response(500, body = "Error: $e")
                 end
             end
         end
 
-        return HTTP.Response(404, body="Not Found: $path")
+        return HTTP.Response(404, body = "Not Found: $path")
     end
 
     # Compose middleware around route handler (Oxygen pattern: once at startup)
@@ -1096,7 +1234,11 @@ function dev(app::App; port::Int=8080, host::String="127.0.0.1", optimize_wasm::
 
         # Serve compiled Tailwind CSS (bypass middleware)
         if path == "/styles.css" && !isempty(dev_css_bytes)
-            css = HTTP.Response(200, ["Content-Type" => "text/css; charset=utf-8"]; body=dev_css_bytes)
+            css = HTTP.Response(
+                200,
+                ["Content-Type" => "text/css; charset=utf-8"];
+                body = dev_css_bytes,
+            )
             return HTTP.streamhandler(_ -> css)(stream)
         end
 
@@ -1115,7 +1257,7 @@ function dev(app::App; port::Int=8080, host::String="127.0.0.1", optimize_wasm::
     catch e
         if e isa InterruptException
             println("\nShutting down server...")
-            close(hmr_channel)  # Stop HMR watcher tasks
+            close(hmr_channel) # Stop HMR watcher tasks
             close(server)
         else
             rethrow(e)
@@ -1132,7 +1274,7 @@ end
 
 Build static site from a Therapy.jl application.
 """
-function build(app::App; optimize_wasm::Bool=false)
+function build(app::App; optimize_wasm::Bool = false)
     println("\n━━━ Therapy.jl Static Build ━━━")
     println("Output: $(app.output_dir)")
 
@@ -1140,7 +1282,7 @@ function build(app::App; optimize_wasm::Bool=false)
     load_app!(app)
 
     # Clean and create output directory
-    rm(app.output_dir, recursive=true, force=true)
+    rm(app.output_dir, recursive = true, force = true)
     mkpath(app.output_dir)
 
     # Build Tailwind CSS (if enabled)
@@ -1149,11 +1291,11 @@ function build(app::App; optimize_wasm::Bool=false)
         # Find input.css - check current directory first (after app changes to its dir),
         # then check routes/components parent directories
         candidate_dirs = [
-            ".",                                   # Current directory (e.g., docs/)
-            dirname(app.routes_dir),              # Parent of routes (e.g., src/)
-            dirname(app.components_dir)           # Parent of components
+            ".",                         # Current directory (e.g., docs/)
+            dirname(app.routes_dir),     # Parent of routes (e.g., src/)
+            dirname(app.components_dir), # Parent of components
         ]
-        docs_dir = "."  # Default
+        docs_dir = "." # Default
         for dir in candidate_dirs
             if isfile(joinpath(dir, "input.css"))
                 docs_dir = dir
@@ -1163,25 +1305,29 @@ function build(app::App; optimize_wasm::Bool=false)
 
         # Source paths relative to where input.css is located
         # These are used by @source directive in input.css (Tailwind v4)
-        routes_rel = isempty(docs_dir) || docs_dir == "." ? app.routes_dir : relpath(app.routes_dir, docs_dir)
-        components_rel = isempty(docs_dir) || docs_dir == "." ? app.components_dir : relpath(app.components_dir, docs_dir)
+        routes_rel = isempty(docs_dir) || docs_dir == "." ?
+            app.routes_dir :
+            relpath(app.routes_dir, docs_dir)
+        components_rel = isempty(docs_dir) || docs_dir == "." ?
+            app.components_dir :
+            relpath(app.components_dir, docs_dir)
         source_paths = [
             joinpath(".", routes_rel, "**", "*.jl"),
-            joinpath(".", components_rel, "**", "*.jl")
+            joinpath(".", components_rel, "**", "*.jl"),
         ]
-        input_path = ensure_tailwind_input(docs_dir; source_paths=source_paths)
+        input_path = ensure_tailwind_input(docs_dir; source_paths = source_paths)
         output_path = joinpath(app.output_dir, "styles.css")
 
         # Try to build with CLI
         if build_tailwind_css(
-            input_css = input_path,
-            output_file = output_path,
-            minify = true,
-            cwd = docs_dir
-        )
+                input_css = input_path,
+                output_file = output_path,
+                minify = true,
+                cwd = docs_dir,
+            )
             app._tailwind_css_built = true
             file_size = filesize(output_path)
-            println("  Built: styles.css ($(round(file_size / 1024, digits=1)) KB)")
+            println("  Built: styles.css ($(round(file_size / 1024, digits = 1)) KB)")
         else
             app._tailwind_css_built = false
             println("  Using CDN fallback (install Tailwind CLI for optimized builds)")
@@ -1190,7 +1336,11 @@ function build(app::App; optimize_wasm::Bool=false)
 
     # Compile declarations once; each rendered instance hydrates from its own props.
     println("\nCompiling interactive components...")
-    compiled_components = compile_interactive_components(app; for_build=true, optimize_wasm=optimize_wasm)
+    compiled_components = compile_interactive_components(
+        app;
+        for_build = true,
+        optimize_wasm = optimize_wasm,
+    )
 
     # Build pages
     println("\nBuilding pages...")
@@ -1203,7 +1353,13 @@ function build(app::App; optimize_wasm::Bool=false)
 
         println("  Building: $route_path")
 
-        html = generate_page(app, route_path, component_fn, compiled_components; for_build=true)
+        html = generate_page(
+            app,
+            route_path,
+            component_fn,
+            compiled_components;
+            for_build = true,
+        )
 
         # Determine output path
         if route_path == "/"
@@ -1239,7 +1395,9 @@ function build(app::App; optimize_wasm::Bool=false)
     else
         ""
     end
-    write(joinpath(app.output_dir, "404.html"), """
+    write(
+        joinpath(app.output_dir, "404.html"),
+        """
 <!DOCTYPE html>
 <html data-base-path="$(app.base_path)">
 <head>
@@ -1278,7 +1436,8 @@ function build(app::App; optimize_wasm::Bool=false)
     </div>
 </body>
 </html>
-""")
+""",
+    )
 
     # Materialise any staticfiles / dynamicfiles mounts under output_dir
     # so the SSG output mirrors what the dev server serves.
@@ -1311,9 +1470,9 @@ Run the app based on command line arguments.
 function run(app::App)
     optim = "--optim" in ARGS
     if length(ARGS) == 0 || ARGS[1] == "build"
-        build(app; optimize_wasm=optim)
+        build(app; optimize_wasm = optim)
     elseif ARGS[1] == "dev"
-        dev(app; optimize_wasm=optim)
+        dev(app; optimize_wasm = optim)
     else
         println("Usage: julia app.jl [dev|build] [--optim]")
         println("  dev      - Start development server with HMR")

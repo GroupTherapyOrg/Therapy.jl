@@ -17,10 +17,9 @@ end
 const MW_HOST = "127.0.0.1"
 
 @testset "MW-001: Core Middleware Pipeline" begin
-
     # Base handler used across tests
     function test_handler(req::HTTP.Request)
-        HTTP.Response(200, ["Content-Type" => "text/plain"], body="Hello World")
+        HTTP.Response(200, ["Content-Type" => "text/plain"], body = "Hello World")
     end
 
     @testset "no middleware returns handler unchanged" begin
@@ -30,7 +29,7 @@ const MW_HOST = "127.0.0.1"
 
     @testset "single middleware modifies response" begin
         function add_header_mw(handler)
-            return function(req::HTTP.Request)
+            return function (req::HTTP.Request)
                 response = handler(req)
                 HTTP.setheader(response, "X-Custom" => "test-value")
                 return response
@@ -48,7 +47,7 @@ const MW_HOST = "127.0.0.1"
         invocations = String[]
 
         function mw1(handler)
-            return function(req::HTTP.Request)
+            return function (req::HTTP.Request)
                 push!(invocations, "mw1-pre")
                 resp = handler(req)
                 push!(invocations, "mw1-post")
@@ -57,7 +56,7 @@ const MW_HOST = "127.0.0.1"
         end
 
         function mw2(handler)
-            return function(req::HTTP.Request)
+            return function (req::HTTP.Request)
                 push!(invocations, "mw2-pre")
                 resp = handler(req)
                 push!(invocations, "mw2-post")
@@ -66,7 +65,7 @@ const MW_HOST = "127.0.0.1"
         end
 
         function mw3(handler)
-            return function(req::HTTP.Request)
+            return function (req::HTTP.Request)
                 push!(invocations, "mw3-pre")
                 resp = handler(req)
                 push!(invocations, "mw3-post")
@@ -78,18 +77,20 @@ const MW_HOST = "127.0.0.1"
         pipeline(HTTP.Request("GET", "/"))
 
         # Oxygen pattern: first middleware in vector runs first (outermost)
-        @test invocations == [
-            "mw1-pre", "mw2-pre", "mw3-pre",
-            "mw3-post", "mw2-post", "mw1-post"
-        ]
+        @test invocations ==
+            ["mw1-pre", "mw2-pre", "mw3-pre", "mw3-post", "mw2-post", "mw1-post"]
     end
 
     @testset "middleware can short-circuit" begin
         function auth_mw(handler)
-            return function(req::HTTP.Request)
+            return function (req::HTTP.Request)
                 auth = HTTP.header(req, "Authorization")
                 if isempty(auth)
-                    return HTTP.Response(401, ["Content-Type" => "text/plain"], body="Unauthorized")
+                    return HTTP.Response(
+                        401,
+                        ["Content-Type" => "text/plain"],
+                        body = "Unauthorized",
+                    )
                 end
                 return handler(req)
             end
@@ -110,13 +111,18 @@ const MW_HOST = "127.0.0.1"
 
     @testset "middleware can modify request before handler" begin
         function path_handler(req::HTTP.Request)
-            HTTP.Response(200, body=HTTP.URI(req.target).path)
+            HTTP.Response(200, body = HTTP.URI(req.target).path)
         end
 
         function prefix_mw(handler)
-            return function(req::HTTP.Request)
+            return function (req::HTTP.Request)
                 # Rewrite path
-                new_req = HTTP.Request(req.method, "/api" * req.target, req.headers, req.body)
+                new_req = HTTP.Request(
+                    req.method,
+                    "/api" * req.target,
+                    req.headers,
+                    req.body,
+                )
                 return handler(new_req)
             end
         end
@@ -130,9 +136,13 @@ const MW_HOST = "127.0.0.1"
         port = find_free_port()
 
         function uppercase_mw(handler)
-            return function(req::HTTP.Request)
+            return function (req::HTTP.Request)
                 resp = handler(req)
-                return HTTP.Response(resp.status, resp.headers, body=uppercase(String(resp.body)))
+                return HTTP.Response(
+                    resp.status,
+                    resp.headers,
+                    body = uppercase(String(resp.body)),
+                )
             end
         end
 
@@ -154,11 +164,11 @@ const MW_HOST = "127.0.0.1"
         handler_called = Ref(false)
         function tracked_handler(req::HTTP.Request)
             handler_called[] = true
-            HTTP.Response(200, ["Content-Type" => "text/plain"], body="OK")
+            HTTP.Response(200, ["Content-Type" => "text/plain"], body = "OK")
         end
 
         function header_mw(handler)
-            return function(req::HTTP.Request)
+            return function (req::HTTP.Request)
                 resp = handler(req)
                 HTTP.setheader(resp, "X-Middleware" => "applied")
                 return resp
@@ -166,10 +176,13 @@ const MW_HOST = "127.0.0.1"
         end
 
         function timing_mw(handler)
-            return function(req::HTTP.Request)
+            return function (req::HTTP.Request)
                 t0 = time()
                 resp = handler(req)
-                HTTP.setheader(resp, "X-Time-Ms" => string(round(Int, (time() - t0) * 1000)))
+                HTTP.setheader(
+                    resp,
+                    "X-Time-Ms" => string(round(Int, (time() - t0) * 1000)),
+                )
                 return resp
             end
         end
@@ -194,13 +207,13 @@ const MW_HOST = "127.0.0.1"
 
         function guarded_handler(req::HTTP.Request)
             handler_reached[] = true
-            HTTP.Response(200, body="OK")
+            HTTP.Response(200, body = "OK")
         end
 
         function gate_mw(handler)
-            return function(req::HTTP.Request)
+            return function (req::HTTP.Request)
                 if HTTP.URI(req.target).path == "/blocked"
-                    return HTTP.Response(403, body="Forbidden")
+                    return HTTP.Response(403, body = "Forbidden")
                 end
                 return handler(req)
             end
@@ -211,7 +224,7 @@ const MW_HOST = "127.0.0.1"
 
         try
             # Blocked path
-            resp = HTTP.get("http://$MW_HOST:$port/blocked"; status_exception=false)
+            resp = HTTP.get("http://$MW_HOST:$port/blocked"; status_exception = false)
             @test resp.status == 403
             @test String(resp.body) == "Forbidden"
             @test !handler_reached[]
@@ -225,5 +238,4 @@ const MW_HOST = "127.0.0.1"
             close(server)
         end
     end
-
 end

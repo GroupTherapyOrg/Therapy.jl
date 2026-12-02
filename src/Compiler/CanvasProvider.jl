@@ -32,8 +32,11 @@ Install the page-wide Canvas2D provider, e.g.
     Therapy.register_canvas_provider!(name = "WasmMakie",
         import_specs = WasmMakie.import_specs, js_glue = WasmMakie.js_glue)
 """
-function register_canvas_provider!(; name::AbstractString,
-                                   import_specs::Function, js_glue::Function)
+function register_canvas_provider!(;
+    name::AbstractString,
+    import_specs::Function,
+    js_glue::Function,
+)
     p = CanvasProvider(String(name), import_specs, js_glue)
     _CANVAS_PROVIDER[] = p
     return p

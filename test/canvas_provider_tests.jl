@@ -12,10 +12,14 @@ using Therapy
         return_type
     end
     glue = "function canvas2d_imports(t){return {op_a:function(){return 0n;}};} function canvas2d_frame_presenter(c){return {target:c,present:function(){c.dataset.presented='1';}};}"
-    p = Therapy.register_canvas_provider!(name = "test-provider",
-        import_specs = () -> Any[(identity, "op_a", (Float64, Int64), Int64),
-                                 _PSpec(identity, "op_b", (Float64,), Float64)],
-        js_glue = () -> glue)
+    p = Therapy.register_canvas_provider!(
+        name = "test-provider",
+        import_specs = () -> Any[
+            (identity, "op_a", (Float64, Int64), Int64),
+            _PSpec(identity, "op_b", (Float64,), Float64),
+        ],
+        js_glue = () -> glue,
+    )
     @test Therapy.active_canvas_provider() === p
     @test p.name == "test-provider"
 

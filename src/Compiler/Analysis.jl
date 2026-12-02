@@ -20,7 +20,7 @@ struct AnalyzedSignal
     name::Symbol
     initial_value::Any
     type::Type
-    shared_name::Union{String, Nothing}  # non-nothing = shared across islands
+    shared_name::Union{String, Nothing} # non-nothing = shared across islands
 end
 
 """
@@ -28,11 +28,11 @@ Represents extracted IR from an event handler closure.
 Used for direct compilation instead of tracing.
 """
 struct HandlerIR
-    closure::Function                      # The original closure
-    ir::Core.CodeInfo                      # Typed IR from code_typed
-    return_type::Type                      # Return type from code_typed
-    captured_getters::Dict{Int, UInt64}    # field_idx -> signal_id for getters
-    captured_setters::Dict{Int, UInt64}    # field_idx -> signal_id for setters
+    closure::Function                   # The original closure
+    ir::Core.CodeInfo                   # Typed IR from code_typed
+    return_type::Type                   # Return type from code_typed
+    captured_getters::Dict{Int, UInt64} # field_idx -> signal_id for getters
+    captured_setters::Dict{Int, UInt64} # field_idx -> signal_id for setters
 end
 
 """
@@ -40,10 +40,10 @@ Represents an event handler discovered during component analysis.
 """
 struct AnalyzedHandler
     id::Int
-    event::Symbol           # :on_click, :on_input, etc.
-    target_hk::Int          # Hydration key of the element
-    handler::Function       # The actual handler function
-    handler_ir::HandlerIR     # Fail-closed typed IR for canonical WT compilation
+    event::Symbol         # :on_click, :on_input, etc.
+    target_hk::Int        # Hydration key of the element
+    handler::Function     # The actual handler function
+    handler_ir::HandlerIR # Fail-closed typed IR for canonical WT compilation
 end
 
 """
@@ -51,8 +51,8 @@ Represents a DOM binding where a signal value is displayed.
 """
 struct AnalyzedBinding
     signal_id::UInt64
-    target_hk::Int          # Hydration key of the element to update
-    attribute::Union{Symbol, Nothing}  # nothing for text content, :class, :value, etc.
+    target_hk::Int                    # Hydration key of the element to update
+    attribute::Union{Symbol, Nothing} # nothing for text content, :class, :value, etc.
 end
 
 """
@@ -60,39 +60,70 @@ Represents a two-way input binding.
 The input's value is bound to a signal, and changes update the signal.
 """
 struct AnalyzedInputBinding
-    signal_id::UInt64       # The signal bound to this input
-    target_hk::Int          # Hydration key of the input element
-    handler_id::Int         # ID of the generated handler
-    input_type::Symbol      # :text, :number, :checkbox, etc.
+    signal_id::UInt64  # The signal bound to this input
+    target_hk::Int     # Hydration key of the input element
+    handler_id::Int    # ID of the generated handler
+    input_type::Symbol # :text, :number, :checkbox, etc.
 end
 
 """
 Represents a Show conditional rendering node.
 """
 struct AnalyzedShow
-    signal_id::UInt64       # The signal that controls visibility (primary dep for tracking)
-    target_hk::Int          # Hydration key of the Show content wrapper
-    initial_visible::Bool   # Initial visibility state
-    content_hk_start::Int   # First hk inside Show content (inclusive)
-    content_hk_end::Int     # Last hk inside Show content (inclusive)
-    fallback_hk::Int        # Hydration key of fallback wrapper (0 = no fallback)
-    condition_fn::Any       # Closure condition (nothing = bare signal, Function = closure)
-    memo_deps::Vector{Int}  # Memo indices that the condition depends on
+    signal_id::UInt64      # The signal that controls visibility (primary dep for tracking)
+    target_hk::Int         # Hydration key of the Show content wrapper
+    initial_visible::Bool  # Initial visibility state
+    content_hk_start::Int  # First hk inside Show content (inclusive)
+    content_hk_end::Int    # Last hk inside Show content (inclusive)
+    fallback_hk::Int       # Hydration key of fallback wrapper (0 = no fallback)
+    condition_fn::Any      # Closure condition (nothing = bare signal, Function = closure)
+    memo_deps::Vector{Int} # Memo indices that the condition depends on
 end
 
 # Backward-compatible constructors
-AnalyzedShow(signal_id, target_hk, initial_visible, content_hk_start, content_hk_end, fallback_hk) =
-    AnalyzedShow(signal_id, target_hk, initial_visible, content_hk_start, content_hk_end, fallback_hk, nothing, Int[])
+AnalyzedShow(
+    signal_id,
+    target_hk,
+    initial_visible,
+    content_hk_start,
+    content_hk_end,
+    fallback_hk,
+) = AnalyzedShow(
+    signal_id,
+    target_hk,
+    initial_visible,
+    content_hk_start,
+    content_hk_end,
+    fallback_hk,
+    nothing,
+    Int[],
+)
 
-AnalyzedShow(signal_id, target_hk, initial_visible, content_hk_start, content_hk_end, fallback_hk, condition_fn) =
-    AnalyzedShow(signal_id, target_hk, initial_visible, content_hk_start, content_hk_end, fallback_hk, condition_fn, Int[])
+AnalyzedShow(
+    signal_id,
+    target_hk,
+    initial_visible,
+    content_hk_start,
+    content_hk_end,
+    fallback_hk,
+    condition_fn,
+) = AnalyzedShow(
+    signal_id,
+    target_hk,
+    initial_visible,
+    content_hk_start,
+    content_hk_end,
+    fallback_hk,
+    condition_fn,
+    Int[],
+)
 
 """
 Represents a theme binding where a signal controls dark/light mode.
 When the signal is 1, dark mode is enabled; when 0, light mode.
 """
 struct AnalyzedThemeBinding
-    signal_id::UInt64       # The signal that controls the theme
+    signal_id::UInt64 # The signal that controls the theme
 end
 
 """
@@ -102,8 +133,8 @@ Compiled to a JS function that runs after signal changes.
 struct AnalyzedEffect
     id::Int
     fn::Function
-    signal_deps::Vector{UInt64}  # Signal IDs this effect directly reads
-    memo_deps::Vector{Int}       # Memo indices this effect reads
+    signal_deps::Vector{UInt64} # Signal IDs this effect directly reads
+    memo_deps::Vector{Int}      # Memo indices this effect reads
 end
 
 """
@@ -111,9 +142,9 @@ Represents a memo (derived computation) discovered during component analysis.
 Compiled to a JS function that recomputes when dependencies change.
 """
 struct AnalyzedMemo
-    idx::Int                      # 0-based index (memo_0, memo_1, ...)
+    idx::Int # 0-based index (memo_0, memo_1, ...)
     fn::Function
-    dependencies::Vector{UInt64}  # Signal IDs this memo reads
+    dependencies::Vector{UInt64} # Signal IDs this memo reads
     initial_value::Any
 end
 
@@ -123,20 +154,20 @@ When items signal/memo changes, the For container re-renders its children.
 """
 struct AnalyzedFor
     id::Int
-    target_hk::Int              # Hydration key of the For container (parent element)
-    items_type::Symbol          # :signal, :memo, or :static
-    signal_id::UInt64           # Signal ID (if items_type == :signal), 0 otherwise
-    memo_idx::Int               # Memo index (if items_type == :memo), -1 otherwise
-    render_fn::Function         # The render function (item[, index] -> VNode)
+    target_hk::Int      # Hydration key of the For container (parent element)
+    items_type::Symbol  # :signal, :memo, or :static
+    signal_id::UInt64   # Signal ID (if items_type == :signal), 0 otherwise
+    memo_idx::Int       # Memo index (if items_type == :memo), -1 otherwise
+    render_fn::Function # The render function (item[, index] -> VNode)
 end
 
 """
 Represents a DOM binding where a memo value is displayed.
 """
 struct AnalyzedMemoBinding
-    memo_idx::Int                          # Index of the memo
-    target_hk::Int                         # Hydration key of the element
-    attribute::Union{Symbol, Nothing}      # nothing for text content
+    memo_idx::Int                     # Index of the memo
+    target_hk::Int                    # Hydration key of the element
+    attribute::Union{Symbol, Nothing} # nothing for text content
 end
 
 """
@@ -144,11 +175,11 @@ Represents a boolean signal-to-attribute binding (BindBool).
 When the signal changes, the attribute is updated to off_value or on_value.
 """
 struct AnalyzedBoolBinding
-    signal_id::UInt64       # The signal that controls the attribute
-    target_hk::Int          # Hydration key of the element
-    attribute::Symbol       # :data_state, :aria_pressed, :aria_checked, etc.
-    off_value::String       # Value when signal is 0/false
-    on_value::String        # Value when signal is non-zero/true
+    signal_id::UInt64 # The signal that controls the attribute
+    target_hk::Int    # Hydration key of the element
+    attribute::Symbol # :data_state, :aria_pressed, :aria_checked, etc.
+    off_value::String # Value when signal is 0/false
+    on_value::String  # Value when signal is non-zero/true
 end
 
 """
@@ -156,9 +187,9 @@ Represents a modal behavior binding (BindModal).
 When the signal changes, modal lifecycle is managed: scroll lock, focus trap, dismiss.
 """
 struct AnalyzedModalBinding
-    signal_id::UInt64       # The signal that controls modal open/close
-    target_hk::Int          # Hydration key of the element (island root)
-    mode::Int32             # 0=dialog (Escape+outside), 1=alert_dialog (no dismiss)
+    signal_id::UInt64 # The signal that controls modal open/close
+    target_hk::Int    # Hydration key of the element (island root)
+    mode::Int32       # 0=dialog (Escape+outside), 1=alert_dialog (no dismiss)
 end
 
 """
@@ -170,14 +201,14 @@ struct ComponentAnalysis
     bindings::Vector{AnalyzedBinding}
     input_bindings::Vector{AnalyzedInputBinding}
     show_nodes::Vector{AnalyzedShow}
-    theme_bindings::Vector{AnalyzedThemeBinding}  # Theme (dark mode) bindings
-    bool_bindings::Vector{AnalyzedBoolBinding}    # Boolean attribute bindings (BindBool)
-    modal_bindings::Vector{AnalyzedModalBinding}  # Modal behavior bindings (BindModal)
-    effects::Vector{AnalyzedEffect}               # Reactive effects (create_effect)
-    mount_effects::Vector{NamedTuple{(:id, :fn), Tuple{Int, Function}}}  # on_mount callbacks
-    memos::Vector{AnalyzedMemo}                   # Derived computations (create_memo)
-    memo_bindings::Vector{AnalyzedMemoBinding}    # DOM bindings for memo values
-    for_nodes::Vector{AnalyzedFor}                # For() list rendering nodes
+    theme_bindings::Vector{AnalyzedThemeBinding} # Theme (dark mode) bindings
+    bool_bindings::Vector{AnalyzedBoolBinding} # Boolean attribute bindings (BindBool)
+    modal_bindings::Vector{AnalyzedModalBinding} # Modal behavior bindings (BindModal)
+    effects::Vector{AnalyzedEffect} # Reactive effects (create_effect)
+    mount_effects::Vector{NamedTuple{(:id, :fn), Tuple{Int, Function}}} # on_mount callbacks
+    memos::Vector{AnalyzedMemo} # Derived computations (create_memo)
+    memo_bindings::Vector{AnalyzedMemoBinding} # DOM bindings for memo values
+    for_nodes::Vector{AnalyzedFor} # For() list rendering nodes
     vnode::Any
     html::String
     # Maps for direct compilation
@@ -213,7 +244,12 @@ function analyze_component(component_fn::Function; kwargs...)
         vnode = isempty(kwargs) ? component_fn() : component_fn(; kwargs...)
 
         # Get the signals, effects, mounts, and memos that were created
-        raw_signals, getter_map, raw_effects, raw_mounts, raw_memos, memo_getter_map = disable_signal_analysis!()
+        raw_signals,
+            getter_map,
+            raw_effects,
+            raw_mounts,
+            raw_memos,
+            memo_getter_map = disable_signal_analysis!()
     catch e
         disable_signal_analysis!()
         rethrow(e)
@@ -222,13 +258,16 @@ function analyze_component(component_fn::Function; kwargs...)
     # Convert raw signals to AnalyzedSignal
     signals = AnalyzedSignal[]
     for s in raw_signals
-        push!(signals, AnalyzedSignal(
-            s.id,
-            Symbol("signal_", s.id),
-            s.initial,
-            s.type,
-            nothing  # local signal (not shared)
-        ))
+        push!(
+            signals,
+            AnalyzedSignal(
+                s.id,
+                Symbol("signal_", s.id),
+                s.initial,
+                s.type,
+                nothing, # local signal (not shared)
+            ),
+        )
     end
 
     # Convert raw effects to AnalyzedEffect
@@ -278,7 +317,7 @@ function analyze_component(component_fn::Function; kwargs...)
     _preregister_module_setters!(vnode, setter_map)
 
     # Walk the VNode tree to find event handlers and signal bindings
-    raw_handlers = Tuple{Int, Symbol, Int, Function}[]  # (id, event, hk, handler)
+    raw_handlers = Tuple{Int, Symbol, Int, Function}[] # (id, event, hk, handler)
     bindings = AnalyzedBinding[]
     memo_bindings = AnalyzedMemoBinding[]
     input_bindings = AnalyzedInputBinding[]
@@ -291,7 +330,24 @@ function analyze_component(component_fn::Function; kwargs...)
     handler_counter = Ref(0)
     for_counter = Ref(0)
 
-    analyze_vnode!(vnode, raw_handlers, bindings, memo_bindings, input_bindings, show_nodes, theme_bindings, bool_bindings, modal_bindings, getter_map, setter_map, memo_getter_map, hk_counter, handler_counter, for_nodes, for_counter)
+    analyze_vnode!(
+        vnode,
+        raw_handlers,
+        bindings,
+        memo_bindings,
+        input_bindings,
+        show_nodes,
+        theme_bindings,
+        bool_bindings,
+        modal_bindings,
+        getter_map,
+        setter_map,
+        memo_getter_map,
+        hk_counter,
+        handler_counter,
+        for_nodes,
+        for_counter,
+    )
 
     # ─── Detect external (module-level) signals captured by closures ───
     # Module-level signals are created OUTSIDE analysis mode (at file scope).
@@ -312,7 +368,16 @@ function analyze_component(component_fn::Function; kwargs...)
                     push!(external_seen, sig_id)
                     shared_name = string(fname)
                     # Read value NOW before any handler execution
-                    push!(signals, AnalyzedSignal(sig_id, fname, val.signal.value, typeof(val.signal.value), shared_name))
+                    push!(
+                        signals,
+                        AnalyzedSignal(
+                            sig_id,
+                            fname,
+                            val.signal.value,
+                            typeof(val.signal.value),
+                            shared_name,
+                        ),
+                    )
                     getter_map[val] = sig_id
                 end
             elseif val isa SignalSetter && !haskey(setter_map, val)
@@ -335,13 +400,49 @@ function analyze_component(component_fn::Function; kwargs...)
     # Mount effects (on_mount) — no signal tracking needed
     mount_effects = raw_mounts
 
-    return ComponentAnalysis(signals, handlers, bindings, input_bindings, show_nodes, theme_bindings, bool_bindings, modal_bindings, effects, mount_effects, memos, memo_bindings, for_nodes, vnode, html, getter_map, setter_map, memo_getter_map)
+    return ComponentAnalysis(
+        signals,
+        handlers,
+        bindings,
+        input_bindings,
+        show_nodes,
+        theme_bindings,
+        bool_bindings,
+        modal_bindings,
+        effects,
+        mount_effects,
+        memos,
+        memo_bindings,
+        for_nodes,
+        vnode,
+        html,
+        getter_map,
+        setter_map,
+        memo_getter_map,
+    )
 end
 
 """
 Recursively analyze a VNode tree.
 """
-function analyze_vnode!(node::VNode, handlers, bindings, memo_bindings, input_bindings, show_nodes, theme_bindings, bool_bindings, modal_bindings, getter_map, setter_map, memo_getter_map, hk_counter, handler_counter, for_nodes, for_counter)
+function analyze_vnode!(
+    node::VNode,
+    handlers,
+    bindings,
+    memo_bindings,
+    input_bindings,
+    show_nodes,
+    theme_bindings,
+    bool_bindings,
+    modal_bindings,
+    getter_map,
+    setter_map,
+    memo_getter_map,
+    hk_counter,
+    handler_counter,
+    for_nodes,
+    for_counter,
+)
     hk_counter[] += 1
     hk = hk_counter[]
 
@@ -369,12 +470,15 @@ function analyze_vnode!(node::VNode, handlers, bindings, memo_bindings, input_bi
                     # This is a two-way input binding with direct setter
                     value_signal_id = setter_signal_id
                     handler_counter[] += 1
-                    push!(input_bindings, AnalyzedInputBinding(
-                        setter_signal_id,
-                        hk,
-                        handler_counter[],
-                        input_type
-                    ))
+                    push!(
+                        input_bindings,
+                        AnalyzedInputBinding(
+                            setter_signal_id,
+                            hk,
+                            handler_counter[],
+                            input_type,
+                        ),
+                    )
                 else
                     # Regular event handler
                     handler_counter[] += 1
@@ -385,7 +489,16 @@ function analyze_vnode!(node::VNode, handlers, bindings, memo_bindings, input_bi
             # Boolean signal-to-attribute binding
             signal_id = get(getter_map, value.getter, nothing)
             if signal_id !== nothing
-                push!(bool_bindings, AnalyzedBoolBinding(signal_id, hk, key, value.off_value, value.on_value))
+                push!(
+                    bool_bindings,
+                    AnalyzedBoolBinding(
+                        signal_id,
+                        hk,
+                        key,
+                        value.off_value,
+                        value.on_value,
+                    ),
+                )
             end
         elseif value isa BindModal
             # Modal behavior binding (scroll lock, focus trap, dismiss)
@@ -410,7 +523,7 @@ function analyze_vnode!(node::VNode, handlers, bindings, memo_bindings, input_bi
                 # Track value binding for input elements
                 if is_input && key == :value
                     value_signal_id = signal_id
-            end
+                end
             end
         end
     end
@@ -418,13 +531,82 @@ function analyze_vnode!(node::VNode, handlers, bindings, memo_bindings, input_bi
     # Check children for signal bindings and nested nodes
     for child in node.children
         if child isa VNode
-            analyze_vnode!(child, handlers, bindings, memo_bindings, input_bindings, show_nodes, theme_bindings, bool_bindings, modal_bindings, getter_map, setter_map, memo_getter_map, hk_counter, handler_counter, for_nodes, for_counter)
+            analyze_vnode!(
+                child,
+                handlers,
+                bindings,
+                memo_bindings,
+                input_bindings,
+                show_nodes,
+                theme_bindings,
+                bool_bindings,
+                modal_bindings,
+                getter_map,
+                setter_map,
+                memo_getter_map,
+                hk_counter,
+                handler_counter,
+                for_nodes,
+                for_counter,
+            )
         elseif child isa ShowNode
-            analyze_vnode!(child, handlers, bindings, memo_bindings, input_bindings, show_nodes, theme_bindings, bool_bindings, modal_bindings, getter_map, setter_map, memo_getter_map, hk_counter, handler_counter, for_nodes, for_counter)
+            analyze_vnode!(
+                child,
+                handlers,
+                bindings,
+                memo_bindings,
+                input_bindings,
+                show_nodes,
+                theme_bindings,
+                bool_bindings,
+                modal_bindings,
+                getter_map,
+                setter_map,
+                memo_getter_map,
+                hk_counter,
+                handler_counter,
+                for_nodes,
+                for_counter,
+            )
         elseif child isa Fragment
-            analyze_vnode!(child, handlers, bindings, memo_bindings, input_bindings, show_nodes, theme_bindings, bool_bindings, modal_bindings, getter_map, setter_map, memo_getter_map, hk_counter, handler_counter, for_nodes, for_counter)
+            analyze_vnode!(
+                child,
+                handlers,
+                bindings,
+                memo_bindings,
+                input_bindings,
+                show_nodes,
+                theme_bindings,
+                bool_bindings,
+                modal_bindings,
+                getter_map,
+                setter_map,
+                memo_getter_map,
+                hk_counter,
+                handler_counter,
+                for_nodes,
+                for_counter,
+            )
         elseif child isa ForNode
-            analyze_vnode!(child, handlers, bindings, memo_bindings, input_bindings, show_nodes, theme_bindings, bool_bindings, modal_bindings, getter_map, setter_map, memo_getter_map, hk_counter, handler_counter, for_nodes, for_counter, hk)
+            analyze_vnode!(
+                child,
+                handlers,
+                bindings,
+                memo_bindings,
+                input_bindings,
+                show_nodes,
+                theme_bindings,
+                bool_bindings,
+                modal_bindings,
+                getter_map,
+                setter_map,
+                memo_getter_map,
+                hk_counter,
+                handler_counter,
+                for_nodes,
+                for_counter,
+                hk,
+            )
         elseif child isa MemoAnalysisGetter
             # Memo bound to text content
             memo_idx = get(memo_getter_map, child, nothing)
@@ -441,13 +623,45 @@ function analyze_vnode!(node::VNode, handlers, bindings, memo_bindings, input_bi
         elseif child isa ComponentInstance
             rendered = render_component(child)
             if rendered isa VNode
-                analyze_vnode!(rendered, handlers, bindings, memo_bindings, input_bindings, show_nodes, theme_bindings, bool_bindings, modal_bindings, getter_map, setter_map, memo_getter_map, hk_counter, handler_counter)
+                analyze_vnode!(
+                    rendered,
+                    handlers,
+                    bindings,
+                    memo_bindings,
+                    input_bindings,
+                    show_nodes,
+                    theme_bindings,
+                    bool_bindings,
+                    modal_bindings,
+                    getter_map,
+                    setter_map,
+                    memo_getter_map,
+                    hk_counter,
+                    handler_counter,
+                )
             end
         end
     end
 end
 
-function analyze_vnode!(node::ShowNode, handlers, bindings, memo_bindings, input_bindings, show_nodes, theme_bindings, bool_bindings, modal_bindings, getter_map, setter_map, memo_getter_map, hk_counter, handler_counter, for_nodes, for_counter)
+function analyze_vnode!(
+    node::ShowNode,
+    handlers,
+    bindings,
+    memo_bindings,
+    input_bindings,
+    show_nodes,
+    theme_bindings,
+    bool_bindings,
+    modal_bindings,
+    getter_map,
+    setter_map,
+    memo_getter_map,
+    hk_counter,
+    handler_counter,
+    for_nodes,
+    for_counter,
+)
     # Show wrapper gets its own hydration key
     hk_counter[] += 1
     hk = hk_counter[]
@@ -458,9 +672,43 @@ function analyze_vnode!(node::ShowNode, handlers, bindings, memo_bindings, input
     # Analyze the content inside the Show
     if node.content !== nothing
         if node.content isa VNode
-            analyze_vnode!(node.content, handlers, bindings, memo_bindings, input_bindings, show_nodes, theme_bindings, bool_bindings, modal_bindings, getter_map, setter_map, memo_getter_map, hk_counter, handler_counter, for_nodes, for_counter)
+            analyze_vnode!(
+                node.content,
+                handlers,
+                bindings,
+                memo_bindings,
+                input_bindings,
+                show_nodes,
+                theme_bindings,
+                bool_bindings,
+                modal_bindings,
+                getter_map,
+                setter_map,
+                memo_getter_map,
+                hk_counter,
+                handler_counter,
+                for_nodes,
+                for_counter,
+            )
         elseif node.content isa Fragment
-            analyze_vnode!(node.content, handlers, bindings, memo_bindings, input_bindings, show_nodes, theme_bindings, bool_bindings, modal_bindings, getter_map, setter_map, memo_getter_map, hk_counter, handler_counter, for_nodes, for_counter)
+            analyze_vnode!(
+                node.content,
+                handlers,
+                bindings,
+                memo_bindings,
+                input_bindings,
+                show_nodes,
+                theme_bindings,
+                bool_bindings,
+                modal_bindings,
+                getter_map,
+                setter_map,
+                memo_getter_map,
+                hk_counter,
+                handler_counter,
+                for_nodes,
+                for_counter,
+            )
         end
     end
 
@@ -469,45 +717,173 @@ function analyze_vnode!(node::ShowNode, handlers, bindings, memo_bindings, input
     # Analyze fallback content (if provided)
     fallback_hk = 0
     if node.fallback !== nothing
-        hk_counter[] += 1  # fallback wrapper span
+        hk_counter[] += 1 # fallback wrapper span
         fallback_hk = hk_counter[]
         if node.fallback isa VNode
-            analyze_vnode!(node.fallback, handlers, bindings, memo_bindings, input_bindings, show_nodes, theme_bindings, bool_bindings, modal_bindings, getter_map, setter_map, memo_getter_map, hk_counter, handler_counter, for_nodes, for_counter)
+            analyze_vnode!(
+                node.fallback,
+                handlers,
+                bindings,
+                memo_bindings,
+                input_bindings,
+                show_nodes,
+                theme_bindings,
+                bool_bindings,
+                modal_bindings,
+                getter_map,
+                setter_map,
+                memo_getter_map,
+                hk_counter,
+                handler_counter,
+                for_nodes,
+                for_counter,
+            )
         elseif node.fallback isa Fragment
-            analyze_vnode!(node.fallback, handlers, bindings, memo_bindings, input_bindings, show_nodes, theme_bindings, bool_bindings, modal_bindings, getter_map, setter_map, memo_getter_map, hk_counter, handler_counter, for_nodes, for_counter)
+            analyze_vnode!(
+                node.fallback,
+                handlers,
+                bindings,
+                memo_bindings,
+                input_bindings,
+                show_nodes,
+                theme_bindings,
+                bool_bindings,
+                modal_bindings,
+                getter_map,
+                setter_map,
+                memo_getter_map,
+                hk_counter,
+                handler_counter,
+                for_nodes,
+                for_counter,
+            )
         end
     end
 
     # Check if the condition is a signal getter (simple case)
     signal_id = get(getter_map, node.condition, nothing)
     if signal_id !== nothing
-        push!(show_nodes, AnalyzedShow(signal_id, hk, node.initial_visible, content_hk_start, content_hk_end, fallback_hk))
+        push!(
+            show_nodes,
+            AnalyzedShow(
+                signal_id,
+                hk,
+                node.initial_visible,
+                content_hk_start,
+                content_hk_end,
+                fallback_hk,
+            ),
+        )
     else
         # Closure condition (Leptos pattern): () -> visible_count() < total_count()
         # Extract signal dependencies from the closure for WASM compilation.
         # Walk ALL captured fields (including nested) to find signal/memo deps.
         if node.condition isa Function
-            primary_sig_id, memo_deps = _find_closure_signal_deps(node.condition, getter_map, memo_getter_map)
+            primary_sig_id, memo_deps = _find_closure_signal_deps(
+                node.condition,
+                getter_map,
+                memo_getter_map,
+            )
             # Create AnalyzedShow when we have a signal dep OR memo deps
             if primary_sig_id !== nothing || !isempty(memo_deps)
                 # Use UInt64(0) as sentinel for "no direct signal dep" when only memo deps exist
                 sig_id = primary_sig_id !== nothing ? primary_sig_id : UInt64(0)
-                push!(show_nodes, AnalyzedShow(sig_id, hk, node.initial_visible,
-                    content_hk_start, content_hk_end, fallback_hk, node.condition, memo_deps))
+                push!(
+                    show_nodes,
+                    AnalyzedShow(
+                        sig_id,
+                        hk,
+                        node.initial_visible,
+                        content_hk_start,
+                        content_hk_end,
+                        fallback_hk,
+                        node.condition,
+                        memo_deps,
+                    ),
+                )
             end
         end
     end
 end
 
-function analyze_vnode!(node::Fragment, handlers, bindings, memo_bindings, input_bindings, show_nodes, theme_bindings, bool_bindings, modal_bindings, getter_map, setter_map, memo_getter_map, hk_counter, handler_counter, for_nodes, for_counter)
+function analyze_vnode!(
+    node::Fragment,
+    handlers,
+    bindings,
+    memo_bindings,
+    input_bindings,
+    show_nodes,
+    theme_bindings,
+    bool_bindings,
+    modal_bindings,
+    getter_map,
+    setter_map,
+    memo_getter_map,
+    hk_counter,
+    handler_counter,
+    for_nodes,
+    for_counter,
+)
     for child in node.children
         if child isa VNode
-            analyze_vnode!(child, handlers, bindings, memo_bindings, input_bindings, show_nodes, theme_bindings, bool_bindings, modal_bindings, getter_map, setter_map, memo_getter_map, hk_counter, handler_counter, for_nodes, for_counter)
+            analyze_vnode!(
+                child,
+                handlers,
+                bindings,
+                memo_bindings,
+                input_bindings,
+                show_nodes,
+                theme_bindings,
+                bool_bindings,
+                modal_bindings,
+                getter_map,
+                setter_map,
+                memo_getter_map,
+                hk_counter,
+                handler_counter,
+                for_nodes,
+                for_counter,
+            )
         elseif child isa ShowNode
-            analyze_vnode!(child, handlers, bindings, memo_bindings, input_bindings, show_nodes, theme_bindings, bool_bindings, modal_bindings, getter_map, setter_map, memo_getter_map, hk_counter, handler_counter, for_nodes, for_counter)
+            analyze_vnode!(
+                child,
+                handlers,
+                bindings,
+                memo_bindings,
+                input_bindings,
+                show_nodes,
+                theme_bindings,
+                bool_bindings,
+                modal_bindings,
+                getter_map,
+                setter_map,
+                memo_getter_map,
+                hk_counter,
+                handler_counter,
+                for_nodes,
+                for_counter,
+            )
         elseif child isa ForNode
             # ForNode in Fragment — no parent hk, use 0 as container
-            analyze_vnode!(child, handlers, bindings, memo_bindings, input_bindings, show_nodes, theme_bindings, bool_bindings, modal_bindings, getter_map, setter_map, memo_getter_map, hk_counter, handler_counter, for_nodes, for_counter, 0)
+            analyze_vnode!(
+                child,
+                handlers,
+                bindings,
+                memo_bindings,
+                input_bindings,
+                show_nodes,
+                theme_bindings,
+                bool_bindings,
+                modal_bindings,
+                getter_map,
+                setter_map,
+                memo_getter_map,
+                hk_counter,
+                handler_counter,
+                for_nodes,
+                for_counter,
+                0,
+            )
         end
     end
 end
@@ -522,7 +898,25 @@ This keeps analysis and SSR hk counters in sync regardless of item count.
 All For nodes (static and dynamic) get an AnalyzedFor entry so the compiler
 can generate render functions and updaters.
 """
-function analyze_vnode!(node::ForNode, handlers, bindings, memo_bindings, input_bindings, show_nodes, theme_bindings, bool_bindings, modal_bindings, getter_map, setter_map, memo_getter_map, hk_counter, handler_counter, for_nodes, for_counter, parent_hk::Int)
+function analyze_vnode!(
+    node::ForNode,
+    handlers,
+    bindings,
+    memo_bindings,
+    input_bindings,
+    show_nodes,
+    theme_bindings,
+    bool_bindings,
+    modal_bindings,
+    getter_map,
+    setter_map,
+    memo_getter_map,
+    hk_counter,
+    handler_counter,
+    for_nodes,
+    for_counter,
+    parent_hk::Int,
+)
     # Determine items source
     items_type = :static
     signal_id = UInt64(0)
@@ -549,10 +943,30 @@ function analyze_vnode!(node::ForNode, handlers, bindings, memo_bindings, input_
 
     # Record AnalyzedFor for all For nodes (enables render function compilation)
     for_counter[] += 1
-    push!(for_nodes, AnalyzedFor(for_counter[], parent_hk, items_type, signal_id, memo_idx, node.render))
+    push!(
+        for_nodes,
+        AnalyzedFor(for_counter[], parent_hk, items_type, signal_id, memo_idx, node.render),
+    )
 end
 
-function analyze_vnode!(node, handlers, bindings, memo_bindings, input_bindings, show_nodes, theme_bindings, bool_bindings, modal_bindings, getter_map, setter_map, memo_getter_map, hk_counter, handler_counter, for_nodes, for_counter)
+function analyze_vnode!(
+    node,
+    handlers,
+    bindings,
+    memo_bindings,
+    input_bindings,
+    show_nodes,
+    theme_bindings,
+    bool_bindings,
+    modal_bindings,
+    getter_map,
+    setter_map,
+    memo_getter_map,
+    hk_counter,
+    handler_counter,
+    for_nodes,
+    for_counter,
+)
     # Primitive values, strings, etc. - nothing to analyze
 end
 
@@ -641,37 +1055,41 @@ Returns HandlerIR with:
 IR extraction is fail-closed: an unsupported handler raises the underlying
 compiler error instead of selecting or implying an alternate analysis route.
 """
-function extract_handler_ir(handler::Function, getter_map::Dict{Any, UInt64}, setter_map::Dict{Any, UInt64})::HandlerIR
-        # Get the typed IR for the closure (called with no arguments).
-        typed_results = Base.code_typed(handler, ())
-        isempty(typed_results) && error("handler $(typeof(handler)) has no typed IR")
+function extract_handler_ir(
+    handler::Function,
+    getter_map::Dict{Any, UInt64},
+    setter_map::Dict{Any, UInt64},
+)::HandlerIR
+    # Get the typed IR for the closure (called with no arguments).
+    typed_results = Base.code_typed(handler, ())
+    isempty(typed_results) && error("handler $(typeof(handler)) has no typed IR")
 
-        ir, return_type = typed_results[1]
+    ir, return_type = typed_results[1]
 
-        # Get the closure type to examine captured fields
-        closure_type = typeof(handler)
+    # Get the closure type to examine captured fields
+    closure_type = typeof(handler)
 
-        # Map captured signal functions to their field indices
-        captured_getters = Dict{Int, UInt64}()
-        captured_setters = Dict{Int, UInt64}()
+    # Map captured signal functions to their field indices
+    captured_getters = Dict{Int, UInt64}()
+    captured_setters = Dict{Int, UInt64}()
 
-        # Iterate through the closure's fields (captured variables)
-        for (field_idx, field_name) in enumerate(fieldnames(closure_type))
-            # Get the captured value
-            captured_value = getfield(handler, field_name)
+    # Iterate through the closure's fields (captured variables)
+    for (field_idx, field_name) in enumerate(fieldnames(closure_type))
+        # Get the captured value
+        captured_value = getfield(handler, field_name)
 
-            # Check if it's a signal getter
-            if haskey(getter_map, captured_value)
-                captured_getters[field_idx] = getter_map[captured_value]
-            end
-
-            # Check if it's a signal setter
-            if haskey(setter_map, captured_value)
-                captured_setters[field_idx] = setter_map[captured_value]
-            end
+        # Check if it's a signal getter
+        if haskey(getter_map, captured_value)
+            captured_getters[field_idx] = getter_map[captured_value]
         end
 
-        return HandlerIR(handler, ir, return_type, captured_getters, captured_setters)
+        # Check if it's a signal setter
+        if haskey(setter_map, captured_value)
+            captured_setters[field_idx] = setter_map[captured_value]
+        end
+    end
+
+    return HandlerIR(handler, ir, return_type, captured_getters, captured_setters)
 end
 
 """
@@ -680,7 +1098,10 @@ end
 Build a map from signal_id to list of hydration keys where that signal is displayed.
 Used for auto-injecting DOM updates after signal changes.
 """
-function get_signal_bindings_map(bindings::Vector{AnalyzedBinding})::Dict{UInt64, Vector{Int}}
+function get_signal_bindings_map(bindings::Vector{AnalyzedBinding})::Dict{
+    UInt64,
+    Vector{Int},
+}
     result = Dict{UInt64, Vector{Int}}()
     for b in bindings
         if !haskey(result, b.signal_id)

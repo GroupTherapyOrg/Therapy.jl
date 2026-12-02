@@ -43,8 +43,10 @@ using Therapy
                     end
                 end
             end
-            take!(ready); take!(ready)
-            put!(release, nothing); put!(release, nothing)
+            take!(ready)
+            take!(ready)
+            put!(release, nothing)
+            put!(release, nothing)
         end
 
         for (task_id, result) in enumerate(results)
@@ -70,8 +72,10 @@ using Therapy
                     put!(observed, Therapy.use_context(Int))
                 end
             end
-            take!(entered); take!(entered)
-            put!(release, nothing); put!(release, nothing)
+            take!(entered)
+            take!(entered)
+            put!(release, nothing)
+            put!(release, nothing)
         end
         @test sort([take!(observed), take!(observed)]) == [11, 22]
     end

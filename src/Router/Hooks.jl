@@ -49,7 +49,7 @@ function set_route_params!(params::Dict{Symbol, String})
         try
             run_effect!(effect)
         catch e
-            @warn "Error running route params subscriber" exception=e
+            @warn "Error running route params subscriber" exception = e
         end
     end
 end
@@ -67,7 +67,7 @@ function set_route_query!(query::Dict{Symbol, String})
         try
             run_effect!(effect)
         catch e
-            @warn "Error running route query subscriber" exception=e
+            @warn "Error running route query subscriber" exception = e
         end
     end
 end
@@ -252,7 +252,7 @@ function parse_query_string(query_string::String)::Dict{Symbol, String}
         isempty(part) && continue
 
         if contains(part, '=')
-            key, value = split(part, '=', limit=2)
+            key, value = split(part, '=', limit = 2)
             # URL decode
             key = decode_uri_component(key)
             value = decode_uri_component(value)
@@ -285,8 +285,8 @@ function decode_uri_component(str::AbstractString)::String
     while i <= length(s)
         if s[i] == '%' && i + 2 <= length(s)
             try
-                hex = s[i+1:i+2]
-                char = Char(parse(UInt8, hex, base=16))
+                hex = s[i + 1:i + 2]
+                char = Char(parse(UInt8, hex, base = 16))
                 write(result, char)
                 i += 3
             catch
@@ -315,7 +315,7 @@ function encode_uri_component(str::AbstractString)::String
         else
             for byte in codeunits(string(char))
                 write(result, '%')
-                write(result, uppercase(string(byte, base=16, pad=2)))
+                write(result, uppercase(string(byte, base = 16, pad = 2)))
             end
         end
     end
