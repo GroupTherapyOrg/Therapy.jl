@@ -154,12 +154,16 @@ When items signal/memo changes, the For container re-renders its children.
 """
 struct AnalyzedFor
     id::Int
-    target_hk::Int      # Hydration key of the For container (parent element)
-    items_type::Symbol  # :signal, :memo, or :static
-    signal_id::UInt64   # Signal ID (if items_type == :signal), 0 otherwise
-    memo_idx::Int       # Memo index (if items_type == :memo), -1 otherwise
-    render_fn::Function # The render function (item[, index] -> VNode)
+    target_hk::Int                # Hydration key of the For container (parent element)
+    items_type::Symbol            # :signal, :memo, or :static
+    signal_id::UInt64             # Signal ID (if items_type == :signal), 0 otherwise
+    memo_idx::Int                 # Memo index (if items_type == :memo), -1 otherwise
+    render_fn::Function           # The render function (item[, index] -> VNode)
+    key_fn::Union{Function, Nothing} # Optional key extraction function
 end
+
+AnalyzedFor(id, target_hk, items_type, signal_id, memo_idx, render_fn) =
+    AnalyzedFor(id, target_hk, items_type, signal_id, memo_idx, render_fn, nothing)
 
 """
 Represents a DOM binding where a memo value is displayed.
@@ -945,7 +949,7 @@ function analyze_vnode!(
     for_counter[] += 1
     push!(
         for_nodes,
-        AnalyzedFor(for_counter[], parent_hk, items_type, signal_id, memo_idx, node.render),
+        AnalyzedFor(for_counter[], parent_hk, items_type, signal_id, memo_idx, node.render, node.key),
     )
 end
 

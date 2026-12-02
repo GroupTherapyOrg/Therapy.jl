@@ -139,16 +139,21 @@ A list render node for iterating over collections.
 Similar to SolidJS's <For> component.
 """
 struct ForNode
-    items::Any       # Items to iterate (can be signal getter or vector)
-    render::Function # Function that takes (item, index) and returns VNode
+    items::Any                    # Items to iterate (can be signal getter or vector)
+    render::Function              # Function that takes (item, index) and returns VNode
+    key::Union{Function, Nothing} # Optional key extraction function (item -> key)
 end
 
+ForNode(items, render::Function) = ForNode(items, render, nothing)
+
 """
-    For(items) do item, index
+    For(items; key=nothing) do item, index
         ...
     end -> ForNode
 
-Render a list of items.
+Render a list of items. When `key` is provided (e.g. `For(rows; key = r -> r.id)`),
+the WasmGC compiler emits a pure-Julia keyed reconciler with `<template>` cloning
+and O(1) structural updates.
 
 # Examples
 ```julia
@@ -159,19 +164,19 @@ For(items) do item, index
 end
 ```
 """
-function For(render::Function, items)
-    ForNode(items, render)
+function For(render::Function, items; key::Union{Function, Nothing} = nothing)
+    ForNode(items, render, key)
 end
 
-# Alternative syntax: For(items, render)
-function For(items, render::Function)
-    ForNode(items, render)
+# Alternative syntax: For(items, render; key=nothing)
+function For(items, render::Function; key::Union{Function, Nothing} = nothing)
+    ForNode(items, render, key)
 end
 
 # Disambiguation: when both args are Functions (e.g., render + MemoAnalysisGetter),
 # do-block syntax always passes render first
-function For(render::Function, items::Function)
-    ForNode(items, render)
+function For(render::Function, items::Function; key::Union{Function, Nothing} = nothing)
+    ForNode(items, render, key)
 end
 
 """

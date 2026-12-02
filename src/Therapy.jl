@@ -51,10 +51,10 @@ include("SSG/StaticSite.jl")
 include("App/App.jl")
 
 # Exports - Reactivity
-export create_signal, create_effect, create_memo, on_mount, batch, dispose!, js, set_shared!
+export create_signal, create_effect, create_memo, create_selector, on_mount, batch, dispose!, js, set_shared!
 export register_canvas_provider!, active_canvas_provider, CanvasProvider
 export create_compilable_signal, CompilableSignal, CompilableSetter
-export BindBool, BindModal, ShowDescendants
+export BindBool, BindClass, BindModal, ShowDescendants
 
 # Exports - Resource (async data primitives)
 export Resource, ResourceState, create_resource, refetch!, loading, ready

@@ -131,6 +131,78 @@ const DOM_IMPORTS = DOMImport[
 @noinline _wasm_for_commit(fid::Int32, hk::Int32)::Nothing =
     ccall((:commit, "for_fns"), Cvoid, (Int32, Int32), fid, hk)
 
+# ─── Keyed For() Host-Import Stubs ("kfor") ───
+# Template-cloning + O(1) DOM mutation primitives driven by pure-Julia WasmGC keyed reconciler.
+
+@noinline _wasm_kfor_clear(fid::Int32, hk::Int32)::Nothing =
+    ccall((:clear, "kfor"), Cvoid, (Int32, Int32), fid, hk)
+@noinline _wasm_kfor_create_i64_str(
+    fid::Int32,
+    hk::Int32,
+    dom_id::Int32,
+    key::Int64,
+    slot_str::_WT.WasmExternRef,
+    before_dom_id::Int32,
+)::Nothing = ccall(
+    (:create_i64_str, "kfor"),
+    Cvoid,
+    (Int32, Int32, Int32, Int64, _WT.WasmExternRef, Int32),
+    fid,
+    hk,
+    dom_id,
+    key,
+    slot_str,
+    before_dom_id,
+)
+@noinline _wasm_kfor_create_batch(
+    fid::Int32,
+    hk::Int32,
+    count::Int32,
+    packed::_WT.WasmExternRef,
+    before_dom_id::Int32,
+)::Nothing = ccall(
+    (:create_batch, "kfor"),
+    Cvoid,
+    (Int32, Int32, Int32, _WT.WasmExternRef, Int32),
+    fid,
+    hk,
+    count,
+    packed,
+    before_dom_id,
+)
+@noinline _wasm_kfor_move_before(
+    fid::Int32,
+    hk::Int32,
+    dom_id::Int32,
+    before_dom_id::Int32,
+)::Nothing = ccall(
+    (:move_before, "kfor"),
+    Cvoid,
+    (Int32, Int32, Int32, Int32),
+    fid,
+    hk,
+    dom_id,
+    before_dom_id,
+)
+@noinline _wasm_kfor_remove(fid::Int32, dom_id::Int32)::Nothing =
+    ccall((:remove, "kfor"), Cvoid, (Int32, Int32), fid, dom_id)
+@noinline _wasm_kfor_set_slot_str(
+    fid::Int32,
+    dom_id::Int32,
+    slot_idx::Int32,
+    val::_WT.WasmExternRef,
+)::Nothing = ccall(
+    (:set_slot_str, "kfor"),
+    Cvoid,
+    (Int32, Int32, Int32, _WT.WasmExternRef),
+    fid,
+    dom_id,
+    slot_idx,
+    val,
+)
+@noinline _wasm_kfor_set_class(fid::Int32, dom_id::Int32, on::Int32)::Nothing =
+    ccall((:set_class, "kfor"), Cvoid, (Int32, Int32, Int32), fid, dom_id, on)
+
 # ─── JS Shim Generation ───
 
 """

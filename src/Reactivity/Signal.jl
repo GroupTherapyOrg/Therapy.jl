@@ -406,3 +406,46 @@ end
 # For SSR: renders as empty string (marker prop, no visible value)
 Base.string(b::ShowDescendants) = ""
 Base.print(io::IO, b::ShowDescendants) = print(io, "")
+
+# ============================================================================
+# create_selector / BindClass — O(1) Keyed Selection (SolidJS / Leptos parity)
+# ============================================================================
+
+"""
+    SignalSelector{G}
+
+O(1) keyed selection primitive created by `create_selector(source_getter)`.
+Calling `is_selected(key)` checks `source_getter() == key` during SSR and
+enables O(1) two-row DOM class updates inside keyed `For()` islands compiled
+to WasmGC.
+"""
+struct SignalSelector{G}
+    source::G
+end
+
+create_selector(source) = SignalSelector(source)
+(sel::SignalSelector)(key) = sel.source() == key
+
+"""
+    BindClass(selector::SignalSelector, key, on_class::String, off_class::String = "")
+
+Reactive class binding driven by a `SignalSelector` inside keyed `For()` items.
+During SSR renders `on_class` or `off_class`; in WasmGC compiles to an O(1)
+selector effect touching only the previously and newly selected rows.
+"""
+struct BindClass
+    selector::SignalSelector
+    key::Any
+    on_class::String
+    off_class::String
+end
+
+BindClass(selector::SignalSelector, key, on_class::String) =
+    BindClass(selector, key, on_class, "")
+
+function Base.string(b::BindClass)::String
+    return b.selector(b.key) ? b.on_class : b.off_class
+end
+
+Base.print(io::IO, b::BindClass) = print(io, string(b))
+
