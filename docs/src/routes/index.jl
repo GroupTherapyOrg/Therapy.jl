@@ -8,13 +8,13 @@ let PILLARS = [
     (
         index = "02",
         title = "WasmTarget.jl (WasmGC)",
-        summary = "Compile @island handlers, memos, and effects directly from Julia 1.12 or 1.13 into compact WasmGC modules supporting Int64, Bool, Float64, String, and Vector values.",
+        summary = "Compile @island handlers, memos, and effects directly from Julia 1.12 or 1.13 into compact WebAssembly (WasmGC) modules supporting Int64, Bool, Float64, String, and Vector values.",
         href = "/getting-started/#interactivity",
     ),
     (
         index = "03",
         title = "Islands & View Transitions",
-        summary = "Pre-render HTML by default and hydrate only interactive @island boundaries in WasmGC. Navigation swaps #page-content with document.startViewTransition() and preserves header state.",
+        summary = "Send static HTML immediately and wire up only interactive @island controls in the background with WebAssembly. Page links swap #page-content using View Transitions while keeping header state intact.",
         href = "/getting-started/#view-transitions",
     ),
     (
@@ -169,7 +169,7 @@ end"""
                     ),
                     P(
                         :class => "text-sm tv-muted",
-                        "Reactive notebooks, typed signals, keyed lists, sortable tables, and interactive canvas plots.",
+                        "Typed signals, keyed lists, sortable tables, reactive controls, and interactive canvas plots.",
                     ),
                 ),
                 A(

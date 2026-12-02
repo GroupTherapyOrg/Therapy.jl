@@ -4,7 +4,6 @@
     sections = [
         ("plot-gallery", "Plot Gallery"),
         ("interactive-dashboard", "Plot Dashboard"),
-        ("notebook", "Reactive Notebook"),
         ("counter", "Counter"),
         ("dark-mode", "Dark Mode Toggle"),
         ("search", "Search"),
@@ -186,49 +185,6 @@ using WasmMakie: lines!, scatter!, barplot!, heatmap!
         Button(:on_click => () -> set_shift(shift() + Int64(1)), "shift +"),
     )
 end""",
-            ),
-            # ── Reactive Notebook ──
-            demo_section(
-                "notebook",
-                "Reactive Notebook",
-                "slider + memos + Show",
-                (
-                    "A two-way range slider (",
-                    c(":on_input => set_n"),
-                    ") driving two derived ",
-                    c("create_memo"),
-                    " integer series in WasmGC, with ",
-                    c("Show()"),
-                    " folding code cells.",
-                ),
-                NotebookDemo(n_init = 12),
-                """@island function NotebookDemo(; n_init::Int = 12)
-    n, set_n = create_signal(n_init)
-    show_code, set_show_code = create_signal(1)
-
-    tri_sum = create_memo(
-        () -> begin
-            k = n()
-            s = Int64(0)
-            i = Int64(1)
-            while i <= k
-                s = s + i
-                i = i + Int64(1)
-            end
-            s
-        end,
-    )
-
-    return Div(
-        Input(:type => "range", :min => "1", :max => "50", :value => n, :on_input => set_n),
-        Span(tri_sum),
-        Button(:on_click => () -> set_show_code(1 - show_code()), "Toggle code"),
-        Show(show_code) do
-            Div("tri_sum = create_memo(() -> sum(1:n()))")
-        end,
-    )
-end""";
-                secondary_badge = true,
             ),
             # ── Counter ──
             demo_section(

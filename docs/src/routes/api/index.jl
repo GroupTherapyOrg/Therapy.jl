@@ -296,11 +296,11 @@ Tr(
                         "For(items; key = fn) do item ... end",
                         "control flow",
                         (
-                            "Keyed list reconciliation compiled to WasmGC. Passing ",
+                            "Keyed list diffing compiled to WebAssembly (WasmGC). Passing ",
                             c("key = r -> r.id"),
-                            " preserves exact DOM node identity across swaps, shuffles, updates, and removals, clones from a static ",
+                            " uses longest increasing subsequence diffing to keep existing DOM rows in place across swaps, shuffles, updates, and removals, clones new rows from a static ",
                             c("<template>"),
-                            ", and delegates item event handlers automatically.",
+                            ", and delegates item click handlers automatically.",
                         ),
                         """Table(Tbody(
     For(rows; key = r -> r.id) do row
@@ -353,15 +353,17 @@ end""",
                         "@island [hydrate = :idle | :eager | :visible] function Name(; kwargs...) ... end",
                         "macro",
                         (
-                            "Mark an interactive component for compilation to an external streaming WasmGC module via WasmTarget.jl. Choose ",
+                            "Mark an interactive component to compile into an external streaming WebAssembly (",
+                            c(".wasm"),
+                            ") file via WasmTarget.jl. Choose ",
                             c("hydrate = :eager"),
-                            " for immediate above-the-fold hydration, ",
+                            " to wire up above-the-fold controls immediately, ",
                             c(":idle"),
-                            " (default) for idle scheduling, or ",
+                            " (default) to load when the browser is idle, or ",
                             c(":visible"),
-                            " for ",
+                            " to defer until scrolled into view via ",
                             c("IntersectionObserver"),
-                            " deferral.",
+                            ".",
                         ),
                         """@island hydrate = :eager function Counter(; initial::Int = 0)
     count, set_count = create_signal(initial)

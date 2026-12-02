@@ -253,13 +253,13 @@ end""";
                             Tr(
                                 Td(c("on_mount(fn)")),
                                 Td(
-                                    "Runs once after island hydration without tracking dependencies",
+                                    "Runs once after the island finishes wiring up in the browser (hydration), without tracking signal dependencies",
                                 ),
                             ),
                             Tr(
                                 Td(c("create_selector(sig)")),
                                 Td(
-                                    "O(1) selection primitive paired with BindClass to toggle classes on only old and new items",
+                                    "O(1) selection helper paired with BindClass so clicking a row updates only the old and new selected rows",
                                 ),
                             ),
                             Tr(
@@ -271,7 +271,7 @@ end""";
                             Tr(
                                 Td(c("For(items; key = fn)")),
                                 Td(
-                                    "Keyed list reconciliation with strict DOM node reuse and delegated item events",
+                                    "Keyed list diffing that keeps existing DOM rows in place with minimal moves and delegates item clicks automatically",
                                 ),
                             ),
                         ),

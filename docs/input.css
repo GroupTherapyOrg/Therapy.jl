@@ -581,30 +581,111 @@
   .tv-table tr.tv-row-highlight:hover {
     background: var(--accent-soft);
   }
-  .tv-heat-best {
-    background: rgba(28, 115, 34, 0.11);
-    color: var(--text);
+  .tv-bench-table th,
+  .tv-bench-table td {
+    padding: 0.45rem 0.55rem;
+    border-right: 1px solid var(--hairline);
+  }
+  .tv-bench-table th:last-child,
+  .tv-bench-table td:last-child {
+    border-right: none;
+  }
+  .tv-bench-table th.tv-op-col,
+  .tv-bench-table td.tv-op-col {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    background: var(--surface);
+    min-width: 7.5rem;
+  }
+  .tv-bench-table thead th.tv-op-col {
+    background: var(--surface-2);
+    z-index: 2;
+  }
+  .tv-col-therapy {
+    background: rgba(28, 115, 34, 0.12) !important;
+    color: var(--text) !important;
+    box-shadow: inset 0 -2px 0 var(--accent);
+  }
+  .dark .tv-col-therapy {
+    background: rgba(74, 208, 93, 0.18) !important;
+    color: var(--text) !important;
+    box-shadow: inset 0 -2px 0 var(--accent);
+  }
+
+  /* Continuous krausest-style heatmap cell driven by inline --h (145 green -> 44 amber -> 6 coral) */
+  .tv-heat-cell {
+    background-color: hsl(var(--h, 145) 74% 89%);
+    color: hsl(var(--h, 145) 58% 20%);
+    text-align: right;
+    vertical-align: middle;
+    line-height: 1.25;
+  }
+  .dark .tv-heat-cell {
+    background-color: hsla(var(--h, 145), 68%, 40%, 0.30);
+    color: hsl(var(--h, 145) 86% 87%);
+  }
+  .tv-heat-val {
+    display: block;
     font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
   }
-  .tv-heat-mid {
-    background: rgba(52, 84, 196, 0.07);
-    color: var(--text-2);
+  .tv-heat-iqr {
+    font-weight: 400;
+    font-size: 0.65rem;
+    opacity: 0.78;
   }
-  .tv-heat-slow {
-    background: rgba(196, 54, 45, 0.09);
-    color: var(--text-2);
+  .tv-heat-ratio {
+    display: block;
+    font-size: 0.67rem;
+    font-weight: 600;
+    opacity: 0.88;
+    font-variant-numeric: tabular-nums;
+    margin-top: 0.1rem;
   }
-  .dark .tv-heat-best {
-    background: rgba(74, 208, 93, 0.15);
-    color: var(--text);
+  .tv-heat-legend-bar {
+    display: inline-block;
+    width: 7.5rem;
+    height: 0.6rem;
+    border-radius: 9999px;
+    border: 1px solid var(--hairline);
+    background: linear-gradient(
+      90deg,
+      hsl(145 72% 46%) 0%,
+      hsl(44 90% 52%) 42%,
+      hsl(6 78% 56%) 100%
+    );
   }
-  .dark .tv-heat-mid {
-    background: rgba(133, 162, 255, 0.11);
-    color: var(--text-2);
+  .dark .tv-heat-legend-bar {
+    background: linear-gradient(
+      90deg,
+      hsl(145 68% 48%) 0%,
+      hsl(44 86% 56%) 42%,
+      hsl(6 76% 60%) 100%
+    );
   }
-  .dark .tv-heat-slow {
-    background: rgba(240, 134, 125, 0.14);
-    color: var(--text-2);
+
+  /* Horizontal comparison bar charts */
+  .tv-bar-track {
+    width: 100%;
+    height: 0.62rem;
+    border-radius: 9999px;
+    background: var(--surface-2);
+    border: 1px solid var(--hairline);
+    overflow: hidden;
+  }
+  .tv-bar-fill {
+    height: 100%;
+    border-radius: 9999px;
+    background-color: hsl(var(--h, 145) 68% 44%);
+    transition: width 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .dark .tv-bar-fill {
+    background-color: hsl(var(--h, 145) 70% 54%);
+  }
+  .tv-bar-fill-therapy {
+    background-color: var(--accent);
   }
 
   .tv-plot-canvas canvas {
