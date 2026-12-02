@@ -24,25 +24,25 @@
   display: none;
 }
 
-/* ── Typography & Palette Tokens (SpaceStation + Snapshot.show) ─────────── */
+/* ── Typography & Palette Tokens (Apple-Clean Modern Neutral) ───────────── */
 @theme {
-  --font-display: "Fraunces", "Vollkorn", Georgia, serif;
-  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", "Segoe UI", Roboto, sans-serif;
-  --font-serif: var(--font-display);
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Helvetica Neue", "Segoe UI", Roboto, sans-serif;
+  --font-display: var(--font-sans);
+  --font-serif: var(--font-sans);
   --font-mono: "JuliaMono", "SF Mono", ui-monospace, "Fira Code", Menlo, Consolas, monospace;
 
-  /* Warm paper & sumi neutral scale */
-  --color-warm-50: #fbf8f1;
-  --color-warm-100: #f7f4ec;
-  --color-warm-200: #ede8dc;
-  --color-warm-300: #dcd5c5;
-  --color-warm-400: #a59c8d;
-  --color-warm-500: #756d60;
-  --color-warm-600: #524b41;
-  --color-warm-700: #39342d;
-  --color-warm-800: #25221e;
-  --color-warm-900: #191917;
-  --color-warm-950: #111110;
+  /* Crisp neutral scale */
+  --color-warm-50: #fafafa;
+  --color-warm-100: #f4f4f5;
+  --color-warm-200: #e4e4e7;
+  --color-warm-300: #d4d4d8;
+  --color-warm-400: #a1a1aa;
+  --color-warm-500: #71717a;
+  --color-warm-600: #52525b;
+  --color-warm-700: #3f3f46;
+  --color-warm-800: #27272a;
+  --color-warm-900: #141417;
+  --color-warm-950: #0a0a0c;
 
   /* Primary accent: Julia Green #389826 */
   --color-accent-50: #f0f9ee;
@@ -70,101 +70,93 @@
   --color-accent-secondary-900: #141f42;
   --color-accent-secondary-950: #0c1329;
 
-  --radius: 0.5rem;
+  --radius: 0.625rem;
 }
 
-/* ── Warm Paper Light & Sumi Obsidian Dark Hierarchy ────────────────────── */
+/* ── Crisp Light (#fafafa / #ffffff) & Sleek Dark (#0a0a0c / #141417) ───── */
 @layer base {
   :root {
-    --bg: #fbf8f1;
+    --bg: #fafafa;
     --surface: #ffffff;
-    --surface-2: #f3efe4;
-    --stage-bg: #f7f4ec;
-    --text: #211c16;
-    --text-2: rgba(33, 28, 22, 0.72);
-    --text-3: rgba(33, 28, 22, 0.48);
-    --hairline: rgba(33, 28, 22, 0.11);
-    --hairline-strong: rgba(33, 28, 22, 0.22);
+    --surface-2: #f1f1f4;
+    --stage-bg: #f6f6f8;
+    --text: #18181b;
+    --text-2: rgba(24, 24, 27, 0.66);
+    --text-3: rgba(24, 24, 27, 0.45);
+    --hairline: rgba(0, 0, 0, 0.08);
+    --hairline-strong: rgba(0, 0, 0, 0.16);
 
-    /* Accents: Julia Green + Julia Blue + Snapshot Lavender */
+    /* Accents: Julia Green + Julia Blue + Purple */
     --julia-red: #cb3c33;
-    --julia-purple: #8b7fd4;
+    --julia-purple: #9558b2;
     --julia-blue: #4063d8;
     --julia-green: #389826;
     --accent: #2d7d1e;
     --accent-hover: #246218;
     --accent-soft: rgba(56, 152, 38, 0.10);
-    --accent-edge: rgba(56, 152, 38, 0.28);
-    --accent-ring: rgba(56, 152, 38, 0.52);
+    --accent-edge: rgba(56, 152, 38, 0.24);
     --accent-secondary: #4063d8;
     --accent-secondary-soft: rgba(64, 99, 216, 0.09);
-    --accent-lavender: #8b7fd4;
-    --accent-lavender-soft: rgba(139, 127, 212, 0.11);
 
     /* .jl wordmark tri-colors */
     --jl-dot: #4063d8;
-    --jl-j: #8b7fd4;
+    --jl-j: #9558b2;
     --jl-l: #cb3c33;
 
-    /* SpaceStation-style tactile controls & frosted header */
-    --pill-bg: rgba(33, 28, 22, 0.045);
-    --pill-edge: rgba(33, 28, 22, 0.10);
-    --pill-hover: rgba(33, 28, 22, 0.085);
-    --pill-on-bg: #ffffff;
-    --pill-on-text: #211c16;
-    --pill-on-ring: inset 0 0 0 2px var(--accent-ring);
-    --header-bg: rgba(251, 248, 241, 0.84);
+    /* Controls & frosted header */
+    --pill-bg: rgba(0, 0, 0, 0.045);
+    --pill-edge: rgba(0, 0, 0, 0.08);
+    --pill-hover: rgba(0, 0, 0, 0.07);
+    --pill-on-bg: #18181b;
+    --pill-on-text: #ffffff;
+    --header-bg: rgba(250, 250, 250, 0.80);
 
-    /* Dark warm-sumi code surface */
-    --media-bg: #f3efe4;
-    --code-bg: #1b1916;
-    --code-text: #f0ece3;
+    /* Dark code surface */
+    --media-bg: #f1f1f4;
+    --code-bg: #18181b;
+    --code-text: #f4f4f5;
 
-    /* Restrained elevation */
-    --shadow: 0 1px 2px rgba(33, 28, 22, 0.04);
-    --shadow-lift: 0 4px 16px rgba(33, 28, 22, 0.08);
+    /* Subtle elevation */
+    --shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+    --shadow-lift: 0 6px 20px rgba(0, 0, 0, 0.08);
     --focus: rgba(56, 152, 38, 0.85);
   }
 
   .dark {
-    --bg: #111110;
-    --surface: #191917;
-    --surface-2: #242320;
-    --stage-bg: #151513;
-    --text: #f3efe7;
-    --text-2: rgba(243, 239, 231, 0.72);
-    --text-3: rgba(243, 239, 231, 0.48);
-    --hairline: rgba(243, 239, 231, 0.10);
-    --hairline-strong: rgba(243, 239, 231, 0.22);
+    --bg: #0a0a0c;
+    --surface: #141417;
+    --surface-2: #202026;
+    --stage-bg: #111114;
+    --text: #f5f5f7;
+    --text-2: rgba(245, 245, 247, 0.66);
+    --text-3: rgba(245, 245, 247, 0.44);
+    --hairline: rgba(255, 255, 255, 0.09);
+    --hairline-strong: rgba(255, 255, 255, 0.18);
 
     --accent: #52c43b;
     --accent-hover: #64d44d;
-    --accent-soft: rgba(82, 196, 59, 0.13);
+    --accent-soft: rgba(82, 196, 59, 0.14);
     --accent-edge: rgba(82, 196, 59, 0.30);
-    --accent-ring: rgba(82, 196, 59, 0.58);
     --accent-secondary: #7b99f7;
-    --accent-secondary-soft: rgba(123, 153, 247, 0.13);
-    --accent-lavender: #a69be6;
-    --accent-lavender-soft: rgba(166, 155, 230, 0.13);
+    --accent-secondary-soft: rgba(123, 153, 247, 0.14);
 
     --jl-dot: #7b99f7;
-    --jl-j: #a69be6;
+    --jl-j: #b88fd4;
     --jl-l: #e97f76;
 
-    --pill-bg: rgba(243, 239, 231, 0.06);
-    --pill-edge: rgba(243, 239, 231, 0.12);
-    --pill-hover: rgba(243, 239, 231, 0.11);
-    --pill-on-bg: #1f1f1c;
-    --pill-on-text: #f3efe7;
-    --pill-on-ring: inset 0 0 0 2px var(--accent-ring);
-    --header-bg: rgba(17, 17, 16, 0.82);
+    --pill-bg: rgba(255, 255, 255, 0.07);
+    --pill-edge: rgba(255, 255, 255, 0.12);
+    --pill-hover: rgba(255, 255, 255, 0.11);
+    --pill-on-bg: #f5f5f7;
+    --pill-on-text: #0a0a0c;
+    --header-bg: rgba(10, 10, 12, 0.78);
 
-    --media-bg: #151513;
-    --code-bg: #161513;
-    --code-text: #f0ece3;
+    --media-bg: #111114;
+    --code-bg: #121215;
+    --code-text: #f4f4f5;
 
-    --shadow: 0 1px 2px rgba(0, 0, 0, 0.28);
-    --shadow-lift: 0 8px 24px rgba(0, 0, 0, 0.45);
+    --shadow: 0 1px 2px rgba(0, 0, 0, 0.30);
+    --shadow-lift: 0 10px 28px rgba(0, 0, 0, 0.50);
     --focus: rgba(82, 196, 59, 0.90);
   }
 
@@ -210,30 +202,28 @@
   }
 }
 
-/* ── Component System (SpaceStation + Snapshot Editorial Restraint) ─────── */
+/* ── Component System (Crisp Apple-Clean Minimalism) ────────────────────── */
 @layer components {
   .tv-ease {
     transition-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
   }
 
-  /* Editorial serif display & crisp UI typography */
+  /* Crisp modern sans display & UI typography */
   .tv-display {
-    font-family: var(--font-display);
-    font-optical-sizing: auto;
+    font-family: var(--font-sans);
     font-weight: 600;
-    letter-spacing: -0.025em;
+    letter-spacing: -0.035em;
     line-height: 1.08;
     color: var(--text);
   }
   .tv-title {
-    font-family: var(--font-display);
-    font-optical-sizing: auto;
-    font-weight: 500;
-    letter-spacing: -0.018em;
+    font-family: var(--font-sans);
+    font-weight: 600;
+    letter-spacing: -0.025em;
     line-height: 1.2;
     color: var(--text);
   }
-  .tv-body { color: var(--text-2); line-height: 1.7; }
+  .tv-body { color: var(--text-2); line-height: 1.68; }
   .tv-muted { color: var(--text-3); }
   .tv-accent { color: var(--accent); }
   .tv-accent-secondary { color: var(--accent-secondary); }
@@ -241,13 +231,14 @@
     font-family: var(--font-mono);
     font-size: 0.75rem;
     font-weight: 500;
-    letter-spacing: 0.03em;
+    letter-spacing: 0.02em;
     color: var(--text-3);
   }
   .tv-lede {
     color: var(--text-2);
     font-size: 1.125rem;
     line-height: 1.65;
+    letter-spacing: -0.01em;
   }
   .tv-link {
     color: var(--accent);
@@ -268,13 +259,13 @@
     border-radius: 0.375rem;
   }
 
-  /* Quiet editorial badges (Julia Green / Lavender / Blue) */
+  /* Quiet badges */
   .tv-badge {
     display: inline-flex;
     align-items: center;
     gap: 0.35rem;
     height: 1.5rem;
-    padding: 0 0.6rem;
+    padding: 0 0.625rem;
     border-radius: 9999px;
     background: var(--accent-soft);
     box-shadow: inset 0 0 0 1px var(--accent-edge);
@@ -285,55 +276,101 @@
     white-space: nowrap;
   }
   .tv-badge-secondary {
-    background: var(--accent-lavender-soft);
-    box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--accent-lavender) 30%, transparent);
-    color: var(--accent-lavender);
+    background: var(--accent-secondary-soft);
+    box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--accent-secondary) 26%, transparent);
+    color: var(--accent-secondary);
   }
 
-  /* Tactile controls with SpaceStation 2px active ring */
+  /* Clean borderless navbar links with subtle pill hover fill & accent active highlight */
+  .tv-nav-link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 2.125rem;
+    padding: 0 0.85rem;
+    border-radius: 9999px;
+    background: transparent;
+    color: var(--text-2);
+    font-size: 0.875rem;
+    font-weight: 500;
+    letter-spacing: -0.01em;
+    text-decoration: none;
+    white-space: nowrap;
+    transition: background-color 150ms ease, color 150ms ease;
+  }
+  .tv-nav-link:hover {
+    background: var(--pill-hover);
+    color: var(--text);
+  }
+  .tv-nav-link-on,
+  .tv-nav-link-on:hover {
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-weight: 500;
+  }
+
+  /* Borderless icon button for navbar utility icons (GitHub, theme toggle, mobile menu) */
+  .tv-icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.125rem;
+    height: 2.125rem;
+    padding: 0;
+    border: none;
+    border-radius: 9999px;
+    background: transparent;
+    color: var(--text-2);
+    text-decoration: none;
+    transition: background-color 150ms ease, color 150ms ease;
+  }
+  .tv-icon-btn:hover {
+    background: var(--pill-hover);
+    color: var(--text);
+  }
+
+  /* Action pills for CTAs & interactive island controls */
   .tv-pill {
     display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: 0.45rem;
-    height: 2.25rem;
-    padding: 0 0.95rem;
-    border-radius: 0.5rem;
+    height: 2.3rem;
+    padding: 0 1.05rem;
+    border-radius: 9999px;
     background: var(--pill-bg);
     box-shadow: inset 0 0 0 1px var(--pill-edge);
     color: var(--text);
     font-size: 0.875rem;
     font-weight: 500;
-    letter-spacing: -0.005em;
+    letter-spacing: -0.01em;
     text-decoration: none;
     white-space: nowrap;
     transition: background 150ms, color 150ms, box-shadow 150ms, transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
   }
   .tv-pill:hover { background: var(--pill-hover); }
   .tv-pill:active { transform: scale(0.98); }
-  .tv-pill-icon { width: 2.25rem; padding: 0; }
-  .tv-pill-sm { height: 1.9rem; padding: 0 0.75rem; font-size: 0.8125rem; border-radius: 0.45rem; }
+  .tv-pill-icon { width: 2.3rem; padding: 0; }
+  .tv-pill-sm { height: 1.9rem; padding: 0 0.78rem; font-size: 0.8125rem; }
 
-  /* Active nav pill: crisp surface + SpaceStation 2px colored ring */
   .tv-pill-on,
   .tv-pill-on:hover {
     background: var(--pill-on-bg);
     color: var(--pill-on-text);
-    box-shadow: var(--pill-on-ring), var(--shadow);
+    box-shadow: none;
   }
 
   .tv-pill-accent {
     background: var(--accent);
     color: #ffffff;
-    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.06);
   }
   .dark .tv-pill-accent {
-    color: #0b1908;
+    color: #071305;
     font-weight: 600;
   }
   .tv-pill-accent:hover {
     background: var(--accent-hover);
-    box-shadow: 0 0 0 2px var(--accent-soft);
   }
 
   /* Single-level surface stage for live @island demos (never nested inside another card!) */
@@ -351,9 +388,9 @@
     border: 1px solid var(--hairline);
   }
 
-  /* Glass dropdown menu */
+  /* Dropdown menu */
   .tv-glass {
-    border-radius: 0.625rem;
+    border-radius: 0.75rem;
     background: var(--surface);
     border: 1px solid var(--hairline-strong);
     box-shadow: var(--shadow-lift);
@@ -398,9 +435,9 @@
     margin-bottom: 0.875rem;
   }
 
-  /* Collapsible editorial callout */
+  /* Collapsible callout */
   .tv-note {
-    border-radius: 0.5rem;
+    border-radius: 0.625rem;
     background: var(--stage-bg);
     border: 1px solid var(--hairline);
   }
@@ -473,7 +510,7 @@
   .tv-pre {
     background: var(--code-bg);
     color: var(--code-text);
-    border-radius: 0.5rem;
+    border-radius: 0.625rem;
     padding: 1.15rem 1.35rem;
     overflow-x: auto;
     font-size: 0.8125rem;
@@ -483,7 +520,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .tv-pill { transition: none; }
+  .tv-pill, .tv-nav-link, .tv-icon-btn { transition: none; }
   html { scroll-behavior: auto; }
 }
 
@@ -505,7 +542,7 @@ pre.tv-pre[class*="language-"] {
   color: var(--code-text);
   padding: 1.15rem 1.35rem;
   padding-right: 4.75rem;
-  border-radius: 0.5rem;
+  border-radius: 0.625rem;
   font-size: 0.8125rem;
   line-height: 1.7;
   text-shadow: none;
@@ -523,11 +560,11 @@ pre.tv-pre[class*="language-"] {
   top: 0.7rem;
   right: 0.7rem;
   z-index: 1;
-  background: rgba(243, 239, 231, 0.10);
-  color: #f3efe7;
-  box-shadow: inset 0 0 0 1px rgba(243, 239, 231, 0.16);
+  background: rgba(255, 255, 255, 0.10);
+  color: #f4f4f5;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
 }
-.tv-copy:hover { background: rgba(243, 239, 231, 0.18); }
+.tv-copy:hover { background: rgba(255, 255, 255, 0.18); }
 .tv-copy .tv-copy-done { display: none; }
 .tv-copy[data-copied] .tv-copy-idle { display: none; }
 .tv-copy[data-copied] .tv-copy-done { display: inline; }
