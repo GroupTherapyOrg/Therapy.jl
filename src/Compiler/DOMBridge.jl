@@ -66,32 +66,92 @@ const DOM_IMPORTS = DOMImport[
 
 # ─── Typed Julia Host-Import Stubs ("dom" and "for_fns") ───
 
-@noinline _wasm_dom_set_text_i64(hk::Int32, v::Int64)::Nothing =
-    ccall((:set_text_i64, "dom"), Cvoid, (Int32, Int64), hk, v)
-@noinline _wasm_dom_set_text_f64(hk::Int32, v::Float64)::Nothing =
-    ccall((:set_text_f64, "dom"), Cvoid, (Int32, Float64), hk, v)
-@noinline _wasm_dom_set_text_bool(hk::Int32, v::Int32)::Nothing =
-    ccall((:set_text_bool, "dom"), Cvoid, (Int32, Int32), hk, v)
-@noinline _wasm_dom_set_text_str(hk::Int32, s::_WT.WasmExternRef)::Nothing =
-    ccall((:set_text_str, "dom"), Cvoid, (Int32, _WT.WasmExternRef), hk, s)
+@noinline _wasm_dom_set_text_i64(hk::Int32, v::Int64)::Nothing = ccall(
+    (:set_text_i64, "dom"),
+    Cvoid,
+    (Int32, Int64),
+    hk,
+    v,
+)
+@noinline _wasm_dom_set_text_f64(hk::Int32, v::Float64)::Nothing = ccall(
+    (:set_text_f64, "dom"),
+    Cvoid,
+    (Int32, Float64),
+    hk,
+    v,
+)
+@noinline _wasm_dom_set_text_bool(hk::Int32, v::Int32)::Nothing = ccall(
+    (:set_text_bool, "dom"),
+    Cvoid,
+    (Int32, Int32),
+    hk,
+    v,
+)
+@noinline _wasm_dom_set_text_str(hk::Int32, s::_WT.WasmExternRef)::Nothing = ccall(
+    (:set_text_str, "dom"),
+    Cvoid,
+    (Int32, _WT.WasmExternRef),
+    hk,
+    s,
+)
 
-@noinline _wasm_dom_set_value_i64(hk::Int32, v::Int64)::Nothing =
-    ccall((:set_value_i64, "dom"), Cvoid, (Int32, Int64), hk, v)
-@noinline _wasm_dom_set_value_f64(hk::Int32, v::Float64)::Nothing =
-    ccall((:set_value_f64, "dom"), Cvoid, (Int32, Float64), hk, v)
-@noinline _wasm_dom_set_value_bool(hk::Int32, v::Int32)::Nothing =
-    ccall((:set_value_bool, "dom"), Cvoid, (Int32, Int32), hk, v)
-@noinline _wasm_dom_set_value_str(hk::Int32, s::_WT.WasmExternRef)::Nothing =
-    ccall((:set_value_str, "dom"), Cvoid, (Int32, _WT.WasmExternRef), hk, s)
+@noinline _wasm_dom_set_value_i64(hk::Int32, v::Int64)::Nothing = ccall(
+    (:set_value_i64, "dom"),
+    Cvoid,
+    (Int32, Int64),
+    hk,
+    v,
+)
+@noinline _wasm_dom_set_value_f64(hk::Int32, v::Float64)::Nothing = ccall(
+    (:set_value_f64, "dom"),
+    Cvoid,
+    (Int32, Float64),
+    hk,
+    v,
+)
+@noinline _wasm_dom_set_value_bool(hk::Int32, v::Int32)::Nothing = ccall(
+    (:set_value_bool, "dom"),
+    Cvoid,
+    (Int32, Int32),
+    hk,
+    v,
+)
+@noinline _wasm_dom_set_value_str(hk::Int32, s::_WT.WasmExternRef)::Nothing = ccall(
+    (:set_value_str, "dom"),
+    Cvoid,
+    (Int32, _WT.WasmExternRef),
+    hk,
+    s,
+)
 
-@noinline _wasm_dom_set_class_i64(hk::Int32, v::Int64)::Nothing =
-    ccall((:set_class_i64, "dom"), Cvoid, (Int32, Int64), hk, v)
-@noinline _wasm_dom_set_class_f64(hk::Int32, v::Float64)::Nothing =
-    ccall((:set_class_f64, "dom"), Cvoid, (Int32, Float64), hk, v)
-@noinline _wasm_dom_set_class_bool(hk::Int32, v::Int32)::Nothing =
-    ccall((:set_class_bool, "dom"), Cvoid, (Int32, Int32), hk, v)
-@noinline _wasm_dom_set_class_str(hk::Int32, s::_WT.WasmExternRef)::Nothing =
-    ccall((:set_class_str, "dom"), Cvoid, (Int32, _WT.WasmExternRef), hk, s)
+@noinline _wasm_dom_set_class_i64(hk::Int32, v::Int64)::Nothing = ccall(
+    (:set_class_i64, "dom"),
+    Cvoid,
+    (Int32, Int64),
+    hk,
+    v,
+)
+@noinline _wasm_dom_set_class_f64(hk::Int32, v::Float64)::Nothing = ccall(
+    (:set_class_f64, "dom"),
+    Cvoid,
+    (Int32, Float64),
+    hk,
+    v,
+)
+@noinline _wasm_dom_set_class_bool(hk::Int32, v::Int32)::Nothing = ccall(
+    (:set_class_bool, "dom"),
+    Cvoid,
+    (Int32, Int32),
+    hk,
+    v,
+)
+@noinline _wasm_dom_set_class_str(hk::Int32, s::_WT.WasmExternRef)::Nothing = ccall(
+    (:set_class_str, "dom"),
+    Cvoid,
+    (Int32, _WT.WasmExternRef),
+    hk,
+    s,
+)
 
 @noinline _wasm_dom_set_attr_str(
     hk::Int32,
@@ -106,36 +166,91 @@ const DOM_IMPORTS = DOMImport[
     val,
 )
 
-@noinline _wasm_dom_set_inner_html(hk::Int32, html::_WT.WasmExternRef)::Nothing =
-    ccall((:set_inner_html, "dom"), Cvoid, (Int32, _WT.WasmExternRef), hk, html)
+@noinline _wasm_dom_set_inner_html(hk::Int32, html::_WT.WasmExternRef)::Nothing = ccall(
+    (:set_inner_html, "dom"),
+    Cvoid,
+    (Int32, _WT.WasmExternRef),
+    hk,
+    html,
+)
 
-@noinline _wasm_dom_show_swap(hk::Int32, visible::Int32)::Nothing =
-    ccall((:show_swap, "dom"), Cvoid, (Int32, Int32), hk, visible)
+@noinline _wasm_dom_show_swap(hk::Int32, visible::Int32)::Nothing = ccall(
+    (:show_swap, "dom"),
+    Cvoid,
+    (Int32, Int32),
+    hk,
+    visible,
+)
 
-@noinline _wasm_dom_show_swap_fb(hk::Int32, fbhk::Int32, visible::Int32)::Nothing =
-    ccall((:show_swap_fb, "dom"), Cvoid, (Int32, Int32, Int32), hk, fbhk, visible)
+@noinline _wasm_dom_show_swap_fb(hk::Int32, fbhk::Int32, visible::Int32)::Nothing = ccall(
+    (:show_swap_fb, "dom"),
+    Cvoid,
+    (Int32, Int32, Int32),
+    hk,
+    fbhk,
+    visible,
+)
 
-@noinline _wasm_dom_take_str()::_WT.WasmExternRef =
-    ccall((:take_str, "dom"), _WT.WasmExternRef, ())
+@noinline _wasm_dom_take_str()::_WT.WasmExternRef = ccall(
+    (:take_str, "dom"),
+    _WT.WasmExternRef,
+    (),
+)
 
 # ─── For() Host-Import Stubs ("for_fns") ───
 
-@noinline _wasm_for_begin(fid::Int32)::Nothing =
-    ccall((:begin, "for_fns"), Cvoid, (Int32,), fid)
-@noinline _wasm_for_item_str(fid::Int32, item::_WT.WasmExternRef, idx::Int32)::Nothing =
-    ccall((:item_str, "for_fns"), Cvoid, (Int32, _WT.WasmExternRef, Int32), fid, item, idx)
-@noinline _wasm_for_item_i64(fid::Int32, item::Int64, idx::Int32)::Nothing =
-    ccall((:item_i64, "for_fns"), Cvoid, (Int32, Int64, Int32), fid, item, idx)
-@noinline _wasm_for_item_f64(fid::Int32, item::Float64, idx::Int32)::Nothing =
-    ccall((:item_f64, "for_fns"), Cvoid, (Int32, Float64, Int32), fid, item, idx)
-@noinline _wasm_for_commit(fid::Int32, hk::Int32)::Nothing =
-    ccall((:commit, "for_fns"), Cvoid, (Int32, Int32), fid, hk)
+@noinline _wasm_for_begin(fid::Int32)::Nothing = ccall(
+    (:begin, "for_fns"),
+    Cvoid,
+    (Int32,),
+    fid,
+)
+@noinline _wasm_for_item_str(
+    fid::Int32,
+    item::_WT.WasmExternRef,
+    idx::Int32,
+)::Nothing = ccall(
+    (:item_str, "for_fns"),
+    Cvoid,
+    (Int32, _WT.WasmExternRef, Int32),
+    fid,
+    item,
+    idx,
+)
+@noinline _wasm_for_item_i64(fid::Int32, item::Int64, idx::Int32)::Nothing = ccall(
+    (:item_i64, "for_fns"),
+    Cvoid,
+    (Int32, Int64, Int32),
+    fid,
+    item,
+    idx,
+)
+@noinline _wasm_for_item_f64(fid::Int32, item::Float64, idx::Int32)::Nothing = ccall(
+    (:item_f64, "for_fns"),
+    Cvoid,
+    (Int32, Float64, Int32),
+    fid,
+    item,
+    idx,
+)
+@noinline _wasm_for_commit(fid::Int32, hk::Int32)::Nothing = ccall(
+    (:commit, "for_fns"),
+    Cvoid,
+    (Int32, Int32),
+    fid,
+    hk,
+)
 
 # ─── Keyed For() Host-Import Stubs ("kfor") ───
 # Template-cloning + O(1) DOM mutation primitives driven by pure-Julia WasmGC keyed reconciler.
 
-@noinline _wasm_kfor_clear(fid::Int32, hk::Int32)::Nothing =
-    ccall((:clear, "kfor"), Cvoid, (Int32, Int32), fid, hk)
+@noinline _wasm_kfor_clear(fid::Int32, hk::Int32)::Nothing = ccall(
+    (:clear, "kfor"),
+    Cvoid,
+    (Int32, Int32),
+    fid,
+    hk,
+)
 @noinline _wasm_kfor_create_i64_str(
     fid::Int32,
     hk::Int32,
@@ -170,6 +285,22 @@ const DOM_IMPORTS = DOMImport[
     packed,
     before_dom_id,
 )
+@noinline _wasm_kfor_create_row(
+    fid::Int32,
+    hk::Int32,
+    dom_id::Int32,
+    key::Int64,
+    before_dom_id::Int32,
+)::Nothing = ccall(
+    (:create_row, "kfor"),
+    Cvoid,
+    (Int32, Int32, Int32, Int64, Int32),
+    fid,
+    hk,
+    dom_id,
+    key,
+    before_dom_id,
+)
 @noinline _wasm_kfor_move_before(
     fid::Int32,
     hk::Int32,
@@ -184,8 +315,13 @@ const DOM_IMPORTS = DOMImport[
     dom_id,
     before_dom_id,
 )
-@noinline _wasm_kfor_remove(fid::Int32, dom_id::Int32)::Nothing =
-    ccall((:remove, "kfor"), Cvoid, (Int32, Int32), fid, dom_id)
+@noinline _wasm_kfor_remove(fid::Int32, dom_id::Int32)::Nothing = ccall(
+    (:remove, "kfor"),
+    Cvoid,
+    (Int32, Int32),
+    fid,
+    dom_id,
+)
 @noinline _wasm_kfor_set_slot_str(
     fid::Int32,
     dom_id::Int32,
@@ -200,8 +336,56 @@ const DOM_IMPORTS = DOMImport[
     slot_idx,
     val,
 )
-@noinline _wasm_kfor_set_class(fid::Int32, dom_id::Int32, on::Int32)::Nothing =
-    ccall((:set_class, "kfor"), Cvoid, (Int32, Int32, Int32), fid, dom_id, on)
+@noinline _wasm_kfor_set_slot_i64(
+    fid::Int32,
+    dom_id::Int32,
+    slot_idx::Int32,
+    val::Int64,
+)::Nothing = ccall(
+    (:set_slot_i64, "kfor"),
+    Cvoid,
+    (Int32, Int32, Int32, Int64),
+    fid,
+    dom_id,
+    slot_idx,
+    val,
+)
+@noinline _wasm_kfor_set_slot_f64(
+    fid::Int32,
+    dom_id::Int32,
+    slot_idx::Int32,
+    val::Float64,
+)::Nothing = ccall(
+    (:set_slot_f64, "kfor"),
+    Cvoid,
+    (Int32, Int32, Int32, Float64),
+    fid,
+    dom_id,
+    slot_idx,
+    val,
+)
+@noinline _wasm_kfor_set_slot_bool(
+    fid::Int32,
+    dom_id::Int32,
+    slot_idx::Int32,
+    val::Int32,
+)::Nothing = ccall(
+    (:set_slot_bool, "kfor"),
+    Cvoid,
+    (Int32, Int32, Int32, Int32),
+    fid,
+    dom_id,
+    slot_idx,
+    val,
+)
+@noinline _wasm_kfor_set_class(fid::Int32, dom_id::Int32, on::Int32)::Nothing = ccall(
+    (:set_class, "kfor"),
+    Cvoid,
+    (Int32, Int32, Int32),
+    fid,
+    dom_id,
+    on,
+)
 
 # ─── JS Shim Generation ───
 

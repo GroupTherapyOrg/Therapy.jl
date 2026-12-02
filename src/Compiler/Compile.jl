@@ -42,7 +42,16 @@ struct IslandJSOutput
     n_signals::Int
     n_handlers::Int
     wasm_size::Int
+    wasm_bytes::Vector{UInt8}
 end
+
+IslandJSOutput(
+    js::String,
+    component_name::String,
+    n_signals::Int,
+    n_handlers::Int,
+    wasm_size::Int,
+) = IslandJSOutput(js, component_name, n_signals, n_handlers, wasm_size, UInt8[])
 
 # ─── Closure Rebinding ───
 
@@ -201,12 +210,25 @@ function compile_island(
     wasm_out_path::Union{String, Nothing} = nothing,
     wasm_url::Union{String, Nothing} = nothing,
     hydrate_eager::Bool = false,
+    hydrate::Union{Symbol, Nothing} = nothing,
     wasm_opt_o3::Bool = false,
 )::IslandJSOutput
     island_def = get(ISLAND_REGISTRY, name, nothing)
     if island_def === nothing
         error("Island :$name is not registered. Define it with @island first.")
     end
+
+    effective_hydrate = if hydrate !== nothing
+        hydrate
+    elseif hydrate_eager
+        :eager
+    else
+        island_def.hydrate
+    end
+    effective_hydrate in (:eager, :idle, :visible) ||
+        error(
+            "Invalid hydrate strategy :$effective_hydrate (expected :eager, :idle, or :visible)",
+        )
 
     # Analyze the component with deterministic props: either the single prop
     # specialization recorded during route discovery, or default kwargs.
@@ -229,7 +251,7 @@ function compile_island(
         analyze_component(island_def.render_fn)
     end
 
-    js, wasm_size = generate_island_js(
+    js, wasm_size, wasm_bytes = generate_island_js(
         String(name),
         analysis;
         prop_names = island_def.prop_names,
@@ -238,7 +260,8 @@ function compile_island(
         batch_for = batch_for,
         wasm_out_path = wasm_out_path,
         wasm_url = wasm_url,
-        hydrate_eager = hydrate_eager,
+        hydrate_eager = effective_hydrate === :eager,
+        hydrate = effective_hydrate,
         wasm_opt_o3 = wasm_opt_o3,
     )
 
@@ -248,6 +271,7 @@ function compile_island(
         length(analysis.signals),
         length(analysis.handlers),
         wasm_size,
+        wasm_bytes,
     )
 end
 
@@ -263,8 +287,9 @@ function generate_island_js(
     wasm_out_path::Union{String, Nothing} = nothing,
     wasm_url::Union{String, Nothing} = nothing,
     hydrate_eager::Bool = false,
+    hydrate::Symbol = hydrate_eager ? :eager : :idle,
     wasm_opt_o3::Bool = false,
-)::Tuple{String, Int}
+)::Tuple{String, Int, Vector{UInt8}}
     cn = lowercase(component_name)
 
     # ─── Signal index map (signal_id -> 0-based index) ───
@@ -365,7 +390,9 @@ function generate_island_js(
             nothing
         end
 
-        if f.key_fn !== nothing && src_vec_type !== nothing && src_vec_type <: AbstractVector
+        if f.key_fn !== nothing &&
+                src_vec_type !== nothing &&
+                src_vec_type <: AbstractVector
             et = eltype(src_vec_type)
             if isconcretetype(et)
                 kplan = _analyze_keyed_for(f, et, analysis.getter_map)
@@ -377,9 +404,11 @@ function generate_island_js(
         end
 
         render_result = _compile_for_render(f.render_fn, f.id)
-        elem_kind = src_vec_type === Vector{String} ? :str :
-                    src_vec_type === Vector{Int64} ? :i64 :
-                    src_vec_type === Vector{Float64} ? :f64 : nothing
+        elem_kind = src_vec_type === Vector{String} ?
+            :str :
+            src_vec_type === Vector{Int64} ?
+                :i64 :
+                src_vec_type === Vector{Float64} ? :f64 : nothing
         for_compiled[f.id] = (
             for_node = f,
             render_js = render_result.render_js,
@@ -452,6 +481,62 @@ function generate_island_js(
     ]
     active_show_hks = Int[sn.target_hk for sn in active_shows]
 
+    # ─── Pre-count effects so Phase 1 sizes the subscriber/pending bitset ───
+    expected_n_effects = 0
+    for b in analysis.bindings
+        haskey(sig_idx, b.signal_id) && (expected_n_effects += 1)
+    end
+    for mb in analysis.memo_bindings
+        haskey(memo_by_idx, mb.memo_idx) && (expected_n_effects += 1)
+    end
+    for bb in analysis.bool_bindings
+        haskey(sig_idx, bb.signal_id) && (expected_n_effects += 1)
+    end
+    for plan in values(keyed_for_plans)
+        expected_n_effects += 1
+        if plan.selector !== nothing && haskey(sig_idx, plan.selector.signal_id)
+            expected_n_effects += 1
+        end
+    end
+    for fc in values(for_compiled)
+        fc.elem_kind !== nothing && (expected_n_effects += 1)
+    end
+    expected_n_effects += length(active_shows)
+    expected_n_effects += length(analysis.effects)
+    n_effect_words = max(1, cld(expected_n_effects, 64))
+
+    # ─── Memo caching metadata (transitive signal deps & storage types) ───
+    memo_specs = NamedTuple{
+        (:idx, :storage_type, :init_val, :dep_sigs),
+        Tuple{Int, DataType, Any, Vector{Int}},
+    }[]
+    memo_spec_by_idx = Dict{
+        Int,
+        NamedTuple{
+            (:idx, :storage_type, :init_val, :dep_sigs),
+            Tuple{Int, DataType, Any, Vector{Int}},
+        },
+    }()
+    sig_to_memos = Dict{Int, Vector{Int}}()
+    for m in analysis.memos
+        ret_t = get(memo_ret_types, m.idx, Any)
+        dep_sigs = _discover_memo_signal_indices(m.fn, analysis, sig_idx, memo_by_idx)
+        ok, init_val = _memo_cache_init_value(ret_t, m.initial_value)
+        if ok && !isempty(dep_sigs)
+            spec = (
+                idx = m.idx,
+                storage_type = ret_t::DataType,
+                init_val = init_val,
+                dep_sigs = dep_sigs,
+            )
+            push!(memo_specs, spec)
+            memo_spec_by_idx[m.idx] = spec
+            for sidx in dep_sigs
+                push!(get!(sig_to_memos, sidx, Int[]), m.idx)
+            end
+        end
+    end
+
     # ─── Phase 1: Build temporary Julia island module with state & accessors ───
     setter_by_id = Dict{UInt64, Any}(sid => setter for (setter, sid) in analysis.setter_map)
     island_mod = Module(gensym(:_TherapyIsland))
@@ -462,7 +547,16 @@ function generate_island_js(
             const _WT = WasmTarget
             const _Therapy = $(@__MODULE__)
             $(_emit_truthiness_helpers_expr())
-            $(_emit_reactive_state_expr(analysis.signals, active_show_hks, setter_by_id))
+            $(
+                _emit_reactive_state_expr(
+                    analysis.signals,
+                    active_show_hks,
+                    setter_by_id;
+                    n_effect_words = n_effect_words,
+                    memo_specs = memo_specs,
+                    sig_to_memos = sig_to_memos,
+                )
+            )
         end,
     )
 
@@ -500,22 +594,48 @@ function generate_island_js(
     effect_fn_names = Symbol[]
     keep_export_calls = Expr[]
 
-    # 2a. Memos
+    # 2a. Memos (with _STATE.mdirty_m caching so diamond graphs evaluate once per update)
     for m in analysis.memos
         rebound_fn = _rebind_value(m.fn, repl, rebind_cache)
         fn_const = Symbol("_MEMO_FN_$(m.idx)")
         memo_fn = Symbol("_memo_$(m.idx)")
         mgetter_t = Symbol("_MGetter$(m.idx)")
-        push!(
-            phase2_exprs,
-            quote
-                const $fn_const = $rebound_fn
-                @noinline function $memo_fn()
-                    return $fn_const()
-                end
-                @inline (::$mgetter_t)() = $memo_fn()
-            end,
-        )
+        spec = get(memo_spec_by_idx, m.idx, nothing)
+        if spec !== nothing
+            mval_field = Symbol("mval_$(m.idx)")
+            mdirty_field = Symbol("mdirty_$(m.idx)")
+            T_m = spec.storage_type
+            track_stmts = Expr[:($(Symbol("_track_$(sidx)"))()) for sidx in spec.dep_sigs]
+            push!(
+                phase2_exprs,
+                quote
+                    const $fn_const = $rebound_fn
+                    @noinline function $memo_fn()::$T_m
+                        if _STATE.$mdirty_field
+                            v = convert($T_m, $fn_const())
+                            _STATE.$mval_field = v
+                            _STATE.$mdirty_field = false
+                            return v
+                        else
+                            $(track_stmts...)
+                            return _STATE.$mval_field
+                        end
+                    end
+                    @inline (::$mgetter_t)() = $memo_fn()
+                end,
+            )
+        else
+            push!(
+                phase2_exprs,
+                quote
+                    const $fn_const = $rebound_fn
+                    @noinline function $memo_fn()
+                        return $fn_const()
+                    end
+                    @inline (::$mgetter_t)() = $memo_fn()
+                end,
+            )
+        end
     end
 
     # 2b. Signal DOM binding effects
@@ -605,7 +725,10 @@ function generate_island_js(
                 idx = sig_idx[f.signal_id]
                 :($(Symbol("_G$(idx)"))()())
             end
-            push!(phase2_exprs, _emit_keyed_for_reconciler_expr(plan, items_expr, batch_for))
+            push!(
+                phase2_exprs,
+                _emit_keyed_for_reconciler_expr(plan, items_expr, batch_for),
+            )
             push!(effect_fn_names, Symbol("_eff_for_$(fid)"))
 
             if plan.selector !== nothing
@@ -621,9 +744,11 @@ function generate_island_js(
                                 cur = Int64($g_sel()())
                                 st = $st_sym
                                 prev = st.sel_prev
-                                if cur != prev
+                                if !st.sel_has_prev || cur != prev
+                                    had_prev = st.sel_has_prev
                                     st.sel_prev = cur
-                                    if prev != Int64(0)
+                                    st.sel_has_prev = true
+                                    if had_prev
                                         old_dom = _kmap_get(st.key_to_dom, prev)
                                         if old_dom >= Int32(0)
                                             _Therapy._wasm_kfor_set_class(
@@ -633,15 +758,13 @@ function generate_island_js(
                                             )
                                         end
                                     end
-                                    if cur != Int64(0)
-                                        new_dom = _kmap_get(st.key_to_dom, cur)
-                                        if new_dom >= Int32(0)
-                                            _Therapy._wasm_kfor_set_class(
-                                                Int32($fid),
-                                                new_dom,
-                                                Int32(1),
-                                            )
-                                        end
+                                    new_dom = _kmap_get(st.key_to_dom, cur)
+                                    if new_dom >= Int32(0)
+                                        _Therapy._wasm_kfor_set_class(
+                                            Int32($fid),
+                                            new_dom,
+                                            Int32(1),
+                                        )
                                     end
                                 end
                                 return nothing
@@ -802,7 +925,10 @@ function generate_island_js(
     end
 
     # 2h. Reactive flush & batch runtime
-    push!(phase2_exprs, _emit_reactive_flush_expr(effect_fn_names))
+    push!(
+        phase2_exprs,
+        _emit_reactive_flush_expr(effect_fn_names; n_effect_words = n_effect_words),
+    )
 
     # 2i. Event handler exports (_hw$(h.id))
     for h in analysis.handlers
@@ -837,15 +963,31 @@ function generate_island_js(
     if has_keyed_for
         for fid in sort(collect(keys(keyed_for_plans)))
             plan = keyed_for_plans[fid]
+            E = plan.elem_type
+            key_ft = hasfield(E, plan.key_field) ? fieldtype(E, plan.key_field) : Int64
+            st_sym = Symbol("_KFOR_STATE_$(fid)")
             for kh in plan.handlers
                 T = typeof(kh.closure)
                 fnames = fieldnames(T)
+                field_cap_map = Dict{Int, Symbol}(
+                    fi => fn
+                    for (fi, fn) in kh.field_captures
+                )
+                needs_item = !isempty(kh.item_capture_indices) ||
+                    !isempty(kh.field_captures)
                 cap_exprs = Any[]
                 new_field_types = Type[]
                 for (fi, fname) in enumerate(fnames)
                     if fi in kh.key_field_indices
-                        push!(cap_exprs, :key)
-                        push!(new_field_types, Int64)
+                        push!(cap_exprs, key_ft === Int64 ? :key : :(convert($key_ft, key)))
+                        push!(new_field_types, key_ft)
+                    elseif fi in kh.item_capture_indices
+                        push!(cap_exprs, :item)
+                        push!(new_field_types, E)
+                    elseif haskey(field_cap_map, fi)
+                        fref = field_cap_map[fi]
+                        push!(cap_exprs, :(getfield(item, $(QuoteNode(fref)))))
+                        push!(new_field_types, fieldtype(E, fref))
                     else
                         ov = getfield(kh.closure, fname)
                         nv = _rebind_value(ov, repl, rebind_cache)
@@ -870,18 +1012,45 @@ function generate_island_js(
                             tvar_map[ft] = new_field_types[fi]
                         end
                     end
-                    params = Any[get(tvar_map, tv, T.parameters[j]) for (j, tv) in enumerate(tvars)]
+                    params = Any[
+                        get(tvar_map, tv, T.parameters[j])
+                        for (j, tv) in enumerate(tvars)
+                    ]
                     Core.apply_type(W, params...)
                 else
                     T
                 end
                 kfh_sym = Symbol("_kfh_$(fid)_$(kh.handler_idx)")
                 kfh_name = "_kfh_$(fid)_$(kh.handler_idx)"
+                lookup_stmt = if needs_item
+                    quote
+                        st = $st_sym
+                        keys_v = st.keys
+                        items_v = st.items
+                        found_idx = 0
+                        k_i = 1
+                        k_n = length(keys_v)
+                        while k_i <= k_n
+                            if keys_v[k_i] == key
+                                found_idx = k_i
+                                break
+                            end
+                            k_i += 1
+                        end
+                        if found_idx == 0
+                            return nothing
+                        end
+                        item = items_v[found_idx]
+                    end
+                else
+                    :(nothing)
+                end
                 push!(
                     phase2_exprs,
                     quote
                         Base.@ccallable $kfh_name function $kfh_sym(key::Int64)::Nothing
                             @noinline
+                            $lookup_stmt
                             _batch_start()
                             _Therapy._construct_rebound($Tnew, $(cap_exprs...))()
                             _batch_end()
@@ -924,6 +1093,11 @@ function generate_island_js(
         sfield = Symbol("s_$(idx)")
         notify_fn = Symbol("_notify_$(idx)")
         s_type = Symbol("_S$(idx)")
+        dep_memos = get(sig_to_memos, idx, Int[])
+        dirty_memo_stmts = Expr[
+            :(_STATE.$(Symbol("mdirty_$(midx)")) = true)
+            for midx in dep_memos
+        ]
 
         if idx in init_signal_indices
             init_sym = Symbol("_init_s$(idx)")
@@ -937,6 +1111,7 @@ function generate_island_js(
                             _STATE.$sfield = _WT.from_js_string(
                                 _Therapy._wasm_dom_take_str(),
                             )
+                            $(dirty_memo_stmts...)
                             return nothing
                         end
                     end,
@@ -949,6 +1124,7 @@ function generate_island_js(
                         Base.@ccallable $init_name function $init_sym(v::Float64)::Nothing
                             @noinline
                             _STATE.$sfield = v
+                            $(dirty_memo_stmts...)
                             return nothing
                         end
                     end,
@@ -963,6 +1139,7 @@ function generate_island_js(
                             _STATE.$sfield = $(
                                 T === Bool ? :(v != Int32(0)) : :(convert($T, v))
                             )
+                            $(dirty_memo_stmts...)
                             return nothing
                         end
                     end,
@@ -975,6 +1152,7 @@ function generate_island_js(
                         Base.@ccallable $init_name function $init_sym(v::Int64)::Nothing
                             @noinline
                             _STATE.$sfield = convert($T, v)
+                            $(dirty_memo_stmts...)
                             return nothing
                         end
                     end,
@@ -1051,6 +1229,7 @@ function generate_island_js(
                             nv = _WT.from_js_string(_Therapy._wasm_dom_take_str())
                             if _STATE.$sfield != nv
                                 _STATE.$sfield = nv
+                                $(dirty_memo_stmts...)
                                 $notify_fn()
                             end
                             return nothing
@@ -1066,6 +1245,7 @@ function generate_island_js(
                             @noinline
                             if _STATE.$sfield != v
                                 _STATE.$sfield = v
+                                $(dirty_memo_stmts...)
                                 $notify_fn()
                             end
                             return nothing
@@ -1086,6 +1266,7 @@ function generate_island_js(
                             nv = $(T === Bool ? :(v != Int32(0)) : :(convert($T, v)))
                             if _STATE.$sfield != nv
                                 _STATE.$sfield = nv
+                                $(dirty_memo_stmts...)
                                 $notify_fn()
                             end
                             return nothing
@@ -1110,6 +1291,7 @@ function generate_island_js(
                             nv = convert($T, v)
                             if _STATE.$sfield != nv
                                 _STATE.$sfield = nv
+                                $(dirty_memo_stmts...)
                                 $notify_fn()
                             end
                             return nothing
@@ -1131,14 +1313,25 @@ function generate_island_js(
 
     # 2l. Entry point _init()
     n_effects = length(effect_fn_names)
-    all_bits = if n_effects == 0
-        UInt64(0)
-    elseif n_effects == MAX_ISLAND_EFFECTS
-        typemax(UInt64)
+    init_flush_stmt = if n_effects == 0
+        :(nothing)
+    elseif n_effect_words == 1
+        all_bits = n_effects == 64 ?
+            typemax(UInt64) :
+            ((UInt64(1) << n_effects) - UInt64(1))
+        :(_rt_flush($all_bits))
     else
-        (UInt64(1) << n_effects) - UInt64(1)
+        all_words = zeros(UInt64, n_effect_words)
+        for k in 0:(n_effects - 1)
+            all_words[(k >> 6) + 1] |= UInt64(1) << (k & 63)
+        end
+        word_inits = Expr[:(init_bits[$w] = $(all_words[w])) for w in 1:n_effect_words]
+        quote
+            init_bits = Vector{UInt64}(undef, $n_effect_words)
+            $(word_inits...)
+            _rt_flush(init_bits)
+        end
     end
-    init_flush_stmt = n_effects > 0 ? :(_rt_flush($all_bits)) : :(nothing)
     keep_block = isempty(keep_export_calls) ?
         :(nothing) :
         quote
@@ -1170,13 +1363,15 @@ function generate_island_js(
     active_canvas_provider() !== nothing && push!(host_mods, "canvas2d")
 
     init_fn = Base.invokelatest(getfield, island_mod, :_init)
-    wasm_bytes = WT.compile(
-        init_fn,
-        ();
-        optimize = optimize_wasm && !wasm_opt_o3,
-        world = Base.get_world_counter(),
-        host_modules = host_mods,
-    )
+    wasm_bytes = Base.invokelatest() do
+        WT.compile(
+            init_fn,
+            ();
+            optimize = optimize_wasm && !wasm_opt_o3,
+            world = Base.get_world_counter(),
+            host_modules = host_mods,
+        )
+    end
 
     if wasm_opt_o3 && optimize_wasm
         wasm_opt_bin = Sys.which("wasm-opt")
@@ -1186,14 +1381,29 @@ function generate_island_js(
                 out_p = joinpath(dir, "out.wasm")
                 write(in_p, wasm_bytes)
                 flags = String[
-                    "--enable-gc", "--enable-reference-types", "--enable-multivalue",
-                    "--enable-exception-handling", "--enable-nontrapping-float-to-int",
-                    "--enable-sign-ext", "--enable-bulk-memory", "--enable-threads",
-                    "--enable-simd", "--closed-world", "--traps-never-happen",
-                    "--string-lifting", "--pass-arg=string-constants-module@",
-                    "--type-unfinalizing", "-O3", "--type-ssa", "--gufa", "-O3",
-                    "--type-merging", "--string-lowering-magic-imports-assert", "-O3",
-                    "--type-finalizing", "--minimize-rec-groups",
+                    "--enable-gc",
+                    "--enable-reference-types",
+                    "--enable-multivalue",
+                    "--enable-exception-handling",
+                    "--enable-nontrapping-float-to-int",
+                    "--enable-sign-ext",
+                    "--enable-bulk-memory",
+                    "--enable-threads",
+                    "--enable-simd",
+                    "--closed-world",
+                    "--traps-never-happen",
+                    "--string-lifting",
+                    "--pass-arg=string-constants-module@",
+                    "--type-unfinalizing",
+                    "-O3",
+                    "--type-ssa",
+                    "--gufa",
+                    "-O3",
+                    "--type-merging",
+                    "--string-lowering-magic-imports-assert",
+                    "-O3",
+                    "--type-finalizing",
+                    "--minimize-rec-groups",
                 ]
                 Base.run(Cmd(vcat([wasm_opt_bin], flags, [in_p, "-o", out_p])))
                 wasm_bytes = read(out_p)
@@ -1210,11 +1420,19 @@ function generate_island_js(
     parts = String[]
     push!(parts, "(function() {")
     push!(parts, "  window.TherapyHydrate = window.TherapyHydrate || {};")
+    push!(parts, "  window.TherapyObserve = window.TherapyObserve || {};")
     push!(parts, "  function hydrate_$cn() {")
     push!(
         parts,
-        "    document.querySelectorAll('[data-component=\"$cn\"]:not([data-hydrated])').forEach(function(island) {",
+        "    var _t = arguments[0] && arguments[0].nodeType === 1 ? arguments[0] : null;",
     )
+    push!(
+        parts,
+        "    var _list = _t ? [_t] : Array.prototype.slice.call(document.querySelectorAll('[data-component=\"$cn\"]:not([data-hydrated]):not([data-hydrating])'));",
+    )
+    push!(parts, "    _list.forEach(function(island) {")
+    push!(parts, "      if (island.dataset.hydrated || island.dataset.hydrating) return;")
+    push!(parts, "      island.dataset.hydrating = \"true\";")
 
     if !isempty(prop_names)
         push!(parts, "      var props = JSON.parse(island.dataset.props || '{}');")
@@ -1288,16 +1506,20 @@ function generate_island_js(
     # Keyed For() WasmGC reconciler host imports
     kf_post_parts = String[]
     if has_keyed_for
-        sorted_plans = [keyed_for_plans[fid] for fid in sort(collect(keys(keyed_for_plans)))]
+        sorted_plans = [
+            keyed_for_plans[fid]
+            for fid in sort(collect(keys(keyed_for_plans)))
+        ]
         kf_init_parts, kf_post_parts = _emit_keyed_for_js(sorted_plans)
         append!(parts, kf_init_parts)
     end
 
     # Instantiate WASM (external streaming .wasm when wasm_url provided, else inline bytes)
     if wasm_url !== nothing
+        esc_url = _esc_js_str(wasm_url)
         push!(
             parts,
-            "      WebAssembly.instantiateStreaming(fetch(\"$(_esc_js_str(wasm_url))\"), _io, {builtins:['js-string']}).then(function(result) {",
+            "      (WebAssembly.instantiateStreaming ? WebAssembly.instantiateStreaming(fetch(\"$esc_url\"), _io, {builtins:['js-string']}) : fetch(\"$esc_url\").then(function(r){return r.arrayBuffer();}).then(function(b){return WebAssembly.instantiate(b, _io, {builtins:['js-string']});})).then(function(result) {",
         )
     else
         bytes_str = join(string.(wasm_bytes), ",")
@@ -1310,6 +1532,7 @@ function generate_island_js(
     push!(parts, "        var ex = result.instance.exports;")
     push!(parts, "        island._wasmExports = ex;")
     push!(parts, "        island.dataset.hydrated = \"true\";")
+    push!(parts, "        delete island.dataset.hydrating;")
 
     # Resolve DOM refs into _io._n map
     for hk in needed_hks_vec
@@ -1527,28 +1750,140 @@ function generate_island_js(
 
     push!(
         parts,
-        "      }).catch(function(e){console.error('[therapy] WASM instantiation failed for $cn:',e);});",
+        "      }).catch(function(e){delete island.dataset.hydrating;console.error('[therapy] WASM instantiation failed for $cn:',e);});",
     )
     push!(parts, "    });")
     push!(parts, "  }")
     push!(parts, "  window.TherapyHydrate[\"$cn\"] = hydrate_$cn;")
-    if hydrate_eager
+    if hydrate === :visible
+        push!(parts, "  function observe_$cn() {")
         push!(
             parts,
-            "  if (!window._therapyRouterHydrating) { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', hydrate_$cn); else hydrate_$cn(); }",
+            "    var els = document.querySelectorAll('[data-component=\"$cn\"]:not([data-hydrated]):not([data-hydrating]):not([data-observing])');",
+        )
+        push!(parts, "    if (!els.length) return;")
+        push!(
+            parts,
+            "    if (typeof IntersectionObserver === 'undefined') { hydrate_$cn(); return; }",
+        )
+        push!(parts, "    var io = new IntersectionObserver(function(entries) {")
+        push!(parts, "      entries.forEach(function(entry) {")
+        push!(parts, "        if (entry.isIntersecting) {")
+        push!(parts, "          io.unobserve(entry.target);")
+        push!(parts, "          delete entry.target.dataset.observing;")
+        push!(parts, "          hydrate_$cn(entry.target);")
+        push!(parts, "        }")
+        push!(parts, "      });")
+        push!(parts, "    }, { rootMargin: '100px' });")
+        push!(
+            parts,
+            "    Array.prototype.slice.call(els).forEach(function(el) { el.dataset.observing = 'true'; io.observe(el); });",
+        )
+        push!(parts, "  }")
+        push!(parts, "  window.TherapyObserve[\"$cn\"] = observe_$cn;")
+        push!(
+            parts,
+            "  if (!window._therapyRouterHydrating) { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function(){ observe_$cn(); }); else observe_$cn(); }",
+        )
+    elseif hydrate === :eager || hydrate_eager
+        push!(
+            parts,
+            "  if (!window._therapyRouterHydrating) { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function(){ hydrate_$cn(); }); else hydrate_$cn(); }",
         )
     else
         push!(
             parts,
-            "  if (!window._therapyRouterHydrating) (window.requestIdleCallback||setTimeout)(hydrate_$cn);",
+            "  if (!window._therapyRouterHydrating) (window.requestIdleCallback||setTimeout)(function(){ hydrate_$cn(); });",
         )
     end
     push!(parts, "})();")
 
-    return (join(parts, "\n"), length(wasm_bytes))
+    return (join(parts, "\n"), length(wasm_bytes), wasm_bytes)
 end
 
 # ─── Helpers ───
+
+function _memo_cache_init_value(T, init_val)
+    if !(T isa DataType) || !isconcretetype(T) || T === Nothing
+        return (false, nothing)
+    end
+    if init_val !== nothing && typeof(init_val) === T
+        return (true, init_val isa AbstractVector ? copy(init_val) : init_val)
+    elseif T === Int64
+        return (true, Int64(0))
+    elseif T === Int32
+        return (true, Int32(0))
+    elseif T === Float64
+        return (true, 0.0)
+    elseif T === Bool
+        return (true, false)
+    elseif T === String
+        return (true, "")
+    elseif T <: Vector
+        return (true, T())
+    else
+        return (false, nothing)
+    end
+end
+
+function _discover_memo_signal_indices(
+    fn,
+    analysis::ComponentAnalysis,
+    sig_idx::Dict{UInt64, Int},
+    memo_by_idx::Dict{Int, AnalyzedMemo},
+)::Vector{Int}
+    dep_set = Set{Int}()
+    visited = Set{UInt64}()
+    _walk_memo_signal_deps!(fn, analysis, sig_idx, memo_by_idx, dep_set, visited)
+    return sort(collect(dep_set))
+end
+
+function _walk_memo_signal_deps!(
+    val,
+    analysis::ComponentAnalysis,
+    sig_idx::Dict{UInt64, Int},
+    memo_by_idx::Dict{Int, AnalyzedMemo},
+    dep_set::Set{Int},
+    visited::Set{UInt64},
+)
+    oid = objectid(val)
+    oid in visited && return
+    push!(visited, oid)
+
+    gid = get(analysis.getter_map, val, nothing)
+    if gid !== nothing
+        idx = get(sig_idx, gid, nothing)
+        idx !== nothing && push!(dep_set, idx)
+        return
+    end
+    midx = get(analysis.memo_getter_map, val, nothing)
+    if midx !== nothing
+        m = get(memo_by_idx, midx, nothing)
+        m !== nothing &&
+            _walk_memo_signal_deps!(m.fn, analysis, sig_idx, memo_by_idx, dep_set, visited)
+        return
+    end
+    if val isa Tuple
+        for item in val
+            _walk_memo_signal_deps!(item, analysis, sig_idx, memo_by_idx, dep_set, visited)
+        end
+        return
+    end
+    if val isa Function
+        ct = typeof(val)
+        for fname in fieldnames(ct)
+            isdefined(val, fname) || continue
+            _walk_memo_signal_deps!(
+                getfield(val, fname),
+                analysis,
+                sig_idx,
+                memo_by_idx,
+                dep_set,
+                visited,
+            )
+        end
+    end
+end
 
 """Convert Julia initial value to JS literal."""
 function _js_initial_value(val)::String

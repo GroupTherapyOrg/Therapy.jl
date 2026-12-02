@@ -269,21 +269,6 @@ function client_router_script(;
                 // not observe a stale runtime from the previous page.
                 await runNavigationScripts(container);
 
-                // Execute hydration scripts
-                for (const scriptContent of scriptsToExecute) {
-                    try {
-                        const script = document.createElement('script');
-                        script.textContent = scriptContent;
-                        document.head.appendChild(script);
-                        document.head.removeChild(script);
-                    } catch (e) {
-                        console.error('[Router] Hydration script error:', e);
-                    }
-                }
-
-                // Re-hydrate islands
-                hydrateIslands();
-
                 // Re-run syntax highlighting
                 if (typeof Prism !== 'undefined' && Prism.highlightAll) Prism.highlightAll();
 
@@ -307,6 +292,34 @@ function client_router_script(;
                 await transition.updateCallbackDone;
             } else {
                 await doSwap();  // Fallback: instant swap, no animation
+            }
+
+            // Hydrate islands asynchronously AFTER the View Transition DOM swap
+            // completes so page switches paint immediately without waiting on
+            // Wasm streaming or instantiation.
+            const runIslandHydration = () => {
+                window._therapyRouterHydrating = true;
+                try {
+                    for (const scriptContent of scriptsToExecute) {
+                        try {
+                            const script = document.createElement('script');
+                            script.textContent = scriptContent;
+                            document.head.appendChild(script);
+                            document.head.removeChild(script);
+                        } catch (e) {
+                            console.error('[Router] Hydration script error:', e);
+                        }
+                    }
+                    hydrateIslands();
+                } finally {
+                    window._therapyRouterHydrating = false;
+                }
+            };
+            if (scriptsToExecute.length > 0 || document.querySelector('therapy-island:not([data-hydrated])')) {
+                const scheduleHydrate = typeof queueMicrotask === 'function'
+                    ? queueMicrotask
+                    : (fn) => Promise.resolve().then(fn);
+                scheduleHydrate(runIslandHydration);
             }
 
             if (currentNavigation === navigation) currentNavigation = null;
@@ -334,19 +347,28 @@ function client_router_script(;
 
     // ─── Island Hydration ─────────────────────────────────────────────────
     function hydrateIslands() {
-        const islands = document.querySelectorAll('therapy-island:not([data-hydrated])');
+        const islands = document.querySelectorAll('therapy-island:not([data-hydrated]):not([data-hydrating])');
         log('Hydrating', islands.length, 'new islands');
+        const seen = new Set();
 
         islands.forEach(island => {
             const name = island.dataset.component;
             if (!name) return;
 
             const key = name.toLowerCase();
+            if (seen.has(key)) return;
+            seen.add(key);
 
-            if (window.TherapyHydrate && typeof window.TherapyHydrate[key] === 'function') {
+            if (island.dataset.hydrate === 'visible' && window.TherapyObserve && typeof window.TherapyObserve[key] === 'function') {
+                try {
+                    window.TherapyObserve[key]();
+                    log('Observing (visible):', name);
+                } catch (e) {
+                    console.error('[Router] Observe failed:', name, e);
+                }
+            } else if (window.TherapyHydrate && typeof window.TherapyHydrate[key] === 'function') {
                 try {
                     window.TherapyHydrate[key]();
-                    island.dataset.hydrated = 'true';
                     log('Hydrated:', name);
                 } catch (e) {
                     console.error('[Router] Hydration failed:', name, e);

@@ -96,8 +96,12 @@ function Show(render::Function, condition::Bool; fallback = nothing)
     ShowNode(() -> condition, content, fallback, condition)
 end
 
-# Support SignalGetter directly as condition (for JS compilation)
-function Show(render::Function, condition::SignalGetter; fallback = nothing)
+# Support SignalGetter / MemoGetter / MemoAnalysisGetter directly as condition
+function Show(
+    render::Function,
+    condition::Union{SignalGetter, MemoGetter, MemoAnalysisGetter};
+    fallback = nothing,
+)
     initial = condition()
     visible = !isnothing(initial) && initial != false && initial != 0
     content = render()

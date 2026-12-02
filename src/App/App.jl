@@ -66,8 +66,11 @@ mutable struct App
     # invoking WasmTarget — skips seconds-to-minutes of compile work on
     # every app boot. See `load_prebaked_island`.
     prebaked_dir::Union{Nothing, String}
-    _loaded::Bool             # Whether components/routes have been loaded
-    _tailwind_css_built::Bool # Whether Tailwind CSS was compiled (for build mode)
+    favicon::Union{Nothing, String} # Optional favicon URL or data URI
+    head_extra::String              # Extra raw HTML injected before </head>
+    prism_languages::Vector{String} # PrismJS language grammars to load
+    _loaded::Bool                   # Whether components/routes have been loaded
+    _tailwind_css_built::Bool       # Whether Tailwind CSS was compiled (for build mode)
 
     function App(;
         routes_dir::String = "src/routes",
@@ -83,6 +86,9 @@ mutable struct App
         base_path::String = "",
         middleware::Vector = Function[],
         prebaked_dir::Union{Nothing, String} = nothing,
+        favicon::Union{Nothing, String} = nothing,
+        head_extra::String = "",
+        prism_languages::AbstractVector{<:AbstractString} = String["julia", "bash"],
     )
         # Convert interactive to InteractiveComponent if needed
         ic = InteractiveComponent[]
@@ -113,6 +119,9 @@ mutable struct App
             rstrip(base_path, '/'),
             Function[mw for mw in middleware],
             prebaked_dir,
+            favicon,
+            head_extra,
+            String[String(lang) for lang in prism_languages],
             false,
             false,
         )
@@ -166,12 +175,15 @@ function load_prebaked_island(
     end
 
     js = read(js_path, String)
+    wasm_path = joinpath(prebaked_dir, "$(name).wasm")
+    wasm_bytes = isfile(wasm_path) ? read(wasm_path) : UInt8[]
     return IslandJSOutput(
         js,
         name,
         Int(get(entry, "n_signals", 0)),
         Int(get(entry, "n_handlers", 0)),
-        Int(get(entry, "wasm_size", 0)),
+        isempty(wasm_bytes) ? Int(get(entry, "wasm_size", 0)) : length(wasm_bytes),
+        wasm_bytes,
     )
 end
 
@@ -498,6 +510,15 @@ function compile_interactive_components(
         end
 
         island_name = Symbol(ic.name)
+        cn = lowercase(ic.name)
+        wasm_out_path = for_build ?
+            joinpath(app.output_dir, "_therapy", "islands", "$(cn).wasm") :
+            nothing
+        wasm_url = if for_build && !isempty(app.base_path)
+            "$(app.base_path)/_therapy/islands/$(cn).wasm"
+        else
+            "/_therapy/islands/$(cn).wasm"
+        end
 
         # ── Pre-bake fast path ──
         # If the app was configured with a `prebaked_dir` and that
@@ -515,6 +536,10 @@ function compile_interactive_components(
         if prebaked !== nothing
             println("  Loaded pre-baked $(ic.name)")
             result = prebaked
+            if for_build && wasm_out_path !== nothing && !isempty(result.wasm_bytes)
+                mkpath(dirname(wasm_out_path))
+                write(wasm_out_path, result.wasm_bytes)
+            end
         else
             println("  Compiling $(ic.name)...")
             try
@@ -522,6 +547,8 @@ function compile_interactive_components(
                     compile_island,
                     island_name;
                     optimize_wasm = optimize_wasm,
+                    wasm_out_path = wasm_out_path,
+                    wasm_url = wasm_url,
                 )
             catch e
                 # A production build must never publish SSR-only shells for
@@ -597,6 +624,7 @@ function compile_single_island(
     app::App,
     island_name::String;
     optimize_wasm::Bool = false,
+    wasm_url::Union{String, Nothing} = nothing,
 )::Union{CompiledInteractive, Nothing}
     # Find the InteractiveComponent by name (case-insensitive)
     ic = nothing
@@ -612,6 +640,9 @@ function compile_single_island(
         return nothing
     end
 
+    cn = lowercase(ic.name)
+    effective_url = wasm_url === nothing ? "/_therapy/islands/$(cn).wasm" : wasm_url
+
     t0 = time()
     local result
     try
@@ -619,6 +650,7 @@ function compile_single_island(
             compile_island,
             Symbol(ic.name);
             optimize_wasm = optimize_wasm,
+            wasm_url = effective_url,
         )
     catch e
         @warn "Failed to compile $island_name" exception = (e, catch_backtrace())
@@ -753,6 +785,11 @@ $(all_js)
     <title>$(page_title)</title>
 """
 
+    fav_tag = _favicon_tag(app, for_build)
+    if !isempty(fav_tag)
+        html *= "    $(fav_tag)\n"
+    end
+
     if app.dark_mode
         html *= """
     <script>
@@ -809,26 +846,40 @@ $(all_js)
         end
     end
 
+    prism_css = isempty(app.prism_languages) ?
+        "" :
+        "\n    <link rel=\"stylesheet\" href=\"https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/themes/prism-tomorrow.min.css\">"
+    head_extra_block = isempty(app.head_extra) ? "" : "\n    $(app.head_extra)"
+
+    prism_scripts = if isempty(app.prism_languages)
+        ""
+    else
+        lang_tags = join(
+            [
+                "    <script src=\"https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-$(lang).min.js\"></script>"
+                for lang in app.prism_languages
+            ],
+            "\n",
+        )
+        "    <script src=\"https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/prism.min.js\"></script>\n$(lang_tags)\n"
+    end
+
     html *= """
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/themes/prism-tomorrow.min.css">
+    <link href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">$(prism_css)
     <style>
         html { scroll-behavior: smooth; }
         @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
         h2[id], h3[id], section[id] { scroll-margin-top: 5.5rem; }
         pre code { font-family: 'JuliaMono', 'Fira Code', 'JetBrains Mono', monospace; }
-    </style>
+    </style>$(head_extra_block)
 </head>
 <body class="antialiased">
 <div id="therapy-content">
 $(content)
 </div>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/prism.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-julia.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-bash.min.js"></script>
-"""
+$(prism_scripts)"""
 
     if !isempty(all_js)
         # Signal runtime must load before island scripts (cross-island pub/sub)
@@ -943,6 +994,13 @@ function dev(
     # during route discovery.
     println("\nCompiling interactive components...")
     compiled_components = compile_interactive_components(app; optimize_wasm = optimize_wasm)
+    dev_wasm_bytes = Dict{String, Vector{UInt8}}()
+    for cc in compiled_components
+        wb = cc.compiled.wasm_bytes
+        if !isempty(wb)
+            dev_wasm_bytes[lowercase(cc.component.name)] = wb
+        end
+    end
 
     # ── HMR: FileWatching-based change detection (HM-001) ──
     # Replaces 1-second mtime polling with OS-level file watching.
@@ -1044,13 +1102,21 @@ function dev(
                     end
                     # Surgical recompilation: only the changed island (HM-002)
                     println("  Recompiling island: $(event.island_name)...")
+                    hmr_ver = round(Int, time() * 1000)
+                    hmr_wasm_url = "/_therapy/islands/$(lowercase(event.island_name)).wasm?v=$(hmr_ver)"
                     new_compiled = Base.invokelatest(
                         compile_single_island,
                         app,
                         event.island_name;
                         optimize_wasm = optimize_wasm,
+                        wasm_url = hmr_wasm_url,
                     )
                     if new_compiled !== nothing
+                        if !isempty(new_compiled.compiled.wasm_bytes)
+                            dev_wasm_bytes[lowercase(
+                                new_compiled.component.name,
+                            )] = new_compiled.compiled.wasm_bytes
+                        end
                         # Update the matching entry in compiled_components
                         idx = findfirst(
                             cc -> lowercase(cc.component.name) == event.island_name,
@@ -1248,6 +1314,20 @@ function dev(
             return HTTP.streamhandler(_ -> css)(stream)
         end
 
+        # Serve compiled island .wasm modules (bypass middleware)
+        if startswith(path, "/_therapy/islands/") && endswith(path, ".wasm")
+            cn = replace(basename(path), ".wasm" => "")
+            wbytes = get(dev_wasm_bytes, cn, nothing)
+            if wbytes !== nothing
+                resp = HTTP.Response(
+                    200,
+                    ["Content-Type" => "application/wasm", "Cache-Control" => "no-cache"];
+                    body = wbytes,
+                )
+                return HTTP.streamhandler(_ -> resp)(stream)
+            end
+        end
+
         # Run request through middleware chain → route handler → response.
         # HTTP.jl 2.x: delegate to HTTP's own stream adapter, which reads the request
         # body, runs the Response handler, and writes status+headers+body+Content-Length
@@ -1404,6 +1484,9 @@ function build(app::App; optimize_wasm::Bool = true)
     else
         ""
     end
+    fav_404 = _favicon_tag(app, true)
+    fav_404_line = isempty(fav_404) ? "" : "\n    $(fav_404)"
+    extra_404_line = isempty(app.head_extra) ? "" : "\n    $(app.head_extra)"
     write(
         joinpath(app.output_dir, "404.html"),
         """
@@ -1412,7 +1495,7 @@ function build(app::App; optimize_wasm::Bool = true)
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Page Not Found - $(app.title)</title>
+    <title>Page Not Found - $(app.title)</title>$(fav_404_line)
     $(tailwind_404)
     <link href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
     <script>
@@ -1431,7 +1514,7 @@ function build(app::App; optimize_wasm::Bool = true)
                 }
             } catch (e) {}
         })();
-    </script>
+    </script>$(extra_404_line)
 </head>
 <body class="antialiased bg-warm-50 dark:bg-warm-950">
     <div class="min-h-screen flex items-center justify-center">
@@ -1466,6 +1549,193 @@ function build(app::App; optimize_wasm::Bool = true)
 end
 
 # =============================================================================
+# Head Helpers
+# =============================================================================
+
+function _favicon_tag(app::App, for_build::Bool)::String
+    fav = app.favicon
+    (fav === nothing || isempty(fav)) && return ""
+    href = if for_build &&
+            !isempty(app.base_path) &&
+            startswith(fav, "/") &&
+            !startswith(fav, "//") &&
+            !startswith(fav, app.base_path * "/")
+        app.base_path * fav
+    else
+        fav
+    end
+    lower = lowercase(href)
+    type_attr = if endswith(lower, ".svg") || startswith(lower, "data:image/svg+xml")
+        " type=\"image/svg+xml\""
+    elseif endswith(lower, ".png") || startswith(lower, "data:image/png")
+        " type=\"image/png\""
+    elseif endswith(lower, ".ico")
+        " type=\"image/x-icon\""
+    else
+        ""
+    end
+    return "<link rel=\"icon\"$(type_attr) href=\"$(href)\">"
+end
+
+# =============================================================================
+# Pure-Julia Static Build Preview Server
+# =============================================================================
+
+function _preview_mime_type(filepath::AbstractString)::String
+    ext = lowercase(splitext(filepath)[2])
+    ext == ".html" && return "text/html; charset=utf-8"
+    ext == ".htm" && return "text/html; charset=utf-8"
+    ext == ".css" && return "text/css; charset=utf-8"
+    ext == ".js" && return "application/javascript; charset=utf-8"
+    ext == ".mjs" && return "application/javascript; charset=utf-8"
+    ext == ".wasm" && return "application/wasm"
+    ext == ".json" && return "application/json; charset=utf-8"
+    ext == ".map" && return "application/json; charset=utf-8"
+    ext == ".svg" && return "image/svg+xml"
+    ext == ".png" && return "image/png"
+    ext == ".jpg" && return "image/jpeg"
+    ext == ".jpeg" && return "image/jpeg"
+    ext == ".webp" && return "image/webp"
+    ext == ".gif" && return "image/gif"
+    ext == ".ico" && return "image/x-icon"
+    ext == ".woff2" && return "font/woff2"
+    ext == ".woff" && return "font/woff"
+    ext == ".ttf" && return "font/ttf"
+    ext == ".txt" && return "text/plain; charset=utf-8"
+    ext == ".md" && return "text/plain; charset=utf-8"
+    ext == ".xml" && return "application/xml; charset=utf-8"
+    return "application/octet-stream"
+end
+
+function _resolve_preview_file(
+    root_dir::AbstractString,
+    base_path::AbstractString,
+    req_path::AbstractString,
+)
+    # Redirect bare root to base_path/ when app uses a base_path
+    if !isempty(base_path)
+        if req_path == "/" || req_path == base_path
+            return (:redirect, base_path * "/")
+        elseif startswith(req_path, base_path * "/")
+            rel = req_path[(length(base_path) + 2):end]
+        else
+            return (:not_found, nothing)
+        end
+    else
+        rel = lstrip(req_path, '/')
+    end
+
+    # Guard against path traversal
+    parts = split(rel, '/'; keepempty = false)
+    if any(p -> p == ".." || p == ".", parts)
+        return (:forbidden, nothing)
+    end
+
+    candidate = isempty(parts) ?
+        joinpath(root_dir, "index.html") :
+        joinpath(root_dir, parts...)
+    resolved = abspath(candidate)
+    if !startswith(resolved, root_dir)
+        return (:forbidden, nothing)
+    end
+
+    if isdir(resolved)
+        idx = joinpath(resolved, "index.html")
+        isfile(idx) && return (:file, idx)
+        return (:not_found, nothing)
+    elseif isfile(resolved)
+        return (:file, resolved)
+    else
+        idx = joinpath(resolved, "index.html")
+        isfile(idx) && return (:file, idx)
+        return (:not_found, nothing)
+    end
+end
+
+"""
+    preview(app::App; port::Int = 4174, host::String = "127.0.0.1", async::Bool = false)
+
+Serve a built static site from `app.output_dir` using pure Julia (`HTTP.jl`).
+Respects `app.base_path`, resolves directory `index.html` routes, and serves
+`.wasm` assets with `Content-Type: application/wasm`.
+
+When `async = true`, returns `(server, port)` without blocking.
+"""
+function preview(
+    app::App;
+    port::Int = 4174,
+    host::String = "127.0.0.1",
+    async::Bool = false,
+)
+    root_dir = abspath(app.output_dir)
+    if !isdir(root_dir)
+        error(
+            "Build output directory `$(app.output_dir)` does not exist. Run `julia app.jl build` first.",
+        )
+    end
+
+    base_path = app.base_path
+    not_found_path = joinpath(root_dir, "404.html")
+
+    function preview_handler(req::HTTP.Request)
+        path = String(HTTP.URI(req.target).path)
+        path = isempty(path) ? "/" : path
+        status, target = _resolve_preview_file(root_dir, base_path, path)
+        if status === :redirect
+            return HTTP.Response(302, ["Location" => target::String])
+        elseif status === :forbidden
+            return HTTP.Response(
+                403,
+                ["Content-Type" => "text/plain; charset=utf-8"],
+                body = "Forbidden",
+            )
+        elseif status === :file
+            fp = target::String
+            mime = _preview_mime_type(fp)
+            return HTTP.Response(
+                200,
+                ["Content-Type" => mime, "Cache-Control" => "no-cache"],
+                body = read(fp),
+            )
+        else
+            if isfile(not_found_path)
+                return HTTP.Response(
+                    404,
+                    ["Content-Type" => "text/html; charset=utf-8"],
+                    body = read(not_found_path),
+                )
+            end
+            return HTTP.Response(
+                404,
+                ["Content-Type" => "text/plain; charset=utf-8"],
+                body = "Not Found: $path",
+            )
+        end
+    end
+
+    server = HTTP.listen!(HTTP.streamhandler(preview_handler), host, port)
+    url = "http://$(host):$(port)" * (isempty(base_path) ? "/" : "$(base_path)/")
+    println("\n━━━ Therapy.jl Preview Server ━━━")
+    println("Serving $(root_dir)")
+    println("Open $(url)")
+    if async
+        return (server, port)
+    end
+    println("Press Ctrl+C to stop\n")
+    try
+        wait(server)
+    catch e
+        if e isa InterruptException
+            println("\nShutting down preview server...")
+            close(server)
+        else
+            rethrow(e)
+        end
+    end
+    return nothing
+end
+
+# =============================================================================
 # CLI Entry Point
 # =============================================================================
 
@@ -1473,29 +1743,76 @@ end
 # `build` optimizes by default; `--no-optim` opts out; `--optim` is accepted as a no-op.
 _cli_build_optimize(args::AbstractVector{<:AbstractString}) = !("--no-optim" in args)
 
+function _cli_parse_port(args::AbstractVector{<:AbstractString}, default::Int)::Int
+    for i in eachindex(args)
+        arg = args[i]
+        if (arg == "--port" || arg == "-p") && i < length(args)
+            parsed = tryparse(Int, args[i + 1])
+            parsed !== nothing && return parsed
+        elseif startswith(arg, "--port=")
+            parsed = tryparse(Int, arg[8:end])
+            parsed !== nothing && return parsed
+        end
+    end
+    return default
+end
+
+function _cli_parse_host(args::AbstractVector{<:AbstractString}, default::String)::String
+    for i in eachindex(args)
+        arg = args[i]
+        if arg == "--host" && i < length(args)
+            return String(args[i + 1])
+        elseif startswith(arg, "--host=")
+            return String(arg[8:end])
+        end
+    end
+    return default
+end
+
 """
-    run(app::App)
+    run(app::App; args = ARGS)
 
 Run the app based on command line arguments:
-- `julia app.jl dev` - Start development server with surgical HMR
-- `julia app.jl run` - Start full-stack Julia server (SSR + API routes + WebSockets)
-- `julia app.jl build` - Build standalone interactive web app (runs `wasm-opt` by default)
-- `julia app.jl build --no-optim` - Skip `wasm-opt` for faster local builds
+- `julia app.jl dev [--port <N>] [--host <H>]` - Start development server with surgical HMR
+- `julia app.jl run [--port <N>] [--host <H>]` - Start full-stack Julia server (SSR + API routes + WebSockets)
+- `julia app.jl build [--no-optim]` - Build standalone interactive web app (runs `wasm-opt` by default)
+- `julia app.jl preview [--port <N>] [--host <H>]` - Serve the built static site from `app.output_dir`
 """
-function run(app::App)
-    if length(ARGS) == 0 || ARGS[1] == "build"
-        build(app; optimize_wasm = _cli_build_optimize(ARGS))
-    elseif ARGS[1] == "dev"
-        dev(app; optimize_wasm = "--optim" in ARGS)
-    elseif ARGS[1] == "run"
-        dev(app; optimize_wasm = _cli_build_optimize(ARGS))
+function run(app::App; args::AbstractVector{<:AbstractString} = ARGS)
+    if isempty(args) || args[1] == "build"
+        build(app; optimize_wasm = _cli_build_optimize(args))
+    elseif args[1] == "dev"
+        dev(
+            app;
+            port = _cli_parse_port(args, 8080),
+            host = _cli_parse_host(args, "127.0.0.1"),
+            optimize_wasm = "--optim" in args,
+        )
+    elseif args[1] == "run"
+        dev(
+            app;
+            port = _cli_parse_port(args, 8080),
+            host = _cli_parse_host(args, "127.0.0.1"),
+            optimize_wasm = _cli_build_optimize(args),
+        )
+    elseif args[1] == "preview"
+        preview(
+            app;
+            port = _cli_parse_port(args, 4174),
+            host = _cli_parse_host(args, "127.0.0.1"),
+        )
     else
-        println("Usage: julia app.jl [dev|run|build] [--no-optim]")
+        println(
+            "Usage: julia app.jl [dev|run|build|preview] [--port <N>] [--host <H>] [--no-optim]",
+        )
         println("  dev        - Start development server with surgical HMR")
         println(
             "  run        - Start full-stack Julia server (SSR + API routes + WebSockets)",
         )
         println("  build      - Build standalone interactive web app to $(app.output_dir)/")
+        println("  preview    - Serve the built static site from $(app.output_dir)/")
+        println("  --port <N> - Bind port (default: 8080 for dev/run, 4174 for preview)")
+        println("  --host <H> - Bind host (default: 127.0.0.1)")
         println("  --no-optim - Skip Binaryen wasm-opt for faster local builds")
     end
 end

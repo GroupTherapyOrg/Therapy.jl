@@ -6,6 +6,17 @@
 # - It will hydrate on the client
 # - Its signals and event handlers become interactive
 
+const VALID_HYDRATE_STRATEGIES = (:eager, :idle, :visible)
+
+function _validate_hydrate_strategy(strategy::Symbol)::Symbol
+    if !(strategy in VALID_HYDRATE_STRATEGIES)
+        error(
+            "Invalid hydrate strategy :$strategy. Expected one of :eager, :idle, or :visible.",
+        )
+    end
+    return strategy
+end
+
 """
 Definition of an interactive island component.
 
@@ -20,6 +31,7 @@ struct IslandDef
     body::Union{Expr, Nothing}
     prop_names::Vector{Symbol} # keyword argument names (for JS prop hydration)
     prop_types::Vector{Type}   # declared types, in the same order as prop_names
+    hydrate::Symbol            # :eager, :idle, or :visible
 end
 
 # Backward-compatible constructors
@@ -30,6 +42,7 @@ IslandDef(name::Symbol, render_fn::Function) = IslandDef(
     nothing,
     Symbol[],
     Type[],
+    :idle,
 )
 IslandDef(name::Symbol, render_fn::Function, has_children::Bool) = IslandDef(
     name,
@@ -38,13 +51,22 @@ IslandDef(name::Symbol, render_fn::Function, has_children::Bool) = IslandDef(
     nothing,
     Symbol[],
     Type[],
+    :idle,
 )
 IslandDef(
     name::Symbol,
     render_fn::Function,
     has_children::Bool,
     body::Union{Expr, Nothing},
-) = IslandDef(name, render_fn, has_children, body, Symbol[], Type[])
+) = IslandDef(name, render_fn, has_children, body, Symbol[], Type[], :idle)
+IslandDef(
+    name::Symbol,
+    render_fn::Function,
+    has_children::Bool,
+    body::Union{Expr, Nothing},
+    prop_names::Vector{Symbol},
+    prop_types::Vector{Type},
+) = IslandDef(name, render_fn, has_children, body, prop_names, prop_types, :idle)
 
 """
 Marker wrapping children content for SSR rendering as `<therapy-children>`.
@@ -63,9 +85,21 @@ struct IslandVNode
     name::Symbol
     content::Any             # VNode or other renderable
     props::Dict{Symbol, Any} # Serialized as data-props for hydration
+    hydrate::Symbol          # :eager, :idle, or :visible
 end
 
-IslandVNode(name::Symbol, content::Any) = IslandVNode(name, content, Dict{Symbol, Any}())
+IslandVNode(name::Symbol, content::Any) = IslandVNode(
+    name,
+    content,
+    Dict{Symbol, Any}(),
+    :idle,
+)
+IslandVNode(name::Symbol, content::Any, props::Dict{Symbol, Any}) = IslandVNode(
+    name,
+    content,
+    props,
+    :idle,
+)
 
 # Global registry of islands for auto-discovery
 const ISLAND_REGISTRY = Dict{Symbol, IslandDef}()
@@ -99,35 +133,26 @@ register_island_props_transform!(name::Symbol, f::Function) = (
     ISLAND_PROPS_TRANSFORMS[name] = f
 )
 
-"""
-    @island function Counter(; initial=0) ... end
-
-Define an interactive island component that compiles to JS.
-
-The function's keyword arguments become the island's props interface.
-Props are serialized as `data-props` JSON on the `<therapy-island>` tag
-for hydration.
-
-# Examples
-```julia
-@island function Counter(; initial=0)
-    count, set_count = create_signal(initial)
-
-    Div(:class => "flex gap-4",
-        Button(:on_click => () -> set_count(count() - 1), "-"),
-        Span(count),
-        Button(:on_click => () -> set_count(count() + 1), "+")
+function _parse_island_hydrate_opt(opt)::Symbol
+    if opt isa QuoteNode && opt.value isa Symbol
+        return _validate_hydrate_strategy(opt.value)
+    elseif opt isa Expr &&
+            opt.head === :(=) &&
+            length(opt.args) == 2 &&
+            opt.args[1] === :hydrate
+        val = opt.args[2]
+        if val isa QuoteNode && val.value isa Symbol
+            return _validate_hydrate_strategy(val.value)
+        elseif val isa Symbol
+            return _validate_hydrate_strategy(val)
+        end
+    end
+    error(
+        "@island option must be `hydrate = :eager`, `hydrate = :idle`, or `hydrate = :visible`; got `$opt`",
     )
 end
 
-# Use with default props
-Counter()
-
-# Use with custom props
-Counter(initial=5)
-```
-"""
-macro island(expr)
+function _build_island_macro_expr(mod::Module, expr, hydrate::Symbol)
     # Validate: must be a function definition
     if !_is_function_def(expr)
         error(
@@ -163,10 +188,11 @@ macro island(expr)
     # Extract keyword argument names for JS prop hydration
     prop_names_val = _extract_kwarg_names(expr)
     prop_types_val = _extract_kwarg_types(expr)
+    hydrate_sym = QuoteNode(hydrate)
 
     # Use GlobalRef to bind module-internal names at macro expansion time
-    _IslandDef = GlobalRef(@__MODULE__, :IslandDef)
-    _REGISTRY = GlobalRef(@__MODULE__, :ISLAND_REGISTRY)
+    _IslandDef = GlobalRef(mod, :IslandDef)
+    _REGISTRY = GlobalRef(mod, :ISLAND_REGISTRY)
 
     return esc(
         quote
@@ -181,10 +207,36 @@ macro island(expr)
                 $body_expr,
                 $prop_names_val,
                 Type[$(prop_types_val...)],
+                $hydrate_sym,
             )
             $_REGISTRY[$name_sym] = $fname
         end,
     )
+end
+
+"""
+    @island function Counter(; initial::Int = 0) ... end
+    @island hydrate=:eager function Counter(; initial::Int = 0) ... end
+    @island hydrate=:visible function Chart() ... end
+
+Define an interactive island component that compiles to WasmGC.
+
+The function's keyword arguments become the island's props interface.
+Props are serialized as `data-props` JSON on the `<therapy-island>` tag
+for hydration.
+
+Optional hydration strategy (`hydrate = :eager | :idle | :visible`, default `:idle`):
+- `:eager`: hydrate immediately on page load (`DOMContentLoaded` or immediate)
+- `:idle`: hydrate during browser idle time (`requestIdleCallback`)
+- `:visible`: defer hydration until the island scrolls near the viewport (`IntersectionObserver`)
+"""
+macro island(expr)
+    return _build_island_macro_expr(@__MODULE__, expr, :idle)
+end
+
+macro island(opt, expr)
+    hydrate = _parse_island_hydrate_opt(opt)
+    return _build_island_macro_expr(@__MODULE__, expr, hydrate)
 end
 
 # Helper: check if an expression is a function definition
@@ -301,7 +353,7 @@ function (def::IslandDef)(args...; kwargs...)
     else
         Base.invokelatest(def.render_fn, processed_args...; kwargs...)
     end
-    return IslandVNode(def.name, content, props)
+    return IslandVNode(def.name, content, props, def.hydrate)
 end
 
 """

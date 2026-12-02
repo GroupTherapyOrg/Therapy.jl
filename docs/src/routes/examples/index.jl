@@ -139,19 +139,51 @@ using WasmMakie: lines!, scatter!, barplot!, heatmap!
     n_pts, set_n_pts = create_signal(Int64(12))
     shift, set_shift = create_signal(Int64(0))
 
-    create_effect(() -> begin
-        fig = WM.Figure(size = (1000.0, 560.0))
-        ax_ln = WM.Axis(fig[1, 1]; title = "lines!", subtitle = "freq + n_pts")
-        ax_sc = WM.Axis(fig[1, 2]; title = "scatter!", subtitle = "n_pts")
-        ax_bp = WM.Axis(fig[2, 1]; title = "barplot!", subtitle = "shift")
-        ax_hm = WM.Axis(fig[2, 2]; title = "heatmap!", subtitle = "freq + shift")
-        # Populate subplots and replay in WasmGC ...
-        WM.render!(fig, WM.WasmCtx())
-    end)
+    create_effect(
+        () -> begin
+            f = Float64(freq())
+            n = n_pts()
+            sh = shift()
+            phase = Float64(sh) * 0.5
+
+            fig = WM.Figure(size = (1000.0, 560.0))
+
+            ax_ln = WM.Axis(fig[1, 1]; title = "lines!", subtitle = "freq + n_pts")
+            xs = [Float64(i) / Float64(n * 12) * 6.28318 for i in 1:(n * 12)]
+            ys = [sin(x * f) for x in xs]
+            lines!(ax_ln, xs, ys; color = :blue, linewidth = 2.0)
+
+            ax_sc = WM.Axis(fig[1, 2]; title = "scatter!", subtitle = "n_pts")
+            sx = [Float64(i) for i in 1:n]
+            sy = [cos(Float64(i) * 0.6) * 4.0 + 5.0 for i in 1:n]
+            scatter!(ax_sc, sx, sy; color = :red, markersize = 8.0)
+
+            ax_bp = WM.Axis(fig[2, 1]; title = "barplot!", subtitle = "shift")
+            base = Float64[3.0, 7.0, 2.0, 5.0, 8.0, 4.0, 6.0]
+            nb = length(base)
+            hs = [base[mod(k - 1 + sh, nb) + 1] for k in 1:nb]
+            barplot!(ax_bp, Float64[1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0], hs; color = :green)
+
+            ax_hm = WM.Axis(fig[2, 2]; title = "heatmap!", subtitle = "freq + shift")
+            vals = Float64[]
+            for col in 0:11
+                for row in 0:19
+                    x = Float64(row) / 20.0 * 6.28318
+                    y = Float64(col) / 12.0 * 6.28318
+                    push!(vals, sin(x * f + phase) * cos(y * f))
+                end
+            end
+            heatmap!(ax_hm, 20, 12, vals)
+
+            WM.render!(fig, WM.WasmCtx())
+        end,
+    )
 
     return Div(
         Canvas(:width => 1000, :height => 560),
-        Button(:on_click => () -> set_freq(freq() + Int64(1)), "+"),
+        Button(:on_click => () -> set_freq(freq() + Int64(1)), "freq +"),
+        Button(:on_click => () -> set_n_pts(n_pts() + Int64(4)), "points +"),
+        Button(:on_click => () -> set_shift(shift() + Int64(1)), "shift +"),
     )
 end""",
             ),
@@ -174,11 +206,18 @@ end""",
     n, set_n = create_signal(n_init)
     show_code, set_show_code = create_signal(1)
 
-    tri_sum = create_memo(() -> begin
-        k = n(); s = Int64(0); i = Int64(1)
-        while i <= k; s = s + i; i = i + Int64(1); end
-        s
-    end)
+    tri_sum = create_memo(
+        () -> begin
+            k = n()
+            s = Int64(0)
+            i = Int64(1)
+            while i <= k
+                s = s + i
+                i = i + Int64(1)
+            end
+            s
+        end,
+    )
 
     return Div(
         Input(:type => "range", :min => "1", :max => "50", :value => n, :on_input => set_n),
@@ -207,7 +246,13 @@ end""";
                 """@island function InteractiveCounter(; initial::Int = 0)
     count, set_count = create_signal(initial)
     doubled = create_memo(() -> count() * 2)
-    create_effect(() -> js("console.log('count:', \\\$1, 'doubled:', \\\$2)", count(), doubled()))
+    create_effect(
+        () -> js(
+            "console.log('count:', \\\$1, 'doubled:', \\\$2)",
+            count(),
+            doubled(),
+        ),
+    )
 
     return Div(
         Button(:on_click => () -> set_count(count() - 1), "-"),
@@ -240,11 +285,17 @@ end""",
     is_dark, set_dark = dark_mode
     js("if(document.documentElement.classList.contains('dark'))\\\$1(1)", set_dark)
 
-    return Button(:on_click => () -> begin
-        set_dark(1 - is_dark())
-        js("document.documentElement.classList.toggle('dark')")
-        js("localStorage.setItem('therapy-theme', ...)")
-    end, "Toggle")
+    return Button(
+        :on_click =>
+            () -> begin
+                set_dark(1 - is_dark())
+                js("document.documentElement.classList.toggle('dark')")
+                js(
+                    "localStorage.setItem('therapy-theme', document.documentElement.classList.contains('dark') ? 'dark' : 'light')",
+                )
+            end,
+        "Toggle",
+    )
 end""";
                 secondary_badge = true,
             ),
@@ -269,25 +320,29 @@ end""";
     visible_count, set_visible_count = create_signal(visible_init)
     total_count, _ = create_signal(length(items_data))
 
-    visible_items = create_memo(() -> begin
-        q = lowercase(query())
-        n = visible_count()
-        filtered = String[]
-        for i in 1:length(items_data)
-            if length(q) == 0 || startswith(lowercase(items_data[i]), q)
-                push!(filtered, items_data[i])
+    visible_items = create_memo(
+        () -> begin
+            q = lowercase(query())
+            n = visible_count()
+            filtered = String[]
+            for i in 1:length(items_data)
+                if length(q) == 0 || startswith(lowercase(items_data[i]), q)
+                    push!(filtered, items_data[i])
+                end
             end
-        end
-        result = String[]
-        for i in 1:min(n, length(filtered))
-            push!(result, filtered[i])
-        end
-        result
-    end)
+            result = String[]
+            for i in 1:min(n, length(filtered))
+                push!(result, filtered[i])
+            end
+            result
+        end,
+    )
 
     return Div(
         Input(:type => "text", :on_input => set_query),
-        For(visible_items) do item; Div(item); end,
+        For(visible_items) do item
+            Div(item)
+        end,
         Show(() -> visible_count() < total_count()) do
             Button(:on_click => () -> set_visible_count(visible_count() + 12), "show more")
         end,
@@ -311,18 +366,22 @@ end""",
     remaining, set_remaining = create_signal(length(items_data))
     total, _ = create_signal(length(items_data))
 
-    visible = create_memo(() -> begin
-        n = remaining()
-        result = String[]
-        for i in 1:min(n, length(items_data))
-            push!(result, items_data[i])
-        end
-        result
-    end)
+    visible = create_memo(
+        () -> begin
+            n = remaining()
+            result = String[]
+            for i in 1:min(n, length(items_data))
+                push!(result, items_data[i])
+            end
+            result
+        end,
+    )
 
     return Div(
         Span(remaining, " / \$(length(items_data))"),
-        For(visible) do item; Div(Span(item)); end,
+        For(visible) do item
+            Div(Span(item))
+        end,
         Show(() -> remaining() > 0) do
             Button(:on_click => () -> set_remaining(remaining() - 1), "Remove last")
         end,
@@ -373,7 +432,9 @@ end""",
                 """@island function MountDemo()
     count, set_count = create_signal(0)
     on_mount(() -> js("console.log('on_mount: I ran once!')"))
-    create_effect(() -> js("console.log('create_effect: count is', \\\$1)", count()))
+    create_effect(
+        () -> js("console.log('create_effect: count is', \\\$1)", count()),
+    )
 
     return Div(
         Button(:on_click => () -> set_count(count() + 1), "Click me"),
@@ -394,18 +455,32 @@ end""";
                 """@island function BatchDemo()
     a, set_a = create_signal(0)
     b, set_b = create_signal(0)
-    create_effect(() -> js("console.log('effect: a=', \\\$1, 'b=', \\\$2)", a(), b()))
+    create_effect(
+        () -> js(
+            "console.log('effect: a=', \\\$1, 'b=', \\\$2)",
+            a(),
+            b(),
+        ),
+    )
 
     return Div(
         P("a=", Span(a), "  b=", Span(b)),
-        Button(:on_click => () -> begin
-            set_a(a() + 1)
-            set_b(b() + 10)
-        end, "Increment both"),
-        Button(:on_click => () -> begin
-            set_a(0)
-            set_b(0)
-        end, "Reset"),
+        Button(
+            :on_click =>
+                () -> begin
+                    set_a(a() + 1)
+                    set_b(b() + 10)
+                end,
+            "Increment both",
+        ),
+        Button(
+            :on_click =>
+                () -> begin
+                    set_a(0)
+                    set_b(0)
+                end,
+            "Reset",
+        ),
     )
 end""",
             ),
@@ -427,12 +502,20 @@ end""",
                 ),
                 SignalTypesDemo(),
                 """@island function SignalTypesDemo()
-    count, set_count = create_signal(0)        # Int64   -> i64
-    active, set_active = create_signal(false)  # Bool    -> i32
-    temp, set_temp = create_signal(98.6)       # Float64 -> f64
-    name, set_name = create_signal("")         # String  -> WasmGC ref
+    count, set_count = create_signal(0)       # Int64   -> i64
+    active, set_active = create_signal(false) # Bool    -> i32
+    temp, set_temp = create_signal(98.6)      # Float64 -> f64
+    name, set_name = create_signal("")        # String  -> WasmGC ref
 
-    create_effect(() -> js("console.log('signals:', \\\$1, \\\$2, \\\$3, \\\$4)", count(), active(), temp(), name()))
+    create_effect(
+        () -> js(
+            "console.log('signals:', \\\$1, \\\$2, \\\$3, \\\$4)",
+            count(),
+            active(),
+            temp(),
+            name(),
+        ),
+    )
 
     return Div(
         Button(:on_click => () -> set_count(count() + 1), "+"),
@@ -460,28 +543,74 @@ end""";
                 DataTable(),
                 """# Tier 1: SSR prepares column vectors with full Julia access
 function DataTable()
-    names = ["Alice", "Bob", "Carol", ...]
-    ages = ["28", "35", "42", ...]
-    scores = ["95.2", "87.1", "91.8", ...]
-    cities = ["Portland", "Austin", "Denver", ...]
-    return DataExplorer(col_names = names, col_ages = ages, col_scores = scores, col_cities = cities)
+    names = ["Alice", "Bob", "Carol", "Dave", "Eve", "Frank"]
+    ages = ["28", "35", "42", "23", "31", "45"]
+    scores = ["95.2", "87.1", "91.8", "78.4", "93.6", "82.3"]
+    cities = ["Portland", "Austin", "Denver", "Seattle", "Boston", "Chicago"]
+    return DataExplorer(
+        col_names = names,
+        col_ages = ages,
+        col_scores = scores,
+        col_cities = cities,
+    )
 end
 
 # Tier 2: @island sorts and paginates indices inside WasmGC
-@island function DataExplorer(; col_names::Vector{String} = String[], ...)
+@island function DataExplorer(;
+    col_names::Vector{String} = String[],
+    col_ages::Vector{String} = String[],
+    col_scores::Vector{String} = String[],
+    col_cities::Vector{String} = String[],
+)
     visible_count, set_visible_count = create_signal(10)
     sort_col, set_sort_col = create_signal(0)
 
-    visible_indices = create_memo(() -> begin
-        # Sort indices by selected column using isless(...) and take first N
-        ...
-    end)
+    visible_indices = create_memo(
+        () -> begin
+            c = sort_col()
+            n = visible_count()
+            indices = Int64[Int64(i) for i in 1:length(col_names)]
+            col = c == 2 || c == -2 ?
+                col_ages :
+                c == 3 || c == -3 ? col_scores : c == 4 || c == -4 ? col_cities : col_names
+            if c != 0
+                for ii in 2:length(indices)
+                    key_idx = indices[ii]
+                    jj = ii - 1
+                    while jj >= 1
+                        ordered = c > 0 ?
+                            isless(col[indices[jj]], col[key_idx]) :
+                            isless(col[key_idx], col[indices[jj]])
+                        ordered && break
+                        indices[jj + 1] = indices[jj]
+                        jj -= 1
+                    end
+                    indices[jj + 1] = key_idx
+                end
+            end
+            indices[1:min(n, length(indices))]
+        end,
+    )
+
+    toggle_sort(col_id::Int) = set_sort_col(sort_col() == col_id ? -col_id : col_id)
 
     return Div(Table(
-        Thead(Tr(Th(:on_click => sort_by_name, "Name"), ...)),
-        Tbody(For(visible_indices) do idx
-            Tr(Td(col_names[idx]), Td(col_ages[idx]), Td(col_scores[idx]), Td(col_cities[idx]))
-        end),
+        Thead(Tr(
+            Th(:on_click => () -> toggle_sort(1), "Name"),
+            Th(:on_click => () -> toggle_sort(2), "Age"),
+            Th(:on_click => () -> toggle_sort(3), "Score"),
+            Th(:on_click => () -> toggle_sort(4), "City"),
+        )),
+        Tbody(
+            For(visible_indices) do idx
+                Tr(
+                    Td(col_names[idx]),
+                    Td(col_ages[idx]),
+                    Td(col_scores[idx]),
+                    Td(col_cities[idx]),
+                )
+            end,
+        ),
     ))
 end""",
             ),

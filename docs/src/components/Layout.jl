@@ -9,6 +9,7 @@ const _NAV_ITEMS = [
     ("getting-started", "Getting Started"),
     ("api", "API"),
     ("examples", "Examples"),
+    ("benchmarks", "Benchmarks"),
 ]
 
 const _THERAPY_MARK = """<svg class="w-7 h-7 shrink-0" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img" aria-hidden="true"><circle cx="71" cy="27" r="11.5" fill="#FBF8F1" stroke="#211C16" stroke-width="5"/><path d="M21 67 A26 26 0 0 1 73 67 Z" fill="#4aa34e" stroke="#211C16" stroke-width="5" stroke-linejoin="round"/><rect x="13" y="63" width="74" height="18" rx="9" fill="#FBF8F1" stroke="#211C16" stroke-width="5"/></svg>"""

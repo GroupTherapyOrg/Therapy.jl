@@ -29,12 +29,38 @@ end
 end
 
 """
+Callable getter returned by create_memo during normal runtime / SSR execution.
+Struct-based (matching SignalGetter and MemoAnalysisGetter) so SSR can reliably
+distinguish reactive memo children from plain functions.
+"""
+struct MemoGetter
+    memo::Memo
+end
+
+function (g::MemoGetter)()
+    memo = g.memo
+    # Track if we're inside an effect
+    effect = current_effect()
+    if effect !== nothing
+        push!(memo.subscribers, effect)
+        push!(effect.dependencies, memo)
+    end
+
+    # Recompute if dirty
+    if memo.dirty
+        recompute_memo!(memo)
+    end
+
+    return memo.value
+end
+
+"""
     create_memo(fn::Function) -> getter
 
 Create a memoized computation that automatically tracks dependencies
 and caches its result.
 
-Returns a getter function that returns the cached value.
+Returns a callable getter that returns the cached value.
 The value is only recomputed when dependencies change.
 
 # Examples
@@ -110,22 +136,7 @@ function create_memo(fn::Function)
         push!(signal.subscribers, MemoSubscriber(memo))
     end
 
-    # Return a getter function
-    return function ()
-        # Track if we're inside an effect
-        effect = current_effect()
-        if effect !== nothing
-            push!(memo.subscribers, effect)
-            push!(effect.dependencies, memo)
-        end
-
-        # Recompute if dirty
-        if memo.dirty
-            recompute_memo!(memo)
-        end
-
-        return memo.value
-    end
+    return MemoGetter(memo)
 end
 
 """

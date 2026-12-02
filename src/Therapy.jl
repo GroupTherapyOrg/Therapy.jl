@@ -51,7 +51,15 @@ include("SSG/StaticSite.jl")
 include("App/App.jl")
 
 # Exports - Reactivity
-export create_signal, create_effect, create_memo, create_selector, on_mount, batch, dispose!, js, set_shared!
+export create_signal,
+    create_effect,
+    create_memo,
+    create_selector,
+    on_mount,
+    batch,
+    dispose!,
+    js,
+    set_shared!
 export register_canvas_provider!, active_canvas_provider, CanvasProvider
 export create_compilable_signal, CompilableSignal, CompilableSetter
 export BindBool, BindClass, BindModal, ShowDescendants
@@ -168,7 +176,7 @@ export SiteConfig, PageRoute, BuildResult, build_static_site
 
 # Exports - App Framework
 export App, InteractiveComponent
-export dev, build, run
+export dev, build, preview, run
 
 # Module initialization
 function __init__() end

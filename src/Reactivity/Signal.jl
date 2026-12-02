@@ -440,12 +440,15 @@ struct BindClass
     off_class::String
 end
 
-BindClass(selector::SignalSelector, key, on_class::String) =
-    BindClass(selector, key, on_class, "")
+BindClass(selector::SignalSelector, key, on_class::String) = BindClass(
+    selector,
+    key,
+    on_class,
+    "",
+)
 
 function Base.string(b::BindClass)::String
     return b.selector(b.key) ? b.on_class : b.off_class
 end
 
 Base.print(io::IO, b::BindClass) = print(io, string(b))
-

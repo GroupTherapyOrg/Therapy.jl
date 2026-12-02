@@ -154,16 +154,23 @@ When items signal/memo changes, the For container re-renders its children.
 """
 struct AnalyzedFor
     id::Int
-    target_hk::Int                # Hydration key of the For container (parent element)
-    items_type::Symbol            # :signal, :memo, or :static
-    signal_id::UInt64             # Signal ID (if items_type == :signal), 0 otherwise
-    memo_idx::Int                 # Memo index (if items_type == :memo), -1 otherwise
-    render_fn::Function           # The render function (item[, index] -> VNode)
+    target_hk::Int                   # Hydration key of the For container (parent element)
+    items_type::Symbol               # :signal, :memo, or :static
+    signal_id::UInt64                # Signal ID (if items_type == :signal), 0 otherwise
+    memo_idx::Int                    # Memo index (if items_type == :memo), -1 otherwise
+    render_fn::Function              # The render function (item[, index] -> VNode)
     key_fn::Union{Function, Nothing} # Optional key extraction function
 end
 
-AnalyzedFor(id, target_hk, items_type, signal_id, memo_idx, render_fn) =
-    AnalyzedFor(id, target_hk, items_type, signal_id, memo_idx, render_fn, nothing)
+AnalyzedFor(id, target_hk, items_type, signal_id, memo_idx, render_fn) = AnalyzedFor(
+    id,
+    target_hk,
+    items_type,
+    signal_id,
+    memo_idx,
+    render_fn,
+    nothing,
+)
 
 """
 Represents a DOM binding where a memo value is displayed.
@@ -533,6 +540,7 @@ function analyze_vnode!(
     end
 
     # Check children for signal bindings and nested nodes
+    has_siblings = length(node.children) > 1
     for child in node.children
         if child isa VNode
             analyze_vnode!(
@@ -612,17 +620,28 @@ function analyze_vnode!(
                 hk,
             )
         elseif child isa MemoAnalysisGetter
-            # Memo bound to text content
+            # Memo bound to text content; matches SSR's dedicated <span> wrapper when siblings exist
+            target_hk = if has_siblings
+                hk_counter[] += 1
+                hk_counter[]
+            else
+                hk
+            end
             memo_idx = get(memo_getter_map, child, nothing)
             if memo_idx !== nothing
-                push!(memo_bindings, AnalyzedMemoBinding(memo_idx, hk, nothing))
+                push!(memo_bindings, AnalyzedMemoBinding(memo_idx, target_hk, nothing))
             end
         elseif is_signal_getter(child)
-            # Check if it's a signal getter (use local getter_map, not global)
+            # Signal bound to text content; matches SSR's dedicated <span> wrapper when siblings exist
+            target_hk = if has_siblings && child isa SignalGetter
+                hk_counter[] += 1
+                hk_counter[]
+            else
+                hk
+            end
             signal_id = get(getter_map, child, nothing)
             if signal_id !== nothing
-                # Signal bound to text content - bind to this element's hk
-                push!(bindings, AnalyzedBinding(signal_id, hk, nothing))
+                push!(bindings, AnalyzedBinding(signal_id, target_hk, nothing))
             end
         elseif child isa ComponentInstance
             rendered = render_component(child)
@@ -949,7 +968,15 @@ function analyze_vnode!(
     for_counter[] += 1
     push!(
         for_nodes,
-        AnalyzedFor(for_counter[], parent_hk, items_type, signal_id, memo_idx, node.render, node.key),
+        AnalyzedFor(
+            for_counter[],
+            parent_hk,
+            items_type,
+            signal_id,
+            memo_idx,
+            node.render,
+            node.key,
+        ),
     )
 end
 

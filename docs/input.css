@@ -575,6 +575,37 @@
     overflow-wrap: normal;
     word-break: normal;
   }
+  .tv-table tr.tv-row-highlight {
+    background: var(--accent-soft);
+  }
+  .tv-table tr.tv-row-highlight:hover {
+    background: var(--accent-soft);
+  }
+  .tv-heat-best {
+    background: rgba(28, 115, 34, 0.11);
+    color: var(--text);
+    font-weight: 600;
+  }
+  .tv-heat-mid {
+    background: rgba(52, 84, 196, 0.07);
+    color: var(--text-2);
+  }
+  .tv-heat-slow {
+    background: rgba(196, 54, 45, 0.09);
+    color: var(--text-2);
+  }
+  .dark .tv-heat-best {
+    background: rgba(74, 208, 93, 0.15);
+    color: var(--text);
+  }
+  .dark .tv-heat-mid {
+    background: rgba(133, 162, 255, 0.11);
+    color: var(--text-2);
+  }
+  .dark .tv-heat-slow {
+    background: rgba(240, 134, 125, 0.14);
+    color: var(--text-2);
+  }
 
   .tv-plot-canvas canvas {
     width: 100%;

@@ -123,7 +123,7 @@ let API_FILTER_JS = """<script data-therapy-rerun>(function(){
                         Span(
                             :id => "api-filter-count",
                             :class => "shrink-0 text-xs font-mono tv-muted",
-                            "27 entries",
+                            "29 entries",
                         ),
                     ),
                 ),
@@ -150,12 +150,12 @@ let API_FILTER_JS = """<script data-therapy-rerun>(function(){
                             " lowered directly to WasmGC types.",
                         ),
                         """# Primitive signals compile to Wasm globals
-count, set_count = create_signal(0)       # Int64 -> i64
-active, set_active = create_signal(true)  # Bool  -> i32
-temp, set_temp = create_signal(98.6)      # Float64 -> f64
+count, set_count = create_signal(0)      # Int64 -> i64
+active, set_active = create_signal(true) # Bool  -> i32
+temp, set_temp = create_signal(98.6)     # Float64 -> f64
 
 # Heap signals compile to WasmGC references
-query, set_query = create_signal("")      # String -> WasmGC ref""",
+query, set_query = create_signal("") # String -> WasmGC ref""",
                     ),
                     api_entry(
                         "create_effect(() -> ...)",
@@ -188,16 +188,18 @@ query, set_query = create_signal("")      # String -> WasmGC ref""",
 doubled = create_memo(() -> count() * 2)
 
 # Vector{String} memo cached as a WasmGC ref
-filtered = create_memo(() -> begin
-    q = lowercase(query())
-    result = String[]
-    for i in 1:length(items)
-        if startswith(lowercase(items[i]), q)
-            push!(result, items[i])
+filtered = create_memo(
+    () -> begin
+        q = lowercase(query())
+        result = String[]
+        for i in 1:length(items)
+            if startswith(lowercase(items[i]), q)
+                push!(result, items[i])
+            end
         end
-    end
-    result
-end)""",
+        result
+    end,
+)""",
                     ),
                     api_entry(
                         "batch(() -> ...)",
@@ -208,16 +210,19 @@ end)""",
                             " explicitly in timers or async callbacks.",
                         ),
                         """# Event handlers are auto-batched (dependent effects fire once)
-:on_click => () -> begin
-    set_a(a() + 1)
-    set_b(b() + 10)
-end
+:on_click =>
+    () -> begin
+        set_a(a() + 1)
+        set_b(b() + 10)
+    end
 
 # Explicit batch for timers or async callbacks
-batch(() -> begin
-    set_a(1)
-    set_b(2)
-end)""",
+batch(
+    () -> begin
+        set_a(1)
+        set_b(2)
+    end,
+)""",
                     ),
                     api_entry(
                         "on_mount(() -> ...)",
@@ -272,23 +277,41 @@ Show(() -> count() > 5) do
 end""",
                     ),
                     api_entry(
-                        "For(items) do item, idx ... end",
+                        "create_selector(signal) & BindClass(sel, key, on_cls, off_cls)",
+                        "reactivity",
+                        (
+                            "O(1) selection primitive for keyed lists. When ",
+                            c("signal"),
+                            " changes, only the previously selected row and newly selected row update their class attribute.",
+                        ),
+                        """selected, set_selected = create_signal(Int64(0))
+is_selected = create_selector(selected)
+
+Tr(
+    :class => BindClass(is_selected, row.id, "active", ""),
+    Td(A(:on_click => () -> set_selected(row.id), row.label)),
+)""",
+                    ),
+                    api_entry(
+                        "For(items; key = fn) do item ... end",
                         "control flow",
                         (
-                            "Keyed list rendering with per-item reactive owners. Reuses DOM nodes across updates and disposes removed items cleanly. Supports nested ",
-                            c("For"),
-                            " blocks for tables and grids.",
+                            "Keyed list reconciliation compiled to WasmGC. Passing ",
+                            c("key = r -> r.id"),
+                            " preserves exact DOM node identity across swaps, shuffles, updates, and removals, clones from a static ",
+                            c("<template>"),
+                            ", and delegates item event handlers automatically.",
                         ),
-                        """Ul(For(visible_items) do item
-    Li(item)
-end)
-
-# Nested For for 2D tables
-Table(Tbody(For(rows) do row
-    Tr(For(row) do cell
-        Td(cell)
-    end)
-end))""",
+                        """Table(Tbody(
+    For(rows; key = r -> r.id) do row
+        Tr(
+            :class => BindClass(is_selected, row.id, "danger", ""),
+            Td(row.id),
+            Td(A(:on_click => () -> set_selected(row.id), row.label)),
+            Td(A(:on_click => () -> remove_row(row.id), "Remove")),
+        )
+    end,
+))""",
                     ),
                 ),
                 # ── Components ──
@@ -309,18 +332,38 @@ function SummaryTable(df::DataFrame)
     cols = names(df)
     rows = [string.(collect(row)) for row in eachrow(df)]
     return Table(
-        Thead(Tr(For(cols) do col; Th(col); end)),
-        Tbody(For(rows) do row; Tr(For(row) do cell; Td(cell); end); end),
+        Thead(Tr(
+            For(cols) do col
+                Th(col)
+            end,
+        )),
+        Tbody(
+            For(rows) do row
+                Tr(
+                    For(row) do cell
+                        Td(cell)
+                    end,
+                )
+            end,
+        ),
     )
 end""",
                     ),
                     api_entry(
-                        "@island function Name(; kwargs...) ... end",
+                        "@island [hydrate = :idle | :eager | :visible] function Name(; kwargs...) ... end",
                         "macro",
                         (
-                            "Mark an interactive component for compilation to a standalone WasmGC module via WasmTarget.jl. Keyword arguments must have concrete types so they serialize cleanly as island props.",
+                            "Mark an interactive component for compilation to an external streaming WasmGC module via WasmTarget.jl. Choose ",
+                            c("hydrate = :eager"),
+                            " for immediate above-the-fold hydration, ",
+                            c(":idle"),
+                            " (default) for idle scheduling, or ",
+                            c(":visible"),
+                            " for ",
+                            c("IntersectionObserver"),
+                            " deferral.",
                         ),
-                        """@island function Counter(; initial::Int = 0)
+                        """@island hydrate = :eager function Counter(; initial::Int = 0)
     count, set_count = create_signal(initial)
     doubled = create_memo(() -> count() * 2)
     create_effect(() -> js("console.log('count:', \\\$1)", count()))
@@ -333,6 +376,36 @@ end""",
 end""",
                     ),
                     api_entry(
+                        "App(...; favicon, head_extra, prism_languages) & preview(app)",
+                        "app",
+                        (
+                            "Configure first-class ",
+                            c("<head>"),
+                            " metadata identically across ",
+                            c("dev"),
+                            ", ",
+                            c("run"),
+                            ", ",
+                            c("build"),
+                            ", and ",
+                            c("preview"),
+                            ". Use ",
+                            c("julia app.jl preview --port 4175"),
+                            " to inspect a built ",
+                            c("dist/"),
+                            " directory locally.",
+                        ),
+                        """app = App(
+    routes_dir = "src/routes",
+    components_dir = "src/components",
+    title = "My App",
+    favicon = "/favicon.svg",
+    head_extra = "<meta name=\\"theme-color\\" content=\\"#1c7322\\">",
+    prism_languages = ["julia", "bash"],
+)
+Therapy.run(app)""",
+                    ),
+                    api_entry(
                         "js(code::String, args...)",
                         "interop",
                         (
@@ -343,7 +416,11 @@ end""",
                             ", and so on. No-op during Julia SSR.",
                         ),
                         """js("document.documentElement.classList.toggle('dark')")
-js("console.log('count:', \\\$1, 'doubled:', \\\$2)", count(), doubled())
+js(
+    "console.log('count:', \\\$1, 'doubled:', \\\$2)",
+    count(),
+    doubled(),
+)
 js("localStorage.setItem('key', \\\$1)", count())""",
                     ),
                 ),
@@ -364,11 +441,9 @@ js("localStorage.setItem('key', \\\$1)", count())""",
                             ".",
                         ),
                         """# Directory structure -> URLs
-src/routes/
-  index.jl           # /
-  getting-started.jl # /getting-started/
-  examples/
-    index.jl         # /examples/""",
+src / routes / index.jl # /
+getting - started.jl    # /getting-started/
+examples / index.jl     # /examples/""",
                     ),
                     api_entry(
                         "Client Navigation (View Transitions)",
@@ -397,7 +472,9 @@ src/routes/
                         (
                             "Render an anchor tag whose active and inactive classes stay synchronized automatically across client-side navigations.",
                         ),
-                        """NavLink("/examples/", "Examples";
+                        """NavLink(
+    "/examples/",
+    "Examples";
     class = "tv-pill",
     active_class = "tv-pill-on",
     inactive_class = "",
@@ -419,8 +496,8 @@ NavLink("/", "Home"; exact = true, active_class = "tv-pill-on")""",
                             c("App"),
                             " for subpath deployments like GitHub Pages.",
                         ),
-                        """A(:href => "/Therapy.jl/examples/", "Examples")      # Soft navigation
-A(:href => "#signals", "Jump to Signals")            # Native hash scroll
+                        """A(:href => "/Therapy.jl/examples/", "Examples")                   # Soft navigation
+A(:href => "#signals", "Jump to Signals")                         # Native hash scroll
 A(:href => "https://julialang.org", :target => "_blank", "Julia") # External""",
                     ),
                 ),
@@ -442,7 +519,8 @@ A(:href => "https://julialang.org", :target => "_blank", "Julia") # External""",
                             c(":on_input"),
                             ", and friends.",
                         ),
-                        """Div(:class => "space-y-3",
+                        """Div(
+    :class => "space-y-3",
     H2("Interactive controls"),
     Button(:on_click => () -> set_count(count() + 1), "Increment"),
     Input(:type => "range", :min => "1", :max => "50", :value => n, :on_input => set_n),
@@ -556,12 +634,12 @@ app = App(middleware = [CorsMiddleware(), BearerAuthMiddleware(validate)])""",
                         (
                             "Request body extractors and JSON response builders for API handlers.",
                         ),
-                        """json_body(req)                                        # Dict or nothing
-json_body(req, MyPayload)                             # Typed struct
-text_body(req)                                        # Raw String or nothing
-form_body(req)                                        # Form Dict or nothing
-query_params(req)                                     # Dict{String, String}
-json_response(Dict("ok" => true); status = 200)       # HTTP.Response""",
+                        """json_body(req)                                  # Dict or nothing
+json_body(req, MyPayload)                       # Typed struct
+text_body(req)                                  # Raw String or nothing
+form_body(req)                                  # Form Dict or nothing
+query_params(req)                               # Dict{String, String}
+json_response(Dict("ok" => true); status = 200) # HTTP.Response""",
                     ),
                 ),
                 # ── Static Files ──
@@ -586,8 +664,12 @@ json_response(Dict("ok" => true); status = 200)       # HTTP.Response""",
                             c("build(app)"),
                             ".",
                         ),
-                        """staticfiles(app, joinpath(@__DIR__, "public"), "assets";
-    headers = ["Cache-Control" => "public, max-age=3600"])""",
+                        """staticfiles(
+    app,
+    joinpath(@__DIR__, "public"),
+    "assets";
+    headers = ["Cache-Control" => "public, max-age=3600"],
+)""",
                     ),
                     api_entry(
                         "dynamicfiles(app, folder, mountdir = \"static\"; headers, loadfile)",
@@ -597,8 +679,7 @@ json_response(Dict("ok" => true); status = 200)       # HTTP.Response""",
                             c("staticfiles"),
                             ", but re-reads file contents from disk on every request during development. Page routes always take precedence over static mounts.",
                         ),
-                        """dynamicfiles(app, "./content", "blog";
-    headers = ["Cache-Control" => "no-cache"])""",
+                        """dynamicfiles(app, "./content", "blog"; headers = ["Cache-Control" => "no-cache"])""",
                     ),
                 ),
                 # ── WebSockets ──

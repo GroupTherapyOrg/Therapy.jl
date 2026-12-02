@@ -117,7 +117,8 @@ Pkg.add("Therapy")""";
                 CodeBlock(
                     """# src/routes/index.jl
 () -> begin
-    Div(:class => "space-y-4",
+    Div(
+        :class => "space-y-4",
         H1("Hello from Julia"),
         P("Pre-rendered on the server with zero client runtime."),
         P("Use any Julia package directly inside SSR components."),
@@ -256,14 +257,22 @@ end""";
                                 ),
                             ),
                             Tr(
+                                Td(c("create_selector(sig)")),
+                                Td(
+                                    "O(1) selection primitive paired with BindClass to toggle classes on only old and new items",
+                                ),
+                            ),
+                            Tr(
                                 Td(c("Show(cond; fallback)")),
                                 Td(
                                     "Inserts or removes DOM branches with automatic cleanup",
                                 ),
                             ),
                             Tr(
-                                Td(c("For(items)")),
-                                Td("Keyed list rendering with per-item owner disposal"),
+                                Td(c("For(items; key = fn)")),
+                                Td(
+                                    "Keyed list reconciliation with strict DOM node reuse and delegated item events",
+                                ),
                             ),
                         ),
                     ),
@@ -299,9 +308,14 @@ end""";
                 ),
                 CodeBlock(
                     """# Layout.jl: header persists while #page-content swaps on soft navigation
-Header(Symbol("data-transition-persist") => "docs-header",
-    NavLink("/getting-started/", "Getting Started";
-        class = "tv-pill", active_class = "tv-pill-on"),
+Header(
+    Symbol("data-transition-persist") => "docs-header",
+    NavLink(
+        "/getting-started/",
+        "Getting Started";
+        class = "tv-pill",
+        active_class = "tv-pill-on",
+    ),
     DarkModeToggle(),
 )
 MainEl(:id => "page-content", content)""";
@@ -397,9 +411,25 @@ js("localStorage.setItem('count', \\\$1)", count())""";
                                     "Standalone interactive web app",
                                 )),
                                 Td(
-                                    "Outputs HTML, CSS, and compiled WasmGC ",
-                                    c("@island"),
+                                    "Outputs HTML, CSS, and external streaming ",
+                                    c(".wasm"),
                                     " modules for full client-side interactivity with zero Julia server, ready for GitHub Pages, Netlify, or any CDN.",
+                                ),
+                            ),
+                            Tr(
+                                Td(c("preview")),
+                                Td(Strong(
+                                    :class => "text-[var(--text)]",
+                                    "Static build preview server",
+                                )),
+                                Td(
+                                    "Serves the built ",
+                                    c("dist/"),
+                                    " directory locally in pure Julia with proper ",
+                                    c("application/wasm"),
+                                    " MIME types and ",
+                                    c("base_path"),
+                                    " support.",
                                 ),
                             ),
                         ),
@@ -407,13 +437,16 @@ js("localStorage.setItem('count', \\\$1)", count())""";
                 ),
                 CodeBlock(
                     """# Development server with surgical HMR
-julia --project=. app.jl dev
+julia --project=. app.jl dev --port 8080
 
 # Full-stack Julia server (SSR + API routes + WebSockets)
-julia --project=. app.jl run
+julia --project=. app.jl run --port 8080
 
 # Build standalone interactive web app (optimized WasmGC bundles via wasm-opt by default)
 julia --project=. app.jl build
+
+# Preview the built dist/ output locally with full .wasm streaming
+julia --project=. app.jl preview --port 4175
 
 # Skip wasm-opt for faster local builds
 julia --project=. app.jl build --no-optim""";
@@ -425,6 +458,11 @@ julia --project=. app.jl build --no-optim""";
                         :href => docs_href("/examples/"),
                         :class => "tv-pill tv-pill-accent",
                         "Explore Live Examples",
+                    ),
+                    A(
+                        :href => docs_href("/benchmarks/"),
+                        :class => "tv-pill",
+                        "View Benchmarks",
                     ),
                     A(
                         :href => docs_href("/api/"),

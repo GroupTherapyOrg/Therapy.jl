@@ -107,6 +107,10 @@ function render_to_string(node, ctx::SSRContext)::String
     return String(take!(io))
 end
 
+@inline _is_reactive_text_child(child) = child isa SignalGetter ||
+    child isa MemoAnalysisGetter ||
+    child isa MemoGetter
+
 """
 Internal: Render a node to the IO buffer.
 """
@@ -137,9 +141,18 @@ function render_html!(io::IO, node::VNode, ctx::SSRContext)
             ctx.in_raw_text_element = true
         end
 
-        # Render children
+        # Render children; wrap non-sole reactive signal/memo children in a dedicated
+        # <span> with its own data-hk so hydration updates never clobber sibling text.
+        has_siblings = length(node.children) > 1
         for child in node.children
-            render_html!(io, child, ctx)
+            if has_siblings && !ctx.in_for_node && _is_reactive_text_child(child)
+                child_hk = next_hydration_key!(ctx)
+                print(io, "<span data-hk=\"", child_hk, "\">")
+                render_html!(io, child, ctx)
+                print(io, "</span>")
+            else
+                render_html!(io, child, ctx)
+            end
         end
 
         # Restore raw text state
@@ -197,6 +210,10 @@ function render_html!(io::IO, node::IslandVNode, ctx::SSRContext)
     # The therapy-island element marks the hydration boundary
     name = lowercase(string(node.name))
     print(io, "<therapy-island data-component=\"", name, "\"")
+
+    if node.hydrate !== :idle
+        print(io, " data-hydrate=\"", string(node.hydrate), "\"")
+    end
 
     # Serialize props as data-props JSON attribute for hydration
     if !isempty(node.props)
@@ -280,6 +297,12 @@ function render_html!(io::IO, node::MemoAnalysisGetter, ctx::SSRContext)
     render_html!(io, result, ctx)
 end
 
+function render_html!(io::IO, node::MemoGetter, ctx::SSRContext)
+    # Call runtime memo getter and render its cached value
+    result = node()
+    render_html!(io, result, ctx)
+end
+
 function render_html!(io::IO, node::SignalSetter, ctx::SSRContext)
     # Setters shouldn't be rendered as content, but handle gracefully
     # This shouldn't normally happen in well-formed templates
@@ -295,7 +318,8 @@ function render_html!(io::IO, node::ForNode, ctx::SSRContext)
     # Get the items (could be a signal/memo getter, function, or a vector)
     items = if node.items isa Function ||
             node.items isa SignalGetter ||
-            node.items isa MemoAnalysisGetter
+            node.items isa MemoAnalysisGetter ||
+            node.items isa MemoGetter
         node.items()
     else
         node.items
@@ -458,7 +482,10 @@ function render_props!(io::IO, props::Dict{Symbol, Any}, ctx::SSRContext)
             end
         elseif value !== nothing && value !== false
             attr_name = replace(string(key), "_" => "-")
-            if value isa Function || value isa SignalGetter || value isa MemoAnalysisGetter
+            if value isa Function ||
+                    value isa SignalGetter ||
+                    value isa MemoAnalysisGetter ||
+                    value isa MemoGetter
                 # Call signal/memo getters to render their current value
                 print(io, " ", attr_name, "=\"", escape_html(string(value())), "\"")
             else

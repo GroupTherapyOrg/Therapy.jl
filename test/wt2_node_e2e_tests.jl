@@ -19,13 +19,11 @@ using Therapy
 
 @island function WT2BindBoolDemo()
     pressed, set_pressed = create_signal(false)
-    Div(
-        Button(
-            :on_click => () -> set_pressed(!pressed()),
-            Symbol("data-state") => BindBool(pressed, "off", "on"),
-            "Toggle",
-        ),
-    )
+    Div(Button(
+        :on_click => () -> set_pressed(!pressed()),
+        Symbol("data-state") => BindBool(pressed, "off", "on"),
+        "Toggle",
+    ))
 end
 
 @island function WT2FloatList(; scale::Int = 1)
@@ -66,15 +64,15 @@ end
             include(joinpath(docs_components, "InteractiveCounter.jl"))
         end
         for f in [
-            "ShowDemo.jl",
-            "BatchDemo.jl",
-            "MountDemo.jl",
-            "SignalTypesDemo.jl",
-            "DarkModeToggle.jl",
-            "TodoDemo.jl",
-            "SearchDemo.jl",
-            "DataTable.jl",
-        ]
+                "ShowDemo.jl",
+                "BatchDemo.jl",
+                "MountDemo.jl",
+                "SignalTypesDemo.jl",
+                "DarkModeToggle.jl",
+                "TodoDemo.jl",
+                "SearchDemo.jl",
+                "DataTable.jl",
+            ]
             include(joinpath(docs_components, f))
         end
 
@@ -84,7 +82,11 @@ end
         table_html = render_to_string(DataTable())
 
         islands = [
-            ("InteractiveCounter", :InteractiveCounter, render_to_string(InteractiveCounter(initial = 5))),
+            (
+                "InteractiveCounter",
+                :InteractiveCounter,
+                render_to_string(InteractiveCounter(initial = 5)),
+            ),
             ("ShowDemo", :ShowDemo, render_to_string(ShowDemo())),
             ("BatchDemo", :BatchDemo, render_to_string(BatchDemo())),
             ("MountDemo", :MountDemo, render_to_string(MountDemo())),

@@ -2600,4 +2600,6 @@ end
 end
 
 include("wt2_node_e2e_tests.jl")
+include("test_keyed_for_fuzz.jl")
+include("test_adversarial_islands.jl")
 include("test_aqua.jl")
