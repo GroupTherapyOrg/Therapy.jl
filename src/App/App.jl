@@ -57,6 +57,7 @@ mutable struct App
     output_dir::String
     tailwind::Bool
     dark_mode::Bool
+    view_transitions::Bool # Enable Astro-style View Transitions & soft navigation (opt out via view_transitions=false)
     base_path::String # Base path for deployment (e.g., "/Therapy.jl" for GitHub Pages)
     middleware::Vector{Function} # Application-level middleware (Oxygen pattern)
     # Optional directory of pre-baked @island WASM/JS bundles. When set
@@ -78,6 +79,7 @@ mutable struct App
         output_dir::String = "dist",
         tailwind::Bool = true,
         dark_mode::Bool = true,
+        view_transitions::Bool = true,
         base_path::String = "",
         middleware::Vector = Function[],
         prebaked_dir::Union{Nothing, String} = nothing,
@@ -107,6 +109,7 @@ mutable struct App
             output_dir,
             tailwind,
             dark_mode,
+            view_transitions,
             rstrip(base_path, '/'),
             Function[mw for mw in middleware],
             prebaked_dir,
@@ -748,10 +751,31 @@ $(all_js)
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>$(page_title)</title>
+"""
+
+    if app.dark_mode
+        html *= """
     <script>
-    (function(){var bp=document.documentElement.getAttribute('data-base-path')||'';var sk=bp?'therapy-theme:'+bp:'therapy-theme';var t=localStorage.getItem(sk);if(!t)t=window.matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light';if(t==='dark')document.documentElement.classList.add('dark');})();
+        (function() {
+            try {
+                var bp = document.documentElement.getAttribute('data-base-path') || '';
+                var sk = bp ? 'therapy-theme:' + bp : 'therapy-theme';
+                var tk = bp ? 'suite-active-theme:' + bp : 'suite-active-theme';
+                var s = localStorage.getItem(sk);
+                var isDark = s === 'dark' || (!s && window.matchMedia('(prefers-color-scheme: dark)').matches);
+                if (isDark) {
+                    document.documentElement.classList.add('dark');
+                }
+                document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
+                var t = localStorage.getItem(tk);
+                if (t && t !== 'default') {
+                    document.documentElement.setAttribute('data-theme', t);
+                }
+            } catch (e) {}
+        })();
     </script>
 """
+    end
 
     if app.tailwind
         if app._tailwind_css_built
@@ -792,33 +816,10 @@ $(all_js)
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/themes/prism-tomorrow.min.css">
     <style>
         html { scroll-behavior: smooth; }
+        @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+        h2[id], h3[id], section[id] { scroll-margin-top: 5.5rem; }
         pre code { font-family: 'JuliaMono', 'Fira Code', 'JetBrains Mono', monospace; }
     </style>
-"""
-
-    if app.dark_mode
-        html *= """
-    <script>
-        (function() {
-            try {
-                var bp = document.documentElement.getAttribute('data-base-path') || '';
-                var sk = bp ? 'therapy-theme:' + bp : 'therapy-theme';
-                var tk = bp ? 'suite-active-theme:' + bp : 'suite-active-theme';
-                var s = localStorage.getItem(sk);
-                if (s === 'dark' || (!s && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
-                    document.documentElement.classList.add('dark');
-                }
-                var t = localStorage.getItem(tk);
-                if (t && t !== 'default') {
-                    document.documentElement.setAttribute('data-theme', t);
-                }
-            } catch (e) {}
-        })();
-    </script>
-"""
-    end
-
-    html *= """
 </head>
 <body class="antialiased">
 <div id="therapy-content">
@@ -826,6 +827,7 @@ $(content)
 </div>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/prism.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-julia.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-bash.min.js"></script>
 """
 
     if !isempty(all_js)
@@ -838,16 +840,18 @@ $(all_js)
 """
     end
 
-    # Include client-side router script for SPA navigation
-    # Works for both dev server (partial responses) and static builds (extracts from full page)
+    # Include client-side router script for View Transitions / soft navigation
+    # Enabled by default; opt out via App(view_transitions = false) or per-link data-therapy-reload.
     # IMPORTANT: Only use base_path in build mode. In dev mode, use empty string so
     # relative paths like "./book/" resolve correctly to "/book/" (not "/Therapy.jl/book/")
-    router_base_path = for_build ? app.base_path : ""
-    router_js = render_to_string(client_router_script(
-        content_selector = "#page-content",
-        base_path = router_base_path,
-    ))
-    html *= router_js
+    if app.view_transitions
+        router_base_path = for_build ? app.base_path : ""
+        router_js = render_to_string(client_router_script(
+            content_selector = "#page-content",
+            base_path = router_base_path,
+        ))
+        html *= router_js
+    end
 
     # Include WebSocket client script only for live dev server (not static SSG builds,
     # where no /ws endpoint exists and reconnect loops would spam browser console 404s)
@@ -1272,12 +1276,15 @@ end
 # =============================================================================
 
 """
-    build(app::App)
+    build(app::App; optimize_wasm::Bool = true)
 
-Build static site from a Therapy.jl application.
+Build a standalone interactive web app (HTML, CSS, and compiled WasmGC `@island`
+modules) from a Therapy.jl application. Optimizes WasmGC bundles with Binaryen
+`wasm-opt` by default; pass `optimize_wasm = false` (or `--no-optim` on the CLI)
+to skip optimization for faster local builds.
 """
-function build(app::App; optimize_wasm::Bool = false)
-    println("\n━━━ Therapy.jl Static Build ━━━")
+function build(app::App; optimize_wasm::Bool = true)
+    println("\n━━━ Therapy.jl Standalone Build ━━━")
     println("Output: $(app.output_dir)")
 
     # Load app
@@ -1462,23 +1469,33 @@ end
 # CLI Entry Point
 # =============================================================================
 
+# Resolve whether a CLI build/run invocation should run wasm-opt.
+# `build` optimizes by default; `--no-optim` opts out; `--optim` is accepted as a no-op.
+_cli_build_optimize(args::AbstractVector{<:AbstractString}) = !("--no-optim" in args)
+
 """
     run(app::App)
 
-Run the app based on command line arguments.
-- `julia app.jl dev` - Start development server with HMR
-- `julia app.jl build` - Build static site
+Run the app based on command line arguments:
+- `julia app.jl dev` - Start development server with surgical HMR
+- `julia app.jl run` - Start full-stack Julia server (SSR + API routes + WebSockets)
+- `julia app.jl build` - Build standalone interactive web app (runs `wasm-opt` by default)
+- `julia app.jl build --no-optim` - Skip `wasm-opt` for faster local builds
 """
 function run(app::App)
-    optim = "--optim" in ARGS
     if length(ARGS) == 0 || ARGS[1] == "build"
-        build(app; optimize_wasm = optim)
+        build(app; optimize_wasm = _cli_build_optimize(ARGS))
     elseif ARGS[1] == "dev"
-        dev(app; optimize_wasm = optim)
+        dev(app; optimize_wasm = "--optim" in ARGS)
+    elseif ARGS[1] == "run"
+        dev(app; optimize_wasm = _cli_build_optimize(ARGS))
     else
-        println("Usage: julia app.jl [dev|build] [--optim]")
-        println("  dev      - Start development server with HMR")
-        println("  build    - Build static site to $(app.output_dir)/")
-        println("  --optim  - Optimize WASM with wasm-tools (smaller binaries)")
+        println("Usage: julia app.jl [dev|run|build] [--no-optim]")
+        println("  dev        - Start development server with surgical HMR")
+        println(
+            "  run        - Start full-stack Julia server (SSR + API routes + WebSockets)",
+        )
+        println("  build      - Build standalone interactive web app to $(app.output_dir)/")
+        println("  --no-optim - Skip Binaryen wasm-opt for faster local builds")
     end
 end

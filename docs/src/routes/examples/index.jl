@@ -25,7 +25,7 @@
         code = nothing;
         secondary_badge = false,
     ) = begin
-        badge_cls = secondary_badge ? "tv-badge tv-badge-secondary" : "tv-badge"
+        badge_cls = "tv-badge"
         children = Any[
             Div(
                 :class => "space-y-2.5",
@@ -40,7 +40,7 @@
                 ),
                 P(:class => "tv-body text-[15px] max-w-3xl", desc_nodes...),
             ),
-            Div(:class => "tv-stage p-6 sm:p-8 flex justify-center", demo_node),
+            Div(:class => "tv-stage p-5 sm:p-6 flex justify-center", demo_node),
         ]
         if code !== nothing
             push!(
@@ -93,7 +93,7 @@
                             :class => "tv-title text-2xl sm:text-3xl scroll-mt-24",
                             "Plot Gallery",
                         ),
-                        Span(:class => "tv-badge tv-badge-secondary", "SSR · zero Wasm"),
+                        Span(:class => "tv-badge", "SSR · zero Wasm"),
                     ),
                     P(
                         :class => "tv-body text-[15px] max-w-3xl",

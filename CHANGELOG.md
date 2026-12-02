@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.3.0](https://github.com/GroupTherapyOrg/Therapy.jl/compare/v0.2.6...v0.3.0) (2026-12-02)
+
+
+### ⚠ BREAKING CHANGES
+
+* Upgraded Wasm island compilation to `WasmTarget` v0.6 (WasmGC). Requires Julia 1.12 or 1.13 and `WasmTarget = "0.6"`.
+
+### Features
+
+* Enable View Transitions / soft navigation by default on `App(...)` with explicit opt-out (`view_transitions = false`) and per-link escape hatch (`data-therapy-reload`).
+* Optimize compiled WasmGC island bundles with Binaryen `wasm-opt` by default in `build(app)` / `julia app.jl build`, with `--no-optim` to opt out for faster local builds (and `--optim` accepted for backwards compatibility).
+* Emit `therapy:before-swap` and `therapy:after-swap` lifecycle events during soft navigation so scripts, observers, and TOC controllers clean up without leaks.
+* Load Prism Bash syntax highlighting (`prism-bash.min.js`) and sensible defaults (`scroll-margin-top: 5.5rem`, `prefers-reduced-motion: reduce`) in the built-in HTML shell.
+
+### Bug Fixes
+
+* Preserve `?query` and `#hash` targets across soft navigation, position scroll inside the View Transition swap callback, and restore `scrollY` cleanly on browser Back/Forward (`popstate`).
+* Skip unnecessary `#page-content` reloads on same-page `#hash` `popstate` navigation.
+* Consolidate dark-mode initialization into a single `try/catch`-safe pre-CSS script setting `.dark`, `data-theme`, and `color-scheme` to eliminate theme FOUC.
+* Omit the dev `/ws` WebSocket client in standalone `build` output.
+
 ## [0.2.6](https://github.com/GroupTherapyOrg/Therapy.jl/compare/v0.2.5...v0.2.6) (2026-07-17)
 
 

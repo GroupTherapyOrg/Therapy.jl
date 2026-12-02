@@ -46,6 +46,7 @@ function client_router_script(;
     let currentNavigation = null;
     let commitQueue = Promise.resolve();
     let hardNavigationPending = false;
+    let currentLocationKey = normalizePath(window.location.pathname) + window.location.search;
 
     function log(...args) {
         if (CONFIG.debug) console.log('%c[Router]', 'color: #748ffc', ...args);
@@ -61,6 +62,7 @@ function client_router_script(;
     function isInternalLink(href, link) {
         if (!href || href.startsWith('#') || href.startsWith('javascript:')) return false;
         if (link.hasAttribute('target') || link.hasAttribute('download')) return false;
+        if (link.hasAttribute('data-therapy-reload') || link.dataset.therapyReload === 'true') return false;
         if (link.dataset.external === 'true') return false;
         try {
             const url = new URL(href, window.location.origin);
@@ -70,11 +72,51 @@ function client_router_script(;
 
     function resolveUrl(href) {
         try {
-            const url = new URL(href, window.location.origin);
+            const url = new URL(href, window.location.href);
             let path = url.pathname;
             if (!path.endsWith('/') && !path.includes('.')) path += '/';
             return path;
         } catch { return href; }
+    }
+
+    function parseTarget(href) {
+        try {
+            const url = new URL(href, window.location.href);
+            let pathname = url.pathname;
+            if (!pathname.endsWith('/') && !pathname.includes('.')) pathname += '/';
+            const search = url.search || '';
+            const hash = url.hash || '';
+            return {
+                pathname,
+                search,
+                hash,
+                fetchPath: pathname + search,
+                fullUrl: pathname + search + hash,
+                locationKey: normalizePath(pathname) + search
+            };
+        } catch {
+            return {
+                pathname: href,
+                search: '',
+                hash: '',
+                fetchPath: href,
+                fullUrl: href,
+                locationKey: normalizePath(href)
+            };
+        }
+    }
+
+    function scrollToHash(hash) {
+        if (!hash || hash.length < 2) return false;
+        try {
+            const id = decodeURIComponent(hash.slice(1));
+            const target = document.getElementById(id);
+            if (target) {
+                target.scrollIntoView({ behavior: 'instant', block: 'start' });
+                return true;
+            }
+        } catch {}
+        return false;
     }
 
     // ─── Head Diffing (Astro pattern) ─────────────────────────────────────
@@ -106,28 +148,47 @@ function client_router_script(;
         newMetaMap.forEach(m => document.head.appendChild(m.cloneNode(true)));
     }
 
+    function applyScroll(scrollTarget) {
+        if (!scrollTarget) return;
+        if (scrollTarget.hash && scrollToHash(scrollTarget.hash)) {
+            return;
+        }
+        if (typeof scrollTarget.top === 'number') {
+            window.scrollTo({ top: scrollTarget.top, behavior: 'instant' });
+        }
+    }
+
     // ─── Navigation ───────────────────────────────────────────────────────
     async function navigate(href, options = {}) {
         const { replace = false, scroll = true } = options;
-        const path = resolveUrl(href);
-        log('Navigating to:', path);
+        const target = parseTarget(href);
+        log('Navigating to:', target.fullUrl);
 
-        if (replace) {
-            history.replaceState({ path }, '', path);
+        // Save current scroll position on the outgoing history entry so
+        // browser Back/Forward restores where the user left off.
+        if (!replace) {
+            try {
+                history.replaceState(
+                    Object.assign({}, history.state || {}, { scrollY: window.scrollY }),
+                    ''
+                );
+            } catch {}
+            history.pushState({ path: target.fullUrl, scrollY: 0 }, '', target.fullUrl);
         } else {
-            history.pushState({ path }, '', path);
+            history.replaceState({ path: target.fullUrl, scrollY: 0 }, '', target.fullUrl);
         }
+        currentLocationKey = target.locationKey;
 
-        const committed = await loadPage(path);
+        const scrollTarget = { hash: target.hash, top: scroll ? 0 : null };
+        const committed = await loadPage(target.fetchPath, scrollTarget);
 
         if (committed) {
-            if (scroll) window.scrollTo({ top: 0, behavior: 'instant' });
             updateActiveLinks();
         }
     }
 
     // ─── Page Load + Swap ─────────────────────────────────────────────────
-    async function loadPage(path) {
+    async function loadPage(path, scrollTarget = null) {
         const container = document.querySelector(CONFIG.contentSelector);
         if (!container) {
             window.location.href = path;
@@ -198,9 +259,9 @@ function client_router_script(;
                 // that was superseded before commit must not leak stale title,
                 // metadata, or styles into the current document.
                 diffHead(newDoc);
-                window.dispatchEvent(new CustomEvent('therapy:router:before-swap', {
-                    detail: { path, container }
-                }));
+                const swapDetail = { path, container };
+                window.dispatchEvent(new CustomEvent('therapy:router:before-swap', { detail: swapDetail }));
+                window.dispatchEvent(new CustomEvent('therapy:before-swap', { detail: swapDetail }));
                 container.innerHTML = newHTML;
 
                 // Navigation-safe prerequisites run in their emitted document
@@ -227,26 +288,16 @@ function client_router_script(;
                 if (typeof Prism !== 'undefined' && Prism.highlightAll) Prism.highlightAll();
 
                 // Update NavLink active classes on the FRESHLY-SWAPPED DOM.
-                // Earlier the outer `navigate()` called this right after
-                // `await loadPage(path)`, but under the View Transitions
-                // API `document.startViewTransition(doSwap)` returns the
-                // transition object synchronously and schedules doSwap for
-                // the next frame — so `updateActiveLinks` ran against the
-                // OLD DOM (old sidebar, old NavLinks) before the swap
-                // landed, leaving the active-class in its pre-nav state
-                // until a full page refresh rebuilt the sidebar at SSR.
-                // Running it here (inside doSwap, post-innerHTML-swap)
-                // means the same call lands on the new DOM regardless of
-                // whether we went through the View Transitions path or
-                // the fallback synchronous swap.
                 updateActiveLinks();
 
-                // Public post-swap lifecycle hook. ExternalLibrary already
-                // consumes this event; dispatching it here makes the contract
-                // work for both View Transitions and the synchronous fallback.
-                window.dispatchEvent(new CustomEvent('therapy:router:loaded', {
-                    detail: { path, container }
-                }));
+                // Apply target scroll position inside doSwap BEFORE the View
+                // Transition captures the incoming frame and BEFORE loaded hooks
+                // (like TOC scroll-spy) measure element positions.
+                applyScroll(scrollTarget);
+
+                // Public post-swap lifecycle hooks (canonical + concise alias).
+                window.dispatchEvent(new CustomEvent('therapy:after-swap', { detail: swapDetail }));
+                window.dispatchEvent(new CustomEvent('therapy:router:loaded', { detail: swapDetail }));
             };
 
             if (document.startViewTransition) {
@@ -399,6 +450,9 @@ function client_router_script(;
     // ─── Event Handlers ───────────────────────────────────────────────────
     // Astro pattern: intercept clicks, but let hash-only links scroll natively
     function handleLinkClick(event) {
+        if (event.defaultPrevented || event.button !== 0) return;
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+
         const link = event.target.closest('a[href]');
         if (!link) return;
 
@@ -414,7 +468,8 @@ function client_router_script(;
             // an unnecessary DOM swap (visible as a TOC scroll flicker).
             const target = new URL(href, window.location.href);
             const current = new URL(window.location.href);
-            if (target.pathname === current.pathname && target.search === current.search && target.hash) {
+            if (normalizePath(target.pathname) === normalizePath(current.pathname) &&
+                target.search === current.search && target.hash) {
                 // Same page, just a hash change — browser handles scroll
                 return;
             }
@@ -424,8 +479,18 @@ function client_router_script(;
         navigate(href);
     }
 
-    function handlePopState() {
-        loadPage(window.location.pathname);
+    async function handlePopState(event) {
+        const nextKey = normalizePath(window.location.pathname) + window.location.search;
+        if (nextKey === currentLocationKey) {
+            // Same-page hash back/forward — keep current DOM & island state intact.
+            return;
+        }
+        currentLocationKey = nextKey;
+        const savedY = event && event.state && typeof event.state.scrollY === 'number'
+            ? event.state.scrollY
+            : 0;
+        const scrollTarget = { hash: window.location.hash || '', top: savedY };
+        await loadPage(window.location.pathname + window.location.search, scrollTarget);
     }
 
     // ─── Init ─────────────────────────────────────────────────────────────

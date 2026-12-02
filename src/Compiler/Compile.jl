@@ -78,9 +78,10 @@ function _rebind_value(val, repl::IdDict{Any, Any}, cache::IdDict{Any, Any})
         changed = false
         new_vals = Vector{Any}(undef, length(fnames))
         for (i, fname) in enumerate(fnames)
-            isdefined(val, fname) || error(
-                "closure $(T) has undefined captured field `$(fname)` and cannot be compiled to Wasm",
-            )
+            isdefined(val, fname) ||
+                error(
+                    "closure $(T) has undefined captured field `$(fname)` and cannot be compiled to Wasm",
+                )
             ov = getfield(val, fname)
             nv = _rebind_value(ov, repl, cache)
             new_vals[i] = nv
@@ -103,9 +104,7 @@ function _rebind_value(val, repl::IdDict{Any, Any}, cache::IdDict{Any, Any})
                     tvar_map[ft] = typeof(new_vals[i])
                 end
             end
-            params = Any[
-                get(tvar_map, tv, T.parameters[j]) for (j, tv) in enumerate(tvars)
-            ]
+            params = Any[get(tvar_map, tv, T.parameters[j]) for (j, tv) in enumerate(tvars)]
             Tnew = Core.apply_type(W, params...)
             _construct_rebound(Tnew, new_vals...)
         else
@@ -189,7 +188,7 @@ end
 # ─── Public Entry Point ───
 
 """
-    compile_island(name::Symbol; optimize_wasm::Bool = false) -> IslandJSOutput
+    compile_island(name::Symbol; optimize_wasm::Bool = true) -> IslandJSOutput
 
 Compile a registered `@island` component to a self-contained WasmGC module via
 `WasmTarget.compile` and return its inline JavaScript hydration IIFE.
@@ -289,7 +288,8 @@ function generate_island_js(
         push!(needed_hks, f.target_hk)
     end
     show_hk_ranges = [
-        (sn.content_hk_start, sn.content_hk_end) for sn in analysis.show_nodes
+        (sn.content_hk_start, sn.content_hk_end)
+        for sn in analysis.show_nodes
     ]
     for h in analysis.handlers
         in_show = any(r -> h.target_hk >= r[1] && h.target_hk <= r[2], show_hk_ranges)
@@ -339,16 +339,16 @@ function generate_island_js(
         render_result = _compile_for_render(f.render_fn, f.id)
         elem_kind = if f.items_type == :memo
             ret_t = get(memo_ret_types, f.memo_idx, nothing)
-            ret_t === Vector{String} ? :str :
-                ret_t === Vector{Int64} ? :i64 :
-                ret_t === Vector{Float64} ? :f64 : nothing
+            ret_t === Vector{String} ?
+                :str :
+                ret_t === Vector{Int64} ? :i64 : ret_t === Vector{Float64} ? :f64 : nothing
         elseif f.items_type == :signal
             idx = get(sig_idx, f.signal_id, nothing)
             if idx !== nothing
                 st = analysis.signals[idx + 1].type
-                st === Vector{String} ? :str :
-                    st === Vector{Int64} ? :i64 :
-                    st === Vector{Float64} ? :f64 : nothing
+                st === Vector{String} ?
+                    :str :
+                    st === Vector{Int64} ? :i64 : st === Vector{Float64} ? :f64 : nothing
             else
                 nothing
             end
@@ -365,7 +365,12 @@ function generate_island_js(
     # Pre-scan handlers for js() calls
     handler_js = Dict{Int, Vector{String}}()
     for h in analysis.handlers
-        _, js_strings, _, _ = _extract_js_calls(h.handler, analysis, sig_idx, memo_ret_types)
+        _, js_strings, _, _ = _extract_js_calls(
+            h.handler,
+            analysis,
+            sig_idx,
+            memo_ret_types,
+        )
         if !isempty(js_strings)
             handler_js[h.id] = js_strings
         end
@@ -415,7 +420,8 @@ function generate_island_js(
 
     # Active Show nodes
     active_shows = AnalyzedShow[
-        sn for sn in analysis.show_nodes
+        sn
+        for sn in analysis.show_nodes
         if haskey(sig_idx, sn.signal_id) || sn.condition_fn !== nothing
     ]
     active_show_hks = Int[sn.target_hk for sn in active_shows]
@@ -437,7 +443,8 @@ function generate_island_js(
     # Declare Memo getter structs in Phase 1 so closures can capture them during rebinding
     if !isempty(analysis.memos)
         memo_struct_defs = Expr[
-            :(struct $(Symbol("_MGetter$(m.idx)")) end) for m in analysis.memos
+            :(struct $(Symbol("_MGetter$(m.idx)")) end)
+            for m in analysis.memos
         ]
         Core.eval(island_mod, Expr(:block, memo_struct_defs...))
     end
@@ -448,11 +455,13 @@ function generate_island_js(
     repl = IdDict{Any, Any}()
     for (getter, sid) in analysis.getter_map
         idx = get(sig_idx, sid, nothing)
-        idx !== nothing && (repl[getter] = Core.eval(island_mod, :($(Symbol("_G$(idx)"))())))
+        idx !== nothing &&
+            (repl[getter] = Core.eval(island_mod, :($(Symbol("_G$(idx)"))())))
     end
     for (setter, sid) in analysis.setter_map
         idx = get(sig_idx, sid, nothing)
-        idx !== nothing && (repl[setter] = Core.eval(island_mod, :($(Symbol("_S$(idx)"))())))
+        idx !== nothing &&
+            (repl[setter] = Core.eval(island_mod, :($(Symbol("_S$(idx)"))())))
     end
     for (mgetter, midx) in analysis.memo_getter_map
         repl[mgetter] = Core.eval(island_mod, :($(Symbol("_MGetter$(midx)"))()))
@@ -489,9 +498,10 @@ function generate_island_js(
         idx === nothing && continue
         kind = _signal_wasm_kind(analysis.signals[idx + 1])
         setter_sym = _dom_setter_symbol(b.attribute, kind)
-        setter_sym === nothing && error(
-            "unsupported DOM binding at hk=$(b.target_hk): signal $(idx), attribute $(b.attribute)",
-        )
+        setter_sym === nothing &&
+            error(
+                "unsupported DOM binding at hk=$(b.target_hk): signal $(idx), attribute $(b.attribute)",
+            )
         eff_sym = Symbol("_eff_bind_$(k)")
         g_type = Symbol("_G$(idx)")
         arg_expr = _dom_arg_expr(:($g_type()()), kind)
@@ -513,9 +523,10 @@ function generate_island_js(
         ret_t = get(memo_ret_types, mb.memo_idx, Int64)
         kind = _type_wasm_kind(ret_t)
         setter_sym = _dom_setter_symbol(nothing, kind)
-        setter_sym === nothing && error(
-            "unsupported memo DOM binding at hk=$(mb.target_hk): memo $(mb.memo_idx) returning $(ret_t)",
-        )
+        setter_sym === nothing &&
+            error(
+                "unsupported memo DOM binding at hk=$(mb.target_hk): memo $(mb.memo_idx) returning $(ret_t)",
+            )
         eff_sym = Symbol("_eff_mb_$(k)")
         memo_fn = Symbol("_memo_$(mb.memo_idx)")
         arg_expr = _dom_arg_expr(:($memo_fn()), kind)
@@ -579,7 +590,13 @@ function generate_island_js(
             :($(Symbol("_G$(idx)"))()())
         end
         push_item_expr = if ek == :str
-            :(_Therapy._wasm_for_item_str(Int32($fid), _WT.to_js_string(items[i]), Int32(i)))
+            :(
+                _Therapy._wasm_for_item_str(
+                    Int32($fid),
+                    _WT.to_js_string(items[i]),
+                    Int32(i),
+                )
+            )
         elseif ek == :i64
             :(_Therapy._wasm_for_item_i64(Int32($fid), Int64(items[i]), Int32(i)))
         else
@@ -769,7 +786,9 @@ function generate_island_js(
                     quote
                         Base.@ccallable $init_name function $init_sym()::Nothing
                             @noinline
-                            _STATE.$sfield = _WT.from_js_string(_Therapy._wasm_dom_take_str())
+                            _STATE.$sfield = _WT.from_js_string(
+                                _Therapy._wasm_dom_take_str(),
+                            )
                             return nothing
                         end
                     end,
@@ -793,7 +812,9 @@ function generate_island_js(
                     quote
                         Base.@ccallable $init_name function $init_sym(v::Int32)::Nothing
                             @noinline
-                            _STATE.$sfield = $(T === Bool ? :(v != Int32(0)) : :(convert($T, v)))
+                            _STATE.$sfield = $(
+                                T === Bool ? :(v != Int32(0)) : :(convert($T, v))
+                            )
                             return nothing
                         end
                     end,
@@ -927,7 +948,11 @@ function generate_island_js(
                         end
                     end,
                 )
-                push!(keep_export_calls, :($ext_sym(Int32(0))), :(_KEEP_SINK_I64[] = Int64($get_sym())))
+                push!(
+                    keep_export_calls,
+                    :($ext_sym(Int32(0))),
+                    :(_KEEP_SINK_I64[] = Int64($get_sym())),
+                )
             else
                 push!(
                     phase2_exprs,
@@ -947,7 +972,11 @@ function generate_island_js(
                         end
                     end,
                 )
-                push!(keep_export_calls, :($ext_sym(Int64(0))), :(_KEEP_SINK_I64[] = $get_sym()))
+                push!(
+                    keep_export_calls,
+                    :($ext_sym(Int64(0))),
+                    :(_KEEP_SINK_I64[] = $get_sym()),
+                )
             end
         end
     end
@@ -962,11 +991,13 @@ function generate_island_js(
         (UInt64(1) << n_effects) - UInt64(1)
     end
     init_flush_stmt = n_effects > 0 ? :(_rt_flush($all_bits)) : :(nothing)
-    keep_block = isempty(keep_export_calls) ? :(nothing) : quote
-        if _KEEP_EXPORTS[]
-            $(keep_export_calls...)
+    keep_block = isempty(keep_export_calls) ?
+        :(nothing) :
+        quote
+            if _KEEP_EXPORTS[]
+                $(keep_export_calls...)
+            end
         end
-    end
 
     push!(
         phase2_exprs,
@@ -1124,7 +1155,8 @@ function generate_island_js(
         end
 
         inner_handlers = [
-            h for h in analysis.handlers
+            h
+            for h in analysis.handlers
             if h.target_hk >= sn.content_hk_start && h.target_hk <= sn.content_hk_end
         ]
         for h in inner_handlers
@@ -1289,10 +1321,7 @@ function generate_island_js(
     for mt in analysis.mount_effects
         js_code = get(mount_js, mt.id, nothing)
         if js_code !== nothing
-            push!(
-                parts,
-                "        queueMicrotask(function(){$(js_code)_io.present();});",
-            )
+            push!(parts, "        queueMicrotask(function(){$(js_code)_io.present();});")
         else
             push!(
                 parts,
@@ -1439,7 +1468,8 @@ function _extract_js_calls(
                         sig = analysis.signals[idx + 1]
                         wasm_kind = _signal_wasm_kind(sig)
                         ssa_ref[i] = (:signal, idx, wasm_kind)
-                        ssa_js[i] = wasm_kind == :string_ref ? "s$(idx)[0]()" :
+                        ssa_js[i] = wasm_kind == :string_ref ?
+                            "s$(idx)[0]()" :
                             "Number(s$(idx)[0]())"
                     end
                 end
@@ -1449,7 +1479,9 @@ function _extract_js_calls(
                         ret_t = get(memo_ret_types, midx, Int64)
                         mkind = _type_wasm_kind(ret_t)
                         ssa_ref[i] = (:memo, midx, mkind)
-                        ssa_js[i] = mkind == :string_ref ? "m$(midx)()" : "Number(m$(midx)())"
+                        ssa_js[i] = mkind == :string_ref ?
+                            "m$(midx)()" :
+                            "Number(m$(midx)())"
                     end
                 end
             end

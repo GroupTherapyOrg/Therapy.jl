@@ -1916,6 +1916,72 @@ end
         @test head_diff !== nothing
         @test !occursin("root.querySelectorAll('script').forEach", router_html)
     end
+
+    @testset "H-002: Router preserves hash navigation and ignores same-page hash popstate" begin
+        router_html = render_to_string(client_router_script())
+        @test occursin("function parseTarget(href)", router_html)
+        @test occursin("function scrollToHash(hash)", router_html)
+        @test occursin("function applyScroll(scrollTarget)", router_html)
+        @test occursin("if (nextKey === currentLocationKey)", router_html)
+        @test occursin("scrollY: window.scrollY", router_html)
+        @test occursin("data-therapy-reload", router_html)
+        @test occursin("therapy:before-swap", router_html)
+        @test occursin("therapy:after-swap", router_html)
+        @test occursin(
+            "event.metaKey || event.ctrlKey || event.shiftKey || event.altKey",
+            router_html,
+        )
+        @test occursin(
+            "normalizePath(target.pathname) === normalizePath(current.pathname)",
+            router_html,
+        )
+        apply_pos = findfirst("applyScroll(scrollTarget)", router_html)
+        loaded_pos = findfirst("therapy:router:loaded", router_html)
+        @test apply_pos !== nothing && loaded_pos !== nothing
+        @test first(apply_pos) < first(loaded_pos)
+    end
+
+    @testset "App HTML shell: UX defaults on, explicit opt-outs, and zero /ws in build mode" begin
+        app = Therapy.App(title = "Shell Test", tailwind = true, dark_mode = true)
+        @test app.view_transitions == true
+        app._tailwind_css_built = true
+        html = Therapy.generate_page(
+            app,
+            "/",
+            () -> Div(H2(:id => "intro", "Hello")),
+            Therapy.CompiledInteractive[];
+            for_build = true,
+        )
+        # Single consolidated dark-mode FOUC guard before stylesheet
+        @test length(collect(eachmatch(r"therapy-theme", html))) == 2
+        fouc_pos = findfirst("colorScheme", html)
+        css_pos = findfirst("styles.css", html)
+        @test fouc_pos !== nothing && css_pos !== nothing
+        @test first(fouc_pos) < first(css_pos)
+        @test occursin("scroll-margin-top: 5.5rem", html)
+        @test occursin("prefers-reduced-motion: reduce", html)
+        @test occursin("prism-bash.min.js", html)
+        # View Transitions router enabled by default; no /ws WebSocket client in build mode
+        @test occursin("window.TherapyRouter", html)
+        @test !occursin("WebSocket", html)
+
+        # Explicit opt-out: view_transitions = false
+        app_no_vt = Therapy.App(title = "No VT", view_transitions = false)
+        html_no_vt = Therapy.generate_page(
+            app_no_vt,
+            "/",
+            () -> Div("Plain"),
+            Therapy.CompiledInteractive[];
+            for_build = true,
+        )
+        @test !occursin("window.TherapyRouter", html_no_vt)
+
+        # CLI build optimizes WasmGC bundles by default; --no-optim opts out; --optim is a no-op
+        @test Therapy._cli_build_optimize(String[]) == true
+        @test Therapy._cli_build_optimize(["build"]) == true
+        @test Therapy._cli_build_optimize(["build", "--optim"]) == true
+        @test Therapy._cli_build_optimize(["build", "--no-optim"]) == false
+    end
 end
 
 # =========================================================================

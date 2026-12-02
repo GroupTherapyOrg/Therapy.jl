@@ -14,7 +14,7 @@ let PILLARS = [
     (
         index = "03",
         title = "Islands & View Transitions",
-        summary = "Ship static HTML by default and hydrate only interactive @island boundaries. Navigation swaps #page-content with document.startViewTransition() and preserves header state.",
+        summary = "Pre-render HTML by default and hydrate only interactive @island boundaries in WasmGC. Navigation swaps #page-content with document.startViewTransition() and preserves header state.",
         href = "/getting-started/#view-transitions",
     ),
     (
@@ -52,7 +52,7 @@ end"""
                 ),
                 P(
                     :class => "tv-lede max-w-2xl",
-                    "Write static HTML by default and add fine-grained ",
+                    "Pre-render fast HTML by default and add fine-grained ",
                     A(
                         :href => "https://solidjs.com",
                         :target => "_blank",
@@ -96,29 +96,18 @@ end"""
             Section(
                 :class => "tv-divider pt-14 sm:pt-16 space-y-8",
                 Div(
-                    :class => "flex flex-wrap items-end justify-between gap-4",
-                    Div(
-                        :class => "space-y-2.5",
-                        Span(:class => "tv-badge", "live @island · WasmGC"),
-                        H2(
-                            :class => "tv-title text-2xl sm:text-3xl",
-                            "Write Julia. Ship Compact WebAssembly.",
-                        ),
-                    ),
-                    P(
-                        :class => "text-xs tv-muted max-w-xs",
-                        "Running live in WasmGC right now — click ",
-                        Code(:class => "tv-code", "-"),
-                        " or ",
-                        Code(:class => "tv-code", "+"),
-                        " to update both signals.",
+                    :class => "space-y-2.5",
+                    Span(:class => "tv-badge", "live @island · WasmGC"),
+                    H2(
+                        :class => "tv-title text-2xl sm:text-3xl",
+                        "Write Julia. Ship Compact WebAssembly.",
                     ),
                 ),
                 Div(
                     :class => "grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch",
                     Div(
                         :class =>
-                            "lg:col-span-5 tv-stage p-8 sm:p-10 flex flex-col items-center justify-center min-h-[14rem]",
+                            "lg:col-span-5 tv-stage px-6 py-6 flex flex-col items-center justify-center min-h-[11.5rem]",
                         InteractiveCounter(initial = 0),
                     ),
                     Div(
@@ -135,7 +124,7 @@ end"""
                     H2(:class => "tv-title text-2xl sm:text-3xl", "Architecture"),
                     P(
                         :class => "tv-body text-base",
-                        "Static HTML by default, fine-grained WasmGC islands where you ask for them, and Julia 1.12 or 1.13 end to end.",
+                        "Pre-rendered HTML by default, compiled WasmGC islands for client interactivity, and full-stack Julia 1.12 or 1.13 end to end.",
                     ),
                 ),
                 Div(
@@ -148,7 +137,7 @@ end"""
                             Div(
                                 :class => "flex items-center justify-between gap-3",
                                 Span(
-                                    :class => "text-xs font-mono font-medium tv-accent",
+                                    :class => "text-xs font-mono font-medium tv-muted",
                                     p.index,
                                 ),
                                 Span(

@@ -2,8 +2,9 @@
 # Therapy.jl Documentation Site
 #
 # Usage (from Therapy.jl root directory, Julia 1.12 or 1.13):
-#   julia --project=docs docs/app.jl dev    # Development server with HMR
-#   julia --project=docs docs/app.jl build  # Build static site to docs/dist
+#   julia --project=docs docs/app.jl dev    # Development server with surgical HMR
+#   julia --project=docs docs/app.jl run    # Full-stack Julia server (SSR + API + WebSockets)
+#   julia --project=docs docs/app.jl build  # Build standalone interactive web app to docs/dist
 #
 # Dogfoods Therapy.jl's App framework with:
 # - File-based routing from src/routes/
@@ -45,14 +46,15 @@ app = App(
 )
 
 # =============================================================================
-# Run - dev or build based on args
+# Run - dev, run, or build based on args
 # =============================================================================
 
 Therapy.run(app)
 
 # =============================================================================
 # Post-build: version the generated stylesheet URL so browsers never pair a
-# cached stylesheet with newly deployed HTML. No-op in dev mode.
+# cached stylesheet with newly deployed HTML, and load Prism bash grammar.
+# No-op in dev mode.
 # =============================================================================
 
 if IS_BUILD && isdir(app.output_dir)
@@ -64,6 +66,10 @@ if IS_BUILD && isdir(app.output_dir)
     docs_head_extras = """    <link rel="icon" type="image/svg+xml" href="$(favicon_data)">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 </head>"""
+    prism_bash_ext = raw"""<script>(function(){if(window.Prism&&Prism.languages&&Prism.languages.bash){Prism.languages.insertBefore('bash','function',{'cli-cmd':{pattern:/(^|[\s;|&])julia(?=[\s;|&]|$)/,lookbehind:true,alias:'function'},'cli-subcmd':{pattern:/(\bapp\.jl\s+)(?:dev|run|build)\b/,lookbehind:true,alias:'keyword'}});}})();</script>"""
+    prism_bash_tag = """<script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-bash.min.js"></script>"""
+    prism_bash_with_ext = """$(prism_bash_tag)
+    $(prism_bash_ext)"""
     for (root, _, files) in walkdir(app.output_dir)
         for f in files
             endswith(f, ".html") || continue
@@ -80,6 +86,10 @@ if IS_BUILD && isdir(app.output_dir)
             end
             if !occursin("family=Inter", content) && occursin("</head>", content)
                 content = replace(content, "</head>" => docs_head_extras; count = 1)
+                changed = true
+            end
+            if !occursin("cli-subcmd", content) && occursin(prism_bash_tag, content)
+                content = replace(content, prism_bash_tag => prism_bash_with_ext; count = 1)
                 changed = true
             end
             changed && write(path, content)

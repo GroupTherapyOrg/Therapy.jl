@@ -19,6 +19,7 @@ let API_FILTER_JS = """<script data-therapy-rerun>(function(){
       sec.style.display = any ? '' : 'none';
     });
     if (countEl) countEl.textContent = shown + (shown === 1 ? ' entry' : ' entries');
+    if (window.__therapyToc && window.__therapyToc.update) window.__therapyToc.update();
   }
   input.addEventListener('input', apply);
   if (!window.__therapyApiShortcut) {
@@ -358,7 +359,7 @@ js("localStorage.setItem('key', \\\$1)", count())""",
                         (
                             "Files in ",
                             c("src/routes/"),
-                            " return a zero-argument function producing VNodes. File paths map directly to URLs and pre-render to static HTML during ",
+                            " return a zero-argument function producing VNodes. File paths map directly to URLs, serve via SSR, or pre-render into a standalone interactive app during ",
                             c("build"),
                             ".",
                         ),

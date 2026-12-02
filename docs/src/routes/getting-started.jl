@@ -26,7 +26,7 @@
                 H1(:class => "tv-display text-4xl sm:text-5xl", "Getting Started"),
                 P(
                     :class => "tv-lede",
-                    "Build static or full-stack web apps in Julia. Render pages on the server with plain functions, add ",
+                    "Build standalone interactive web apps or full-stack servers in Julia. Render pages on the server with plain functions, add ",
                     c("@island"),
                     " wherever you need client interactivity, and ship compact WasmGC modules compiled by WasmTarget v0.6.",
                 ),
@@ -73,7 +73,7 @@ Pkg.add("Therapy")""";
                     lang = "text",
                 ),
                 Div(
-                    :class => "tv-table-wrap pt-2",
+                    :class => "tv-table-wrap mt-2",
                     Table(
                         :class => "tv-table",
                         Thead(Tr(Th("Location"), Th("Runs where"), Th("Role"))),
@@ -82,7 +82,7 @@ Pkg.add("Therapy")""";
                                 Td(c("app.jl")),
                                 Td("Julia host"),
                                 Td(
-                                    "Configures routes, layout, static mounts, middleware, and runs dev or build",
+                                    "Configures routes, layout, static mounts, middleware, and runs dev, run, or build",
                                 ),
                             ),
                             Tr(
@@ -119,7 +119,7 @@ Pkg.add("Therapy")""";
 () -> begin
     Div(:class => "space-y-4",
         H1("Hello from Julia"),
-        P("Rendered to static HTML with zero client runtime."),
+        P("Pre-rendered on the server with zero client runtime."),
         P("Use any Julia package directly inside SSR components."),
     )
 end""";
@@ -142,11 +142,10 @@ end""";
                         :class => "tv-link",
                         "WasmTarget.jl v0.6",
                     ),
-                    ". Everything outside an island remains pure static HTML.",
+                    ". Everything outside an island ships as zero-overhead HTML.",
                 ),
                 Div(
-                    :class => "tv-stage p-7 flex flex-col items-center gap-4",
-                    Span(:class => "tv-badge", "live preview · InteractiveCounter @island"),
+                    :class => "tv-stage px-6 py-5 flex items-center justify-center",
                     InteractiveCounter(initial = 0),
                 ),
                 CodeBlock(
@@ -202,34 +201,34 @@ end""";
                     " inserts and removes real DOM branches (disposing nested effects automatically), while event handlers are auto-batched so multi-signal writes trigger dependent effects once.",
                 ),
                 Div(
-                    :class => "grid grid-cols-1 md:grid-cols-2 gap-6",
+                    :class => "grid grid-cols-1 md:grid-cols-2 gap-5",
                     Div(
-                        :class => "tv-stage p-6 space-y-4",
+                        :class => "tv-stage p-5 space-y-3.5",
                         Div(
                             :class => "flex items-center justify-between gap-2",
                             Span(
                                 :class => "text-sm font-medium text-[var(--text)]",
                                 "Show + fallback",
                             ),
-                            Span(:class => "tv-badge", "live @island"),
+                            Span(:class => "text-[11px] font-mono tv-muted", "@island"),
                         ),
                         ShowDemo(initial_visible = 1),
                     ),
                     Div(
-                        :class => "tv-stage p-6 space-y-4",
+                        :class => "tv-stage p-5 space-y-3.5",
                         Div(
                             :class => "flex items-center justify-between gap-2",
                             Span(
                                 :class => "text-sm font-medium text-[var(--text)]",
                                 "Auto-batched updates",
                             ),
-                            Span(:class => "tv-badge tv-badge-secondary", "live @island"),
+                            Span(:class => "text-[11px] font-mono tv-muted", "@island"),
                         ),
                         BatchDemo(),
                     ),
                 ),
                 Div(
-                    :class => "tv-table-wrap pt-2",
+                    :class => "tv-table-wrap mt-2",
                     Table(
                         :class => "tv-table",
                         Thead(Tr(Th("Primitive"), Th("Purpose"))),
@@ -359,23 +358,65 @@ js("localStorage.setItem('count', \\\$1)", count())""";
                 :class => sec_cls,
                 H2(:id => "running", :class => h2_cls, "Running Your App"),
                 p(
-                    "Run with Julia 1.12 or 1.13. The dev server watches ",
-                    c("src/"),
-                    " and recompiles only the modified island with signal state preservation. ",
-                    c("build"),
-                    " outputs static HTML, CSS, and ",
-                    c(".wasm"),
-                    " modules ready for GitHub Pages, Netlify, or any static host.",
+                    "Run with Julia 1.12 or 1.13. Choose between live HMR development, a full-stack Julia server, or a standalone interactive web app bundle:",
+                ),
+                Div(
+                    :class => "tv-table-wrap mt-2",
+                    Table(
+                        :class => "tv-table",
+                        Thead(Tr(Th("Command"), Th("Mode"), Th("What it runs or outputs"))),
+                        Tbody(
+                            Tr(
+                                Td(c("dev")),
+                                Td(Strong(
+                                    :class => "text-[var(--text)]",
+                                    "Development server",
+                                )),
+                                Td(
+                                    "Watches ",
+                                    c("src/"),
+                                    " with surgical HMR, recompiling only the edited ",
+                                    c("@island"),
+                                    " while preserving signal state.",
+                                ),
+                            ),
+                            Tr(
+                                Td(c("run")),
+                                Td(Strong(
+                                    :class => "text-[var(--text)]",
+                                    "Full-stack Julia server",
+                                )),
+                                Td(
+                                    "Serves live SSR pages, JSON API routes, middleware, and WebSockets directly from Julia.",
+                                ),
+                            ),
+                            Tr(
+                                Td(c("build")),
+                                Td(Strong(
+                                    :class => "text-[var(--text)]",
+                                    "Standalone interactive web app",
+                                )),
+                                Td(
+                                    "Outputs HTML, CSS, and compiled WasmGC ",
+                                    c("@island"),
+                                    " modules for full client-side interactivity with zero Julia server, ready for GitHub Pages, Netlify, or any CDN.",
+                                ),
+                            ),
+                        ),
+                    ),
                 ),
                 CodeBlock(
                     """# Development server with surgical HMR
 julia --project=. app.jl dev
 
-# Build static site for deployment
+# Full-stack Julia server (SSR + API routes + WebSockets)
+julia --project=. app.jl run
+
+# Build standalone interactive web app (optimized WasmGC bundles via wasm-opt by default)
 julia --project=. app.jl build
 
-# Optional: run Binaryen wasm-opt for smaller production .wasm bundles
-julia --project=. app.jl build --optim""";
+# Skip wasm-opt for faster local builds
+julia --project=. app.jl build --no-optim""";
                     lang = "bash",
                 ),
                 Div(
