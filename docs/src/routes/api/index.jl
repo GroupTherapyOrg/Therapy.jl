@@ -87,16 +87,13 @@ let API_FILTER_JS = """<script data-therapy-rerun>(function(){
         PageWithTOC(
             sections,
             Div(
-                :class => "max-w-4xl space-y-10",
+                :class => "max-w-3xl space-y-12",
                 Div(
                     :class => "space-y-4",
                     P(:class => "tv-eyebrow", "Reference · Therapy.jl + WasmTarget v0.6"),
-                    H1(
-                        :class => "tv-display text-4xl sm:text-5xl lg:text-6xl",
-                        "API Reference",
-                    ),
+                    H1(:class => "tv-display text-4xl sm:text-5xl", "API Reference"),
                     P(
-                        :class => "tv-body text-lg max-w-2xl",
+                        :class => "tv-lede max-w-2xl",
                         "Core reactive primitives, control flow, ",
                         c("@island"),
                         " WasmGC compilation, Astro-style view transitions, and full-stack server APIs. Try them live on the ",

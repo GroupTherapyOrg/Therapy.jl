@@ -849,10 +849,12 @@ $(all_js)
     ))
     html *= router_js
 
-    # Include WebSocket client script (for server signals)
-    # This enables real-time updates in dev mode and shows warnings on static hosting
-    ws_js = render_to_string(websocket_client_script())
-    html *= ws_js
+    # Include WebSocket client script only for live dev server (not static SSG builds,
+    # where no /ws endpoint exists and reconnect loops would spam browser console 404s)
+    if !for_build
+        ws_js = render_to_string(websocket_client_script())
+        html *= ws_js
+    end
 
     html *= """
 </body>

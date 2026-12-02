@@ -16,7 +16,7 @@
         ("data-table", "Data Table"),
     ]
 
-    demo_card(
+    demo_section(
         id,
         title,
         badge,
@@ -28,27 +28,37 @@
         badge_cls = secondary_badge ? "tv-badge tv-badge-secondary" : "tv-badge"
         children = Any[
             Div(
-                :class => "flex flex-wrap items-center justify-between gap-3",
-                H2(
-                    :id => id,
-                    :class => "tv-title text-2xl sm:text-3xl scroll-mt-24",
-                    title,
+                :class => "space-y-2.5",
+                Div(
+                    :class => "flex flex-wrap items-center justify-between gap-3",
+                    H2(
+                        :id => id,
+                        :class => "tv-title text-2xl sm:text-3xl scroll-mt-24",
+                        title,
+                    ),
+                    Span(:class => badge_cls, badge),
                 ),
-                Span(:class => badge_cls, badge),
+                P(:class => "tv-body text-[15px] max-w-3xl", desc_nodes...),
             ),
-            P(:class => "tv-body text-[15px]", desc_nodes...),
-            Div(:class => "tv-stage p-5 sm:p-7 flex justify-center", demo_node),
+            Div(:class => "tv-stage p-6 sm:p-8 flex justify-center", demo_node),
         ]
         if code !== nothing
-            push!(children, CodeBlock(code; lang = "julia", scroll = true))
+            push!(
+                children,
+                Details(
+                    :class => "tv-source",
+                    Summary("View Julia source"),
+                    CodeBlock(code; lang = "julia", scroll = true),
+                ),
+            )
         end
-        Section(:class => "tv-tile p-6 sm:p-8 space-y-5", children...)
+        Section(:class => "tv-divider pt-12 space-y-6", children...)
     end
 
     PageWithTOC(
         sections,
         Div(
-            :class => "space-y-10",
+            :class => "space-y-14",
             Div(
                 :class => "max-w-2xl space-y-4",
                 P(
@@ -57,10 +67,10 @@
                         "Interactive Gallery · 11 Live WasmGC Islands + Build-Time Plots" :
                         "Interactive Gallery · 10 Live WasmGC Islands + Build-Time WasmMakie Plots",
                 ),
-                H1(:class => "tv-display text-4xl sm:text-5xl lg:text-6xl", "Examples"),
+                H1(:class => "tv-display text-4xl sm:text-5xl", "Examples"),
                 P(
-                    :class => "tv-body text-lg",
-                    "Every interactive widget below runs compiled Julia via WasmTarget v0.6 (WasmGC). Inspect the complete component sources in ",
+                    :class => "tv-lede",
+                    "Every interactive widget below runs compiled Julia via WasmTarget v0.6 (WasmGC). Expand any section to inspect its source, or browse ",
                     A(
                         :href =>
                             "https://github.com/GroupTherapyOrg/Therapy.jl/tree/main/docs/src/components",
@@ -73,28 +83,31 @@
             ),
             # ── Plot Gallery (Build-time WasmMakie html_snippet) ──
             Section(
-                :class => "space-y-5",
+                :class => "tv-divider pt-12 space-y-6",
                 Div(
-                    :class => "flex flex-wrap items-center justify-between gap-3",
-                    H2(
-                        :id => "plot-gallery",
-                        :class => "tv-title text-2xl sm:text-3xl scroll-mt-24",
-                        "Plot Gallery",
+                    :class => "space-y-2.5",
+                    Div(
+                        :class => "flex flex-wrap items-center justify-between gap-3",
+                        H2(
+                            :id => "plot-gallery",
+                            :class => "tv-title text-2xl sm:text-3xl scroll-mt-24",
+                            "Plot Gallery",
+                        ),
+                        Span(:class => "tv-badge tv-badge-secondary", "SSR · zero Wasm"),
                     ),
-                    Span(:class => "tv-badge tv-badge-secondary", "SSR · zero Wasm"),
-                ),
-                P(
-                    :class => "tv-body text-[15px] max-w-3xl",
-                    "WasmMakie plots rendered at ",
-                    Strong(:class => "text-[var(--text)]", "build time"),
-                    " through ",
-                    c("html_snippet(fig)"),
-                    ": a canvas, the recorded Canvas2D command stream, and the lightweight replayer. No WebAssembly and no hydration are needed.",
+                    P(
+                        :class => "tv-body text-[15px] max-w-3xl",
+                        "WasmMakie plots rendered at ",
+                        Strong(:class => "text-[var(--text)]", "build time"),
+                        " through ",
+                        c("html_snippet(fig)"),
+                        ": a canvas, recorded Canvas2D commands, and a lightweight replayer. Zero WebAssembly, zero hydration.",
+                    ),
                 ),
                 PlotGallery(),
             ),
             # ── Interactive Plot Dashboard (WasmMakie + WasmGC @island) ──
-            demo_card(
+            demo_section(
                 "interactive-dashboard",
                 "Plot Dashboard",
                 _DASHBOARD_WASM_V2_READY ?
@@ -102,28 +115,24 @@
                     "WasmMakie · SSR preview",
                 (
                     "One ",
-                    c("@island"),
-                    ", one ",
-                    c("<canvas>"),
-                    ", and one ",
                     c("WasmMakie.Figure"),
                     " with four ",
                     c("Axis"),
-                    " subplots driven by three signals (",
+                    " subplots (",
+                    c("lines!"),
+                    ", ",
+                    c("scatter!"),
+                    ", ",
+                    c("barplot!"),
+                    ", ",
+                    c("heatmap!"),
+                    ") driven together by ",
                     c("freq"),
                     ", ",
                     c("n_pts"),
-                    ", ",
+                    ", and ",
                     c("shift"),
-                    "). Adjusting ",
-                    c("freq"),
-                    " redraws both the line plot and heatmap; ",
-                    c("n_pts"),
-                    " updates the scatter and line density; ",
-                    c("shift"),
-                    " rotates the bars and shifts the heatmap phase in a single reactive ",
-                    c("WM.render!"),
-                    " pass.",
+                    ".",
                 ),
                 InteractivePlotDashboard(),
                 """import WasmMakie as WM
@@ -135,18 +144,12 @@ using WasmMakie: lines!, scatter!, barplot!, heatmap!
     shift, set_shift = create_signal(Int64(0))
 
     create_effect(() -> begin
-        f = Float64(freq())
-        npts = n_pts()
-        sh = shift()
-        phase = Float64(sh) * 0.5
-
         fig = WM.Figure(size = (1000.0, 560.0))
         ax_ln = WM.Axis(fig[1, 1]; title = "lines!", subtitle = "freq + n_pts")
         ax_sc = WM.Axis(fig[1, 2]; title = "scatter!", subtitle = "n_pts")
         ax_bp = WM.Axis(fig[2, 1]; title = "barplot!", subtitle = "shift")
         ax_hm = WM.Axis(fig[2, 2]; title = "heatmap!", subtitle = "freq + shift")
-
-        # Populate lines!, scatter!, barplot!, heatmap! in WasmGC ...
+        # Populate subplots and replay in WasmGC ...
         WM.render!(fig, WM.WasmCtx())
     end)
 
@@ -157,18 +160,18 @@ using WasmMakie: lines!, scatter!, barplot!, heatmap!
 end""",
             ),
             # ── Reactive Notebook ──
-            demo_card(
+            demo_section(
                 "notebook",
                 "Reactive Notebook",
                 "slider + memos + Show",
                 (
-                    "A reactive notebook island combining a two-way range slider (",
+                    "A two-way range slider (",
                     c(":on_input => set_n"),
-                    "), two derived ",
+                    ") driving two derived ",
                     c("create_memo"),
-                    " cells recomputing integer series in WasmGC, and ",
+                    " integer series in WasmGC, with ",
                     c("Show()"),
-                    " to fold or unfold code cells.",
+                    " folding code cells.",
                 ),
                 NotebookDemo(n_init = 12),
                 """@island function NotebookDemo(; n_init::Int = 12)
@@ -193,7 +196,7 @@ end""";
                 secondary_badge = true,
             ),
             # ── Counter ──
-            demo_card(
+            demo_section(
                 "counter",
                 "Counter",
                 "signal + memo + effect",
@@ -202,7 +205,7 @@ end""";
                     c("create_memo"),
                     ", and an effect streaming updates to ",
                     c("console.log"),
-                    ". Open your browser console (F12) as you click.",
+                    ".",
                 ),
                 InteractiveCounter(initial = 0),
                 """@island function InteractiveCounter(; initial::Int = 0)
@@ -211,29 +214,27 @@ end""";
     create_effect(() -> js("console.log('count:', \\\$1, 'doubled:', \\\$2)", count(), doubled()))
 
     return Div(
-        Div(
-            Button(:on_click => () -> set_count(count() - 1), "-"),
-            Span(count),
-            Button(:on_click => () -> set_count(count() + 1), "+"),
-        ),
+        Button(:on_click => () -> set_count(count() - 1), "-"),
+        Span(count),
+        Button(:on_click => () -> set_count(count() + 1), "+"),
         Span("doubled ", Span(doubled)),
     )
 end""",
             ),
             # ── Dark Mode Toggle ──
-            demo_card(
+            demo_section(
                 "dark-mode",
                 "Dark Mode Toggle",
                 "shared signal",
                 (
-                    "Cross-island state sharing. This toggle and the one in the header are independent ",
+                    "Cross-island state sharing: this toggle and the navbar toggle are independent ",
                     c("@island"),
-                    " instances with separate WasmGC modules that subscribe to the same module-level ",
+                    " modules subscribed to the same module-level ",
                     c("dark_mode"),
                     " signal.",
                 ),
                 Div(
-                    :class => "tv-control-surface flex items-center gap-4 px-5 py-3",
+                    :class => "flex items-center gap-4",
                     Span(:class => "text-sm tv-body", "Toggle site theme →"),
                     DarkModeToggle(),
                 ),
@@ -252,18 +253,16 @@ end""";
                 secondary_badge = true,
             ),
             # ── Search Demo ──
-            demo_card(
+            demo_section(
                 "search",
                 "Search",
                 "WasmGC String signal",
                 (
-                    "Leptos-style string signals compiled to WasmGC. ",
-                    c("create_signal(\"\")"),
-                    " stores the query as a WasmGC reference global; on each keystroke, a reactive memo filters the dataset using ",
+                    "String signal stored as a WasmGC reference global; on each keystroke a reactive memo filters items with ",
                     c("lowercase"),
                     " and ",
                     c("startswith"),
-                    " directly inside WebAssembly.",
+                    " inside WebAssembly.",
                 ),
                 SearchDemo(),
                 """@island function SearchableList(;
@@ -300,18 +299,16 @@ end""";
 end""",
             ),
             # ── Todo List ──
-            demo_card(
+            demo_section(
                 "todo",
                 "Todo List",
                 "For + Show + disposal",
                 (
-                    "Dynamic keyed list rendering with ",
+                    "Keyed list rendering with ",
                     c("For()"),
-                    " backed by a memo returning ",
+                    " backed by a ",
                     c("Vector{String}"),
-                    ". Shrinking the list removes DOM nodes and disposes item owners, while ",
-                    c("Show()"),
-                    " conditions control button visibility.",
+                    " memo, disposing item owners automatically as rows are removed.",
                 ),
                 TodoDemo(),
                 """@island function TodoList(; items_data::Vector{String} = String[])
@@ -327,8 +324,6 @@ end""",
         result
     end)
 
-    create_effect(() -> js("console.log('todo remaining:', \\\$1)", remaining()))
-
     return Div(
         Span(remaining, " / \$(length(items_data))"),
         For(visible) do item; Div(Span(item)); end,
@@ -343,7 +338,7 @@ end""";
                 secondary_badge = true,
             ),
             # ── Show / Fallback ──
-            demo_card(
+            demo_section(
                 "show",
                 "Show / Fallback",
                 "conditional DOM",
@@ -352,7 +347,7 @@ end""";
                     c("Show()"),
                     " and a ",
                     c("fallback"),
-                    " branch. Toggling swaps real DOM subtrees and cleans up any nested reactive owners.",
+                    " branch that mounts and unmounts real DOM subtrees.",
                 ),
                 ShowDemo(initial_visible = 1),
                 """@island function ShowDemo(; initial_visible::Int = 1)
@@ -368,15 +363,15 @@ end""";
 end""",
             ),
             # ── Mount vs Effect ──
-            demo_card(
+            demo_section(
                 "lifecycle",
                 "Mount vs Effect Lifecycle",
                 "on_mount + create_effect",
                 (
                     c("on_mount"),
-                    " executes once after island hydration, while ",
+                    " executes once after hydration, while ",
                     c("create_effect"),
-                    " re-runs on every tracked signal update. Open your browser console (F12) and click the button to observe both.",
+                    " re-runs on every tracked signal update.",
                 ),
                 MountDemo(),
                 """@island function MountDemo()
@@ -392,14 +387,12 @@ end""";
                 secondary_badge = true,
             ),
             # ── Auto-Batching ──
-            demo_card(
+            demo_section(
                 "batching",
                 "Auto-Batching",
                 "batched handlers",
                 (
-                    "Event handlers automatically batch multiple signal writes. Clicking ",
-                    Strong(:class => "text-[var(--text)]", "Increment both"),
-                    " updates two signals while firing the dependent effect only once.",
+                    "Event handlers batch multiple signal writes automatically so dependent effects flush once.",
                 ),
                 BatchDemo(),
                 """@island function BatchDemo()
@@ -421,12 +414,12 @@ end""";
 end""",
             ),
             # ── Signal Types ──
-            demo_card(
+            demo_section(
                 "signal-types",
                 "Signal Types",
                 "Int64 · Bool · Float64 · String",
                 (
-                    "All four core signal types compiled to WebAssembly: ",
+                    "Four native WebAssembly signal types: ",
                     c("Int64"),
                     " (i64), ",
                     c("Bool"),
@@ -438,10 +431,10 @@ end""",
                 ),
                 SignalTypesDemo(),
                 """@island function SignalTypesDemo()
-    count, set_count = create_signal(0)        # Int64  -> i64
-    active, set_active = create_signal(false)  # Bool   -> i32
+    count, set_count = create_signal(0)        # Int64   -> i64
+    active, set_active = create_signal(false)  # Bool    -> i32
     temp, set_temp = create_signal(98.6)       # Float64 -> f64
-    name, set_name = create_signal("")         # String -> WasmGC ref
+    name, set_name = create_signal("")         # String  -> WasmGC ref
 
     create_effect(() -> js("console.log('signals:', \\\$1, \\\$2, \\\$3, \\\$4)", count(), active(), temp(), name()))
 
@@ -455,20 +448,18 @@ end""";
                 secondary_badge = true,
             ),
             # ── Data Table ──
-            demo_card(
+            demo_section(
                 "data-table",
                 "Data Table",
                 "SSR + WasmGC sorting",
                 (
                     "Two-tier SSR + ",
                     c("@island"),
-                    " architecture. ",
+                    " architecture: ",
                     c("DataTable()"),
-                    " prepares column vectors on the server and passes them to ",
+                    " prepares column vectors on the server and ",
                     c("DataExplorer()"),
-                    ", which sorts integer row indices using Julia ",
-                    c("isless()"),
-                    " inside WasmGC. Click any column header to toggle ascending or descending order.",
+                    " sorts row indices in WasmGC. Click any header to sort.",
                 ),
                 DataTable(),
                 """# Tier 1: SSR prepares column vectors with full Julia access

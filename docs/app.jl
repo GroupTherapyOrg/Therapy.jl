@@ -60,19 +60,29 @@ if IS_BUILD && isdir(app.output_dir)
     base = rstrip(ENV["THERAPY_BASE"], '/')
     stylesheet_href = isempty(base) ? "/styles.css" : "$(base)/styles.css"
     versioned_href = "$(stylesheet_href)?v=$(asset_version)"
+    favicon_data = "data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%20100%20100%27%3E%3Ccircle%20cx%3D%2771%27%20cy%3D%2727%27%20r%3D%2711.5%27%20fill%3D%27%23FBF8F1%27%20stroke%3D%27%23211C16%27%20stroke-width%3D%275%27%2F%3E%3Cpath%20d%3D%27M21%2067%20A26%2026%200%200%201%2073%2067%20Z%27%20fill%3D%27%234aa34e%27%20stroke%3D%27%23211C16%27%20stroke-width%3D%275%27%20stroke-linejoin%3D%27round%27%2F%3E%3Crect%20x%3D%2713%27%20y%3D%2763%27%20width%3D%2774%27%20height%3D%2718%27%20rx%3D%279%27%20fill%3D%27%23FBF8F1%27%20stroke%3D%27%23211C16%27%20stroke-width%3D%275%27%2F%3E%3C%2Fsvg%3E"
+    docs_head_extras = """    <link rel="icon" type="image/svg+xml" href="$(favicon_data)">
+    <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+</head>"""
     for (root, _, files) in walkdir(app.output_dir)
         for f in files
             endswith(f, ".html") || continue
             path = joinpath(root, f)
             content = read(path, String)
+            changed = false
             if occursin("href=\"$(stylesheet_href)\"", content)
                 content = replace(
                     content,
                     "href=\"$(stylesheet_href)\"" => "href=\"$(versioned_href)\"";
                     count = 1,
                 )
-                write(path, content)
+                changed = true
             end
+            if !occursin("family=Fraunces", content) && occursin("</head>", content)
+                content = replace(content, "</head>" => docs_head_extras; count = 1)
+                changed = true
+            end
+            changed && write(path, content)
         end
     end
 end

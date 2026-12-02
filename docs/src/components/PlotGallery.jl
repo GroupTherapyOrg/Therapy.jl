@@ -7,17 +7,13 @@ using Therapy: RawHtml
 
 function _gallery_cell(title::String, subtitle::String, snippet::String)
     return Div(
-        :class => "tv-tile p-3.5 space-y-2.5",
+        :class => "tv-stage p-3.5 space-y-2.5",
         Div(
-            :class => "flex items-baseline justify-between gap-2 px-1",
-            Span(:class => "text-sm font-semibold font-mono text-[var(--text)]", title),
+            :class => "flex items-baseline justify-between gap-2 px-0.5",
+            Span(:class => "text-sm font-medium font-mono text-[var(--text)]", title),
             Span(:class => "text-xs tv-muted", subtitle),
         ),
-        Div(
-            :class =>
-                "rounded-md bg-white overflow-hidden p-1 border border-[var(--hairline)]",
-            RawHtml(snippet),
-        ),
+        Div(:class => "rounded bg-white overflow-hidden", RawHtml(snippet)),
     )
 end
 
