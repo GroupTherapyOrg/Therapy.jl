@@ -1,23 +1,23 @@
-# ── PlotGallery (WASMMAKIE U-004) ──
-# Static WasmMakie plots rendered AT BUILD TIME through the embedding
-# contract: html_snippet(fig) = <canvas> + the recorded Canvas2D command
-# stream + the bundled replayer. Zero wasm, zero hydration — the page ships
-# finished plots that draw instantly. (The interactive dashboard below is
-# the wasm-compiled counterpart.)
-#
-# Fonts: the FIRST snippet embeds the bundled Makie FontFaces (registered
-# document-wide); the rest reuse them with fonts=false.
+# PlotGallery.jl - Build-time static WasmMakie plots rendered via html_snippet.
+# Zero Wasm, zero hydration: each card embeds a canvas + Canvas2D command stream.
+
 import WasmMakie as WM
-using WasmMakie: lines!, scatter!, barplot!, heatmap!, band!, density!, hist!
+using WasmMakie: lines!, scatter!, barplot!, heatmap!, band!, density!
 using Therapy: RawHtml
 
 function _gallery_cell(title::String, subtitle::String, snippet::String)
-    Div(
-        :class => "rounded-lg border border-warm-200 dark:border-warm-800 overflow-hidden bg-white",
-        Div(:class => "px-3 pt-2",
-            Span(:class => "text-sm font-semibold text-warm-800", title),
-            Span(:class => "text-xs text-warm-500 ml-2 font-mono", subtitle)),
-        Div(:class => "p-1", RawHtml(snippet)),
+    return Div(
+        :class => "tv-tile p-3.5 space-y-2.5",
+        Div(
+            :class => "flex items-baseline justify-between gap-2 px-1",
+            Span(:class => "text-sm font-semibold font-mono text-[var(--text)]", title),
+            Span(:class => "text-xs tv-muted", subtitle),
+        ),
+        Div(
+            :class =>
+                "rounded-xl bg-white overflow-hidden p-1 shadow-[inset_0_0_0_1px_rgba(0,0,0,0.06)]",
+            RawHtml(snippet),
+        ),
     )
 end
 
@@ -34,27 +34,53 @@ function PlotGallery()
     cos_ys = [cos(x) * 0.6 for x in xs]
 
     cells = [
-        _gallery_cell("lines!", "two waves, cycled colors",
+        _gallery_cell(
+            "lines!",
+            "two waves, cycled colors",
             fig_snip(fonts = true) do fig
                 ax = WM.Axis(fig[1, 1]; title = "waves", xlabel = "x", ylabel = "y")
                 lines!(ax, xs, sin_ys; linewidth = 2.0)
                 lines!(ax, xs, cos_ys; linewidth = 2.0)
-            end),
-        _gallery_cell("scatter!", "markers + sizes",
+            end,
+        ),
+        _gallery_cell(
+            "scatter!",
+            "markers and sizes",
             fig_snip(fonts = false) do fig
                 ax = WM.Axis(fig[1, 1]; title = "scatter")
-                scatter!(ax, [1.0, 2.0, 3.0, 4.0, 5.0], [2.0, 4.5, 3.0, 5.5, 4.0];
-                         color = :red, markersize = 12.0)
-                scatter!(ax, [1.5, 2.5, 3.5, 4.5], [4.0, 2.0, 4.8, 2.8];
-                         marker = :rect, markersize = 10.0, color = :purple)
-            end),
-        _gallery_cell("barplot!", "categorical bars",
+                scatter!(
+                    ax,
+                    [1.0, 2.0, 3.0, 4.0, 5.0],
+                    [2.0, 4.5, 3.0, 5.5, 4.0];
+                    color = :red,
+                    markersize = 12.0,
+                )
+                scatter!(
+                    ax,
+                    [1.5, 2.5, 3.5, 4.5],
+                    [4.0, 2.0, 4.8, 2.8];
+                    marker = :rect,
+                    markersize = 10.0,
+                    color = :purple,
+                )
+            end,
+        ),
+        _gallery_cell(
+            "barplot!",
+            "categorical bars",
             fig_snip(fonts = false) do fig
                 ax = WM.Axis(fig[1, 1]; title = "bars", xlabel = "category")
-                barplot!(ax, [1.0, 2.0, 3.0, 4.0, 5.0], [3.0, 7.0, 2.0, 5.0, 8.0];
-                         color = :orange)
-            end),
-        _gallery_cell("heatmap! + Colorbar", "flat grid, viridis",
+                barplot!(
+                    ax,
+                    [1.0, 2.0, 3.0, 4.0, 5.0],
+                    [3.0, 7.0, 2.0, 5.0, 8.0];
+                    color = :orange,
+                )
+            end,
+        ),
+        _gallery_cell(
+            "heatmap! + Colorbar",
+            "flat grid, viridis",
             fig_snip(fonts = false) do fig
                 ax = WM.Axis(fig[1, 1]; title = "field")
                 nx, ny = 24, 16
@@ -66,16 +92,22 @@ function PlotGallery()
                 ye = [Float64(j) for j in 0:ny]
                 hm = heatmap!(ax, xe, ye, vals, Int64(nx), Int64(ny))
                 WM.Colorbar(fig[1, 2], hm)
-            end),
-        _gallery_cell("band!", "shaded interval",
+            end,
+        ),
+        _gallery_cell(
+            "band!",
+            "shaded interval",
             fig_snip(fonts = false) do fig
                 ax = WM.Axis(fig[1, 1]; title = "band")
                 lo = [sin(x) - 0.3 - 0.1 * x for x in xs]
                 hi = [sin(x) + 0.3 + 0.1 * x for x in xs]
                 band!(ax, xs, lo, hi)
                 lines!(ax, xs, sin_ys; color = :black, linewidth = 1.5)
-            end),
-        _gallery_cell("density!", "kernel density",
+            end,
+        ),
+        _gallery_cell(
+            "density!",
+            "kernel density",
             fig_snip(fonts = false) do fig
                 ax = WM.Axis(fig[1, 1]; title = "density")
                 vals = Float64[]
@@ -88,8 +120,9 @@ function PlotGallery()
                     push!(vals, (a + b) * 3.0)
                 end
                 density!(ax, vals)
-            end),
+            end,
+        ),
     ]
 
-    Div(:class => "grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4", cells...)
+    return Div(:class => "grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5", cells...)
 end

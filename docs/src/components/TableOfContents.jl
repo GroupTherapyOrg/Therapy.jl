@@ -1,24 +1,32 @@
-# TableOfContents.jl — Pluto-style floating right-hand TOC
+# TableOfContents.jl - Grid-integrated sticky right-hand table of contents.
 #
-# Fixed position on the right side, doesn't affect content layout.
-# Hash links work natively now that <base href> is removed (Astro pattern).
+# Occupies its own 12rem grid track at xl+ breakpoints so it never overlaps wide
+# interactive @island demos or plot dashboards, and hides cleanly below xl.
 
-function TableOfContents(sections::Vector{Tuple{String,String}})
-    Nav(:class => "hidden xl:block fixed right-8 top-24 w-44",
-        Div(:class => "space-y-1.5 border-l border-warm-200 dark:border-warm-800 pl-3",
-            P(:class => "text-[11px] font-semibold text-warm-400 dark:text-warm-500 uppercase tracking-wider mb-3", "On this page"),
+function TableOfContents(sections::Vector{Tuple{String, String}})
+    return Nav(
+        Symbol("aria-label") => "On this page",
+        :class =>
+            "hidden xl:block sticky top-28 self-start max-h-[calc(100vh-8rem)] overflow-y-auto",
+        Div(
+            :class => "space-y-1",
+            P(:class => "text-xs font-medium tv-muted mb-3 px-3", "On This Page"),
             For(sections) do (id, label)
-                A(:href => "#$id",
-                  :class => "block text-[12px] leading-relaxed text-warm-500 dark:text-warm-400 hover:text-accent-500 dark:hover:text-accent-400 transition-colors",
-                  label)
-            end
-        )
+                A(
+                    :href => "#$id",
+                    :class =>
+                        "block rounded-full px-3 py-1.5 text-[13px] tv-body no-underline hover:bg-[var(--pill-hover)] transition-colors",
+                    label,
+                )
+            end,
+        ),
     )
 end
 
-function PageWithTOC(sections::Vector{Tuple{String,String}}, content)
-    Fragment(
-        content,
-        TableOfContents(sections)
+function PageWithTOC(sections::Vector{Tuple{String, String}}, content)
+    return Div(
+        :class => "xl:grid xl:grid-cols-[minmax(0,1fr)_12rem] xl:gap-16",
+        Div(:class => "min-w-0", content),
+        TableOfContents(sections),
     )
 end

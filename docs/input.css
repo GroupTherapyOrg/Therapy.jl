@@ -1,75 +1,66 @@
 @import "tailwindcss";
 
-/* Configure content sources for v4 */
+/* Configure content sources for Tailwind v4 */
 @source "./src/**/*.jl";
 
 /* Enable class-based dark mode (toggle via .dark class on <html>) */
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* View Transitions API override — Therapy's ClientRouter wraps each
-   SPA swap in `document.startViewTransition(doSwap)` when the browser
-   supports it. The default user-agent transition cross-fades the
-   whole `root` capture; during that animation old and new page
-   snapshots are both painted, briefly showing layout shifts when the
-   two routes' `#page-content` inner layouts differ (e.g. examples
-   index → an example page). Zeroing the animation keeps the VT
-   pipeline (so anything we tag later with a custom transition-name
-   still animates) while avoiding the cross-fade artifacts on route
-   boundaries. */
+/* Therapy's ClientRouter wraps each SPA swap in document.startViewTransition().
+   Zeroing the default root cross-fade keeps route boundaries crisp while
+   preserving named view transitions. */
 ::view-transition-old(root),
 ::view-transition-new(root) {
   animation: none;
 }
 
-/* Stable scrollbar gutter so the document scrollbar appearing /
-   disappearing between pages doesn't reflow the content and shift
-   nav widths by a few pixels mid-navigation. */
-html {
-  scrollbar-gutter: stable;
-  /* Keep native hash navigation clear of the 4rem sticky docs header.
-     Padding belongs on the scroll container, so TOC links, copied hash URLs,
-     and browser history all land consistently without JavaScript handlers. */
-  scroll-padding-top: 5rem;
+/* Native <details> gives the mobile navigation keyboard semantics without JS.
+   Hide only the browser's default disclosure marker. */
+[data-mobile-nav] > summary {
+  list-style: none;
+}
+[data-mobile-nav] > summary::-webkit-details-marker {
+  display: none;
 }
 
-/* Theme customizations */
+/* ── Typography & Palette Tokens ────────────────────────────────────────── */
 @theme {
-  --font-sans: 'Optima', 'Palatino Linotype', 'Book Antiqua', 'EB Garamond', serif;
-  --font-serif: 'EB Garamond', 'Palatino Linotype', 'Book Antiqua', Georgia, serif;
-  --font-mono: 'JuliaMono', 'Fira Code', 'JetBrains Mono', monospace;
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Helvetica Neue", "Inter", "Segoe UI", Roboto, Arial, sans-serif;
+  --font-serif: var(--font-sans);
+  --font-mono: "SF Mono", ui-monospace, "JuliaMono", "Fira Code", Menlo, Consolas, monospace;
 
-  /* Warm neutral palette (shared across GroupTherapyOrg ecosystem) */
-  --color-warm-50: #f8f7f4;
-  --color-warm-100: #f0ece4;
-  --color-warm-200: #e8e3d9;
-  --color-warm-300: #d4d0c8;
-  --color-warm-400: #9a9590;
-  --color-warm-500: #8a8680;
-  --color-warm-600: #6b6560;
-  --color-warm-700: #5a5855;
-  --color-warm-800: #2a2520;
-  --color-warm-900: #1a1918;
-  --color-warm-950: #111110;
+  /* Neutral scale */
+  --color-warm-50: #f5f5f7;
+  --color-warm-100: #ebebef;
+  --color-warm-200: #e2e2e7;
+  --color-warm-300: #d1d1d8;
+  --color-warm-400: #9a9aa3;
+  --color-warm-500: #767680;
+  --color-warm-600: #55555e;
+  --color-warm-700: #3a3a42;
+  --color-warm-800: #25252b;
+  --color-warm-900: #16161a;
+  --color-warm-950: #09090b;
 
-  /* Accent palette — Julia Green #389826 (Therapy.jl primary accent) */
-  --color-accent-50: #f0f8ee;
-  --color-accent-100: #d6edcf;
-  --color-accent-200: #addba0;
-  --color-accent-300: #7ac46a;
-  --color-accent-400: #4da832;
+  /* Primary accent: Julia Green #389826 */
+  --color-accent-50: #f0f9ee;
+  --color-accent-100: #d8f0d3;
+  --color-accent-200: #b2e2a8;
+  --color-accent-300: #7ece6e;
+  --color-accent-400: #52c43b;
   --color-accent-500: #389826;
-  --color-accent-600: #2e7c1f;
-  --color-accent-700: #245f19;
-  --color-accent-800: #1b4813;
-  --color-accent-900: #12310d;
-  --color-accent-950: #0b1f08;
+  --color-accent-600: #2d7d1e;
+  --color-accent-700: #246218;
+  --color-accent-800: #1b4b12;
+  --color-accent-900: #12330c;
+  --color-accent-950: #0a1f07;
 
-  /* Accent-secondary palette — Julia Blue #4063d8 (Therapy.jl secondary accent) */
+  /* Secondary accent: Julia Blue #4063d8 */
   --color-accent-secondary-50: #eef2fc;
   --color-accent-secondary-100: #d5def7;
   --color-accent-secondary-200: #aabdef;
   --color-accent-secondary-300: #7f9ce6;
-  --color-accent-secondary-400: #597edf;
+  --color-accent-secondary-400: #6c8ef5;
   --color-accent-secondary-500: #4063d8;
   --color-accent-secondary-600: #3350b0;
   --color-accent-secondary-700: #283e88;
@@ -77,297 +68,515 @@ html {
   --color-accent-secondary-900: #141f42;
   --color-accent-secondary-950: #0c1329;
 
-  /* Border radius tokens (shadcn compatibility) */
-  --radius: 0.5rem;
+  --radius: 1.25rem;
 }
 
-/* Design System CSS custom properties */
+/* ── Light & Dark Surface Hierarchy ─────────────────────────────────────── */
 @layer base {
-  button { cursor: pointer; }
-  therapy-island { display: contents; }
-
-  /* Heading spacing and underlines — scoped to page content (Pluto-style separation) */
-  #page-content h1:not(.no-rule) { padding-top: 1.5rem; padding-bottom: 0.5rem; border-bottom: 1px solid var(--color-warm-200); margin-bottom: 1rem; }
-  #page-content h2 { padding-top: 1.25rem; padding-bottom: 0.375rem; border-bottom: 1px solid var(--color-warm-200); margin-bottom: 0.75rem; }
-  #page-content h3 { padding-top: 1rem; padding-bottom: 0.25rem; border-bottom: 1px solid var(--color-warm-100); margin-bottom: 0.5rem; }
-  #page-content [id] { scroll-margin-top: 5rem; }
-  .dark #page-content h1:not(.no-rule), .dark #page-content h2 { border-bottom-color: var(--color-warm-800); }
-  .dark #page-content h3 { border-bottom-color: var(--color-warm-900); }
-
   :root {
-    /* Shared neutrals */
-    --bg-primary: #f8f7f4;
-    --bg-secondary: #f0ece4;
-    --bg-tertiary: #e8e3d9;
-    --text-primary: #2a2520;
-    --text-secondary: #6b6560;
-    --text-tertiary: #9a9590;
-    --surface: #fffefa;
-    --surface-border: color-mix(in oklab, var(--color-warm-800) 11%, transparent);
-    --surface-shadow: 0 1px 2px rgb(42 37 32 / 0.04), 0 10px 28px rgb(42 37 32 / 0.055);
+    --bg: #f5f5f7;
+    --surface: #ffffff;
+    --surface-2: #ebebef;
+    --stage-bg: #f0f0f4;
+    --text: #1d1d1f;
+    --text-2: rgba(29, 29, 31, 0.68);
+    --text-3: rgba(29, 29, 31, 0.48);
+    --hairline: rgba(0, 0, 0, 0.08);
+    --hairline-strong: rgba(0, 0, 0, 0.14);
 
-    /* Julia palette */
+    /* Therapy.jl accents (Julia Green + Julia Blue) */
     --julia-red: #cb3c33;
     --julia-purple: #9558b2;
     --julia-blue: #4063d8;
     --julia-green: #389826;
+    --accent: #2d7d1e;
+    --accent-hover: #246218;
+    --accent-soft: rgba(56, 152, 38, 0.11);
+    --accent-edge: rgba(56, 152, 38, 0.28);
+    --accent-secondary: #3350b0;
+    --accent-secondary-soft: rgba(64, 99, 216, 0.10);
 
-    /* Therapy.jl accent overrides */
-    --accent: var(--julia-green);
-    --accent-secondary: var(--julia-blue);
-
-    /* .jl wordmark tri-colors (exclude Green — the active accent) */
-    --jl-dot: #4063d8;  /* Blue */
-    --jl-j: #9558b2;    /* Purple */
-    --jl-l: #cb3c33;    /* Red */
-  }
-
-  html {
-    scroll-behavior: smooth;
-    background-color: var(--bg-primary);
-  }
-
-  pre code {
-    font-family: 'JuliaMono', 'Fira Code', 'JetBrains Mono', monospace;
-  }
-}
-
-/* Dark mode custom properties */
-@layer base {
-  .dark {
-    --bg-primary: #111110;
-    --bg-secondary: #1a1918;
-    --bg-tertiary: #252422;
-    --text-primary: #d4d0c8;
-    --text-secondary: #8a8680;
-    --text-tertiary: #5a5855;
-    --surface: #1a1918;
-    --surface-border: color-mix(in oklab, var(--color-warm-100) 12%, transparent);
-    --surface-shadow: 0 1px 2px rgb(0 0 0 / 0.22), 0 12px 32px rgb(0 0 0 / 0.18);
-  }
-}
-
-/* Quiet document surfaces. Snapshot.jl's docs establish hierarchy with a
-   recessed canvas and neutral, finely outlined cards. Therapy keeps that
-   proven structure but uses its own warm palette and deliberately avoids
-   tinted/highlighted panels. */
-@layer components {
-  .docs-surface {
-    background-color: var(--surface);
-    border: 1px solid var(--surface-border);
-    box-shadow: var(--surface-shadow);
-  }
-
-  .docs-inset {
-    background-color: color-mix(in oklab, var(--bg-secondary) 58%, transparent);
-    border: 1px solid color-mix(in oklab, var(--text-primary) 9%, transparent);
-  }
-
-  .docs-icon {
-    background-color: color-mix(in oklab, var(--surface) 72%, var(--bg-secondary));
-    border: 1px solid color-mix(in oklab, var(--text-primary) 9%, transparent);
-  }
-}
-
-/* Theme switcher — override accent palette + visual dimensions via data-theme on <html> */
-@layer base {
-  /* Ocean theme — Blue accent, Rose secondary, larger radius, deeper shadows */
-  [data-theme="ocean"] {
-    --color-accent-50: #eff6ff;
-    --color-accent-100: #dbeafe;
-    --color-accent-200: #bfdbfe;
-    --color-accent-300: #93c5fd;
-    --color-accent-400: #60a5fa;
-    --color-accent-500: #3b82f6;
-    --color-accent-600: #2563eb;
-    --color-accent-700: #1d4ed8;
-    --color-accent-800: #1e40af;
-    --color-accent-900: #1e3a8a;
-    --color-accent-950: #172554;
-    --color-accent-secondary-50: #fff1f2;
-    --color-accent-secondary-100: #ffe4e6;
-    --color-accent-secondary-200: #fecdd3;
-    --color-accent-secondary-300: #fda4af;
-    --color-accent-secondary-400: #fb7185;
-    --color-accent-secondary-500: #f43f5e;
-    --color-accent-secondary-600: #e11d48;
-    --color-accent-secondary-700: #be123c;
-    --color-accent-secondary-800: #9f1239;
-    --color-accent-secondary-900: #881337;
-    --color-accent-secondary-950: #4c0519;
-    /* Larger radius (rounded-lg base feel) */
-    --radius-sm: 0.375rem;
-    --radius-md: 0.5rem;
-    --radius-lg: 0.75rem;
-    --radius-xl: 1rem;
-    --radius-2xl: 1.5rem;
-    /* Deeper shadows */
-    --shadow-sm: 0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1);
-    --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 0.15), 0 2px 4px -2px rgb(0 0 0 / 0.15);
-    /* .jl wordmark: exclude Blue (accent), use Purple + Green + Red */
-    --jl-dot: #9558b2;
-    --jl-j: #389826;
-    --jl-l: #cb3c33;
-  }
-
-  /* Minimal theme — Zinc accent, Red secondary, no radius, no shadows, slate neutrals */
-  [data-theme="minimal"] {
-    --color-accent-50: #fafafa;
-    --color-accent-100: #f4f4f5;
-    --color-accent-200: #e4e4e7;
-    --color-accent-300: #d4d4d8;
-    --color-accent-400: #a1a1aa;
-    --color-accent-500: #71717a;
-    --color-accent-600: #52525b;
-    --color-accent-700: #3f3f46;
-    --color-accent-800: #27272a;
-    --color-accent-900: #18181b;
-    --color-accent-950: #09090b;
-    --color-accent-secondary-50: #fef2f2;
-    --color-accent-secondary-100: #fee2e2;
-    --color-accent-secondary-200: #fecaca;
-    --color-accent-secondary-300: #fca5a5;
-    --color-accent-secondary-400: #f87171;
-    --color-accent-secondary-500: #ef4444;
-    --color-accent-secondary-600: #dc2626;
-    --color-accent-secondary-700: #b91c1c;
-    --color-accent-secondary-800: #991b1b;
-    --color-accent-secondary-900: #7f1d1d;
-    --color-accent-secondary-950: #450a0a;
-    /* Sharp corners — no border-radius */
-    --radius-sm: 0;
-    --radius-md: 0;
-    --radius-lg: 0;
-    --radius-xl: 0;
-    --radius-2xl: 0;
-    /* No shadows */
-    --shadow-sm: 0 0 #0000;
-    --shadow-md: 0 0 #0000;
-    /* Slate neutrals (cooler than warm) */
-    --color-warm-50: #f8fafc;
-    --color-warm-100: #f1f5f9;
-    --color-warm-200: #e2e8f0;
-    --color-warm-300: #cbd5e1;
-    --color-warm-400: #94a3b8;
-    --color-warm-500: #64748b;
-    --color-warm-600: #475569;
-    --color-warm-700: #334155;
-    --color-warm-800: #1e293b;
-    --color-warm-900: #0f172a;
-    --color-warm-950: #020617;
-    /* Override design system custom properties for slate */
-    --bg-primary: #f8fafc;
-    --bg-secondary: #f1f5f9;
-    --bg-tertiary: #e2e8f0;
-    --text-primary: #1e293b;
-    --text-secondary: #475569;
-    --text-tertiary: #94a3b8;
-  }
-  .dark[data-theme="minimal"] {
-    --bg-primary: #020617;
-    --bg-secondary: #0f172a;
-    --bg-tertiary: #1e293b;
-    --text-primary: #cbd5e1;
-    --text-secondary: #64748b;
-    --text-tertiary: #475569;
-  }
-
-  /* Nature theme — Emerald accent, Amber secondary, generous radius, stone neutrals */
-  [data-theme="nature"] {
-    --color-accent-50: #ecfdf5;
-    --color-accent-100: #d1fae5;
-    --color-accent-200: #a7f3d0;
-    --color-accent-300: #6ee7b7;
-    --color-accent-400: #34d399;
-    --color-accent-500: #10b981;
-    --color-accent-600: #059669;
-    --color-accent-700: #047857;
-    --color-accent-800: #065f46;
-    --color-accent-900: #064e3b;
-    --color-accent-950: #022c22;
-    --color-accent-secondary-50: #fffbeb;
-    --color-accent-secondary-100: #fef3c7;
-    --color-accent-secondary-200: #fde68a;
-    --color-accent-secondary-300: #fcd34d;
-    --color-accent-secondary-400: #fbbf24;
-    --color-accent-secondary-500: #f59e0b;
-    --color-accent-secondary-600: #d97706;
-    --color-accent-secondary-700: #b45309;
-    --color-accent-secondary-800: #92400e;
-    --color-accent-secondary-900: #78350f;
-    --color-accent-secondary-950: #451a03;
-    /* Generous radius (rounded-xl base feel) */
-    --radius-sm: 0.375rem;
-    --radius-md: 0.75rem;
-    --radius-lg: 1rem;
-    --radius-xl: 1.5rem;
-    --radius-2xl: 2rem;
-    /* .jl wordmark: exclude Green (close to emerald accent), use Blue + Purple + Red */
+    /* .jl wordmark tri-colors (exclude Green, the primary accent) */
     --jl-dot: #4063d8;
     --jl-j: #9558b2;
     --jl-l: #cb3c33;
-    /* Stone neutrals (warmer earth tones) */
-    --color-warm-50: #fafaf9;
-    --color-warm-100: #f5f5f4;
-    --color-warm-200: #e7e5e4;
-    --color-warm-300: #d6d3d1;
-    --color-warm-400: #a8a29e;
-    --color-warm-500: #78716c;
-    --color-warm-600: #57534e;
-    --color-warm-700: #44403c;
-    --color-warm-800: #292524;
-    --color-warm-900: #1c1917;
-    --color-warm-950: #0c0a09;
-    /* Override design system custom properties for stone */
-    --bg-primary: #fafaf9;
-    --bg-secondary: #f5f5f4;
-    --bg-tertiary: #e7e5e4;
-    --text-primary: #292524;
-    --text-secondary: #57534e;
-    --text-tertiary: #a8a29e;
+
+    /* Ambient hero glow */
+    --glow: rgba(56, 152, 38, 0.14);
+    --glow-secondary: rgba(64, 99, 216, 0.10);
+
+    /* Frosted pills & header */
+    --pill-bg: rgba(0, 0, 0, 0.05);
+    --pill-edge: rgba(0, 0, 0, 0.08);
+    --pill-hover: rgba(0, 0, 0, 0.09);
+    --pill-on-bg: #1d1d1f;
+    --pill-on-text: #ffffff;
+    --header-bg: rgba(245, 245, 247, 0.76);
+
+    /* Media & dark code surfaces */
+    --media-bg: #ebebef;
+    --code-bg: #16161a;
+    --code-text: #e5e5ea;
+
+    /* Elevation */
+    --shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 6px 20px rgba(0, 0, 0, 0.045);
+    --shadow-lift: 0 2px 6px rgba(0, 0, 0, 0.06), 0 20px 44px rgba(0, 0, 0, 0.11);
+    --focus: rgba(45, 125, 30, 0.85);
   }
-  .dark[data-theme="nature"] {
-    --bg-primary: #0c0a09;
-    --bg-secondary: #1c1917;
-    --bg-tertiary: #292524;
-    --text-primary: #d6d3d1;
-    --text-secondary: #78716c;
-    --text-tertiary: #57534e;
+
+  .dark {
+    --bg: #09090b;
+    --surface: #141417;
+    --surface-2: #222227;
+    --stage-bg: #0e0e11;
+    --text: #f5f5f7;
+    --text-2: rgba(245, 245, 247, 0.68);
+    --text-3: rgba(245, 245, 247, 0.46);
+    --hairline: rgba(255, 255, 255, 0.09);
+    --hairline-strong: rgba(255, 255, 255, 0.16);
+
+    --accent: #52c43b;
+    --accent-hover: #64d44d;
+    --accent-soft: rgba(82, 196, 59, 0.14);
+    --accent-edge: rgba(82, 196, 59, 0.32);
+    --accent-secondary: #6c8ef5;
+    --accent-secondary-soft: rgba(108, 142, 245, 0.14);
+
+    --glow: rgba(56, 152, 38, 0.22);
+    --glow-secondary: rgba(64, 99, 216, 0.16);
+
+    --pill-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.06));
+    --pill-edge: rgba(255, 255, 255, 0.16);
+    --pill-hover: rgba(255, 255, 255, 0.2);
+    --pill-on-bg: rgba(255, 255, 255, 0.96);
+    --pill-on-text: #0e0e11;
+    --header-bg: rgba(9, 9, 11, 0.7);
+
+    --media-bg: #111114;
+    --code-bg: #0f0f13;
+    --code-text: #e5e5ea;
+
+    --shadow: 0 0 0 1px rgba(255, 255, 255, 0.05), 0 8px 24px rgba(0, 0, 0, 0.35);
+    --shadow-lift: 0 0 0 1px rgba(255, 255, 255, 0.1), 0 24px 56px rgba(0, 0, 0, 0.65);
+    --focus: rgba(82, 196, 59, 0.92);
+  }
+
+  html,
+  body {
+    background-color: var(--bg);
+    overscroll-behavior: none;
+    min-height: 100%;
+  }
+
+  html.dark { color-scheme: dark; }
+  html:not(.dark) { color-scheme: light; }
+
+  html {
+    /* Fluid root typography: 16px up to 1280px, scaling cleanly to 19px at 2560px */
+    font-size: clamp(100%, 0.234vw + 13px, 118.75%);
+    scrollbar-gutter: stable;
+    scroll-behavior: smooth;
+    /* Sticky header is 4rem; keep anchored headings clear of it */
+    scroll-padding-top: 5.5rem;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    color: var(--text);
+    font-family: var(--font-sans);
+  }
+
+  button { cursor: pointer; }
+  therapy-island { display: contents; }
+
+  pre code {
+    font-family: var(--font-mono);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 3px;
   }
 }
 
-/* Calendar selection states */
+/* ── Component System ───────────────────────────────────────────────────── */
 @layer components {
-  .suite-cal-selected {
-    @apply bg-accent-600 text-white hover:bg-accent-700;
+  .tv-ease {
+    transition-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
   }
-  .suite-cal-range-middle {
-    @apply bg-accent-100 dark:bg-accent-900/30 rounded-none;
+
+  /* Typography roles */
+  .tv-display {
+    font-weight: 600;
+    letter-spacing: -0.035em;
+    line-height: 1.05;
+    color: var(--text);
   }
-  td[data-range-start] {
-    @apply rounded-l-md;
+  .tv-title {
+    font-weight: 600;
+    letter-spacing: -0.025em;
+    line-height: 1.15;
+    color: var(--text);
   }
-  td[data-range-end] {
-    @apply rounded-r-md;
+  .tv-body { color: var(--text-2); line-height: 1.65; }
+  .tv-muted { color: var(--text-3); }
+  .tv-accent { color: var(--accent); }
+  .tv-accent-secondary { color: var(--accent-secondary); }
+  .tv-eyebrow {
+    font-size: 0.875rem;
+    font-weight: 500;
+    color: var(--text-3);
+    letter-spacing: -0.005em;
   }
-  td[data-range-start] .suite-cal-selected {
-    @apply rounded-l-md rounded-r-none;
+  .tv-lede {
+    color: var(--text);
+    font-size: 1.2rem;
+    line-height: 1.55;
+    letter-spacing: -0.01em;
   }
-  td[data-range-end] .suite-cal-selected {
-    @apply rounded-r-md rounded-l-none;
+  .tv-link {
+    color: var(--accent);
+    text-decoration: none;
+    font-weight: 500;
+  }
+  .tv-link:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .tv-code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    color: var(--text);
+    background: var(--surface-2);
+    padding: 0.12em 0.42em;
+    border-radius: 0.42em;
+  }
+
+  /* Badges */
+  .tv-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    height: 1.625rem;
+    padding: 0 0.6875rem;
+    border-radius: 9999px;
+    background: var(--accent-soft);
+    box-shadow: inset 0 0 0 1px var(--accent-edge);
+    color: var(--accent);
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  .tv-badge-secondary {
+    background: var(--accent-secondary-soft);
+    box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--accent-secondary) 28%, transparent);
+    color: var(--accent-secondary);
+  }
+
+  /* Frosted pills */
+  .tv-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    height: 2.375rem;
+    padding: 0 1.0625rem;
+    border-radius: 9999px;
+    background: var(--pill-bg);
+    box-shadow: inset 0 0 0 1px var(--pill-edge);
+    color: var(--text);
+    font-size: 0.875rem;
+    font-weight: 500;
+    letter-spacing: -0.01em;
+    text-decoration: none;
+    white-space: nowrap;
+    transition: background 180ms, color 180ms, transform 280ms cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 180ms;
+  }
+  .tv-pill:hover { background: var(--pill-hover); }
+  .tv-pill:active { transform: scale(0.97); }
+  .tv-pill-icon { width: 2.375rem; padding: 0; }
+  .tv-pill-sm { height: 1.95rem; padding: 0 0.8125rem; font-size: 0.8125rem; }
+  .tv-pill-on,
+  .tv-pill-on:hover {
+    background: var(--pill-on-bg);
+    color: var(--pill-on-text);
+    box-shadow: none;
+  }
+  .tv-pill-accent {
+    background: var(--accent);
+    color: #ffffff;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  }
+  .dark .tv-pill-accent {
+    color: #071305;
+    font-weight: 600;
+  }
+  .tv-pill-accent:hover {
+    background: var(--accent-hover);
+  }
+
+  /* Elevated rounded tile cards */
+  .tv-tile {
+    display: block;
+    position: relative;
+    overflow: hidden;
+    border-radius: 1.5rem;
+    background: var(--surface);
+    box-shadow: inset 0 0 0 1px var(--hairline), var(--shadow);
+    color: inherit;
+    text-decoration: none;
+    transition: transform 380ms cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 380ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  a.tv-tile:hover,
+  a.tv-tile:focus-visible {
+    transform: translateY(-3px) scale(1.01);
+    box-shadow: inset 0 0 0 1px var(--hairline-strong), var(--shadow-lift);
+  }
+  .tv-tile-more {
+    color: var(--text-3);
+    transition: color 200ms, transform 280ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  a.tv-tile:hover .tv-tile-more {
+    color: var(--text);
+    transform: translateX(3px);
+  }
+
+  /* Recessed stage for live @island demos inside cards */
+  .tv-stage {
+    border-radius: 1.125rem;
+    background: var(--stage-bg);
+    box-shadow: inset 0 0 0 1px var(--hairline);
+  }
+
+  /* Subtle surface card for sub-controls inside islands */
+  .tv-control-surface {
+    border-radius: 0.875rem;
+    background: var(--surface);
+    box-shadow: inset 0 0 0 1px var(--hairline);
+  }
+
+  /* Glass panel (mobile dropdown menu) */
+  .tv-glass {
+    border-radius: 1.25rem;
+    background: var(--surface);
+    box-shadow: inset 0 0 0 1px var(--hairline), var(--shadow-lift);
+  }
+
+  /* Collapsible callout cards */
+  .tv-note {
+    border-radius: 1.125rem;
+    background: var(--surface);
+    box-shadow: inset 0 0 0 1px var(--hairline), var(--shadow);
+  }
+  .tv-note > summary {
+    list-style: none;
+    cursor: pointer;
+    padding: 0.9rem 1.25rem;
+    font-weight: 600;
+    font-size: 0.9375rem;
+    color: var(--text);
+    display: flex;
+    gap: 0.75rem;
+    align-items: baseline;
+  }
+  .tv-note > summary::-webkit-details-marker { display: none; }
+  .tv-note > summary::before {
+    content: "Note";
+    font-family: var(--font-mono);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--accent);
+    flex: none;
+  }
+  .tv-note.tv-tip > summary::before {
+    content: "WasmGC";
+    color: var(--accent-secondary);
+  }
+  .tv-note[open] > summary {
+    border-bottom: 1px solid var(--hairline);
+  }
+  .tv-note-body {
+    padding: 1rem 1.25rem 1.25rem;
+  }
+
+  /* Tables */
+  .tv-table-wrap { overflow-x: auto; }
+  .tv-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.875rem;
+    line-height: 1.55;
+    color: var(--text-2);
+  }
+  .tv-table th {
+    text-align: left;
+    font-weight: 600;
+    color: var(--text);
+    padding: 0.625rem 0.875rem;
+    border-bottom: 1px solid var(--hairline);
+    vertical-align: bottom;
+  }
+  .tv-table td {
+    padding: 0.625rem 0.875rem;
+    border-bottom: 1px solid var(--hairline);
+    vertical-align: top;
+  }
+  .tv-table td:first-child {
+    color: var(--text);
+    font-weight: 500;
+  }
+
+  /* Code container base */
+  .tv-pre {
+    background: var(--code-bg);
+    color: var(--code-text);
+    border-radius: 1.25rem;
+    padding: 1.375rem 1.625rem;
+    overflow-x: auto;
+    font-size: 0.8125rem;
+    line-height: 1.7;
+    box-shadow: inset 0 0 0 1px var(--hairline);
+  }
+
+  /* Ambient dual-accent glow behind the hero */
+  .tv-glow {
+    position: absolute;
+    inset: -12rem -8rem auto -8rem;
+    height: 34rem;
+    background:
+      radial-gradient(ellipse 55% 65% at 24% 38%, var(--glow), transparent 65%),
+      radial-gradient(ellipse 45% 55% at 72% 30%, var(--glow-secondary), transparent 65%);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  /* Staggered card entrance */
+  .tv-enter {
+    animation: tv-enter 480ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
   }
 }
 
-/* Julia syntax highlighting for CodeBlock */
-@layer components {
-  .suite-hl-keyword { color: #c792ea; }
-  .suite-hl-string  { color: #c3e88d; }
-  .suite-hl-comment { color: #6b6560; font-style: italic; }
-  .suite-hl-number  { color: #f78c6c; }
-  .suite-hl-funcall { color: #82aaff; }
-  .suite-hl-type    { color: #ffcb6b; }
-  .suite-hl-symbol  { color: #ff5370; }
-  .suite-hl-macro   { color: #c792ea; font-weight: 600; }
-  .suite-hl-special { color: #f78c6c; font-style: italic; }
-  .suite-hl-operator { color: #89ddff; }
+@keyframes tv-enter {
+  from { opacity: 0; transform: translateY(14px) scale(0.985); }
+  to { opacity: 1; transform: none; }
 }
+
+@media (prefers-reduced-motion: reduce) {
+  .tv-enter { animation: none; }
+  .tv-tile, .tv-pill, .tv-tile-more { transition: none; }
+  a.tv-tile:hover, a.tv-tile:focus-visible { transform: none; }
+  html { scroll-behavior: auto; }
+}
+
+/* ── Unlayered Prism Overrides & Copy Badge ─────────────────────────────── */
+/* Prism's theme is loaded unlayered by Therapy's HTML shell, so overrides
+   must also be unlayered to keep dark code cards consistent. */
+.tv-pre code[class*="language-"],
+.tv-pre code {
+  background: none;
+  display: block;
+  font-family: var(--font-mono);
+  font-size: inherit;
+  line-height: inherit;
+  padding: 0;
+  text-shadow: none;
+  white-space: pre;
+}
+
+pre.tv-pre[class*="language-"] {
+  background: var(--code-bg);
+  color: var(--code-text);
+  padding: 1.375rem 1.625rem;
+  padding-right: 5rem;
+  border-radius: 1.25rem;
+  font-size: 0.8125rem;
+  line-height: 1.7;
+  text-shadow: none;
+  margin: 0;
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+
+.tv-pre-scroll {
+  max-height: 30rem;
+  overflow-y: auto;
+}
+
+.tv-copy {
+  position: absolute;
+  top: 0.8rem;
+  right: 0.8rem;
+  z-index: 1;
+  background: rgba(255, 255, 255, 0.11);
+  color: #f5f5f7;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+}
+.tv-copy:hover { background: rgba(255, 255, 255, 0.2); }
+.tv-copy .tv-copy-done { display: none; }
+.tv-copy[data-copied] .tv-copy-idle { display: none; }
+.tv-copy[data-copied] .tv-copy-done { display: inline; }
+
+/* ── API Reference Search & Entry Cards ─────────────────────────────────── */
+.tv-search-bar {
+  position: sticky;
+  top: 4.5rem;
+  z-index: 20;
+  padding: 0.5rem 0;
+  background: var(--bg);
+}
+.tv-search {
+  width: 100%;
+  height: 2.875rem;
+  padding: 0 1.25rem;
+  border-radius: 9999px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.9375rem;
+  box-shadow: inset 0 0 0 1px var(--hairline), var(--shadow);
+  outline: none;
+}
+.tv-search::placeholder { color: var(--text-3); }
+.tv-search:focus {
+  box-shadow: inset 0 0 0 2px var(--accent), var(--shadow);
+}
+
+.tv-api-entry {
+  scroll-margin-top: 6rem;
+  border-radius: 1.25rem;
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--hairline), var(--shadow);
+  padding: 1.25rem 1.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.875rem;
+}
+.tv-api-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 0.75rem;
+}
+.tv-api-name {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  font-size: 0.95rem;
+  color: var(--text);
+  word-break: break-word;
+}
+.tv-api-kind {
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  padding: 0.15rem 0.55rem;
+  border-radius: 9999px;
+  color: var(--text-3);
+  background: var(--surface-2);
+}
+
+/* Long identifiers wrap cleanly on narrow viewports */
+#page-content :not(pre) > code { overflow-wrap: anywhere; }

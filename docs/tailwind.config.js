@@ -7,8 +7,27 @@ module.exports = {
     theme: {
         extend: {
             fontFamily: {
-                sans: ['Optima', 'Palatino Linotype', 'Book Antiqua', 'EB Garamond', 'serif'],
-                serif: ['EB Garamond', 'Palatino Linotype', 'Book Antiqua', 'Georgia', 'serif'],
+                sans: [
+                    '-apple-system',
+                    'BlinkMacSystemFont',
+                    'SF Pro Display',
+                    'SF Pro Text',
+                    'Helvetica Neue',
+                    'Inter',
+                    'Segoe UI',
+                    'Roboto',
+                    'Arial',
+                    'sans-serif'
+                ],
+                mono: [
+                    'SF Mono',
+                    'ui-monospace',
+                    'JuliaMono',
+                    'Fira Code',
+                    'Menlo',
+                    'Consolas',
+                    'monospace'
+                ]
             }
         }
     },

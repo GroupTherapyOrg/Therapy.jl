@@ -1,57 +1,195 @@
-() -> begin
-    card = "docs-surface rounded-xl p-5 space-y-3"
-    code_block = "mt-2 bg-warm-900 dark:bg-warm-950 text-warm-200 p-3 rounded text-xs font-mono overflow-x-auto"
+let API_FILTER_JS = """<script data-therapy-rerun>(function(){
+  var input = document.getElementById('api-filter');
+  var countEl = document.getElementById('api-filter-count');
+  if (!input || input.dataset.bound) return;
+  input.dataset.bound = '1';
+  var entries = Array.prototype.slice.call(document.querySelectorAll('[data-api-entry]'));
+  var sections = Array.prototype.slice.call(document.querySelectorAll('[data-api-section]'));
+  function apply() {
+    var q = (input.value || '').trim().toLowerCase();
+    var shown = 0;
+    entries.forEach(function(el) {
+      var hay = (el.getAttribute('data-api-entry') || '').toLowerCase();
+      var ok = !q || hay.indexOf(q) !== -1;
+      el.style.display = ok ? '' : 'none';
+      if (ok) shown++;
+    });
+    sections.forEach(function(sec) {
+      var any = Array.prototype.some.call(sec.querySelectorAll('[data-api-entry]'), function(e){ return e.style.display !== 'none'; });
+      sec.style.display = any ? '' : 'none';
+    });
+    if (countEl) countEl.textContent = shown + (shown === 1 ? ' entry' : ' entries');
+  }
+  input.addEventListener('input', apply);
+  if (!window.__therapyApiShortcut) {
+    window.__therapyApiShortcut = true;
+    document.addEventListener('keydown', function(e) {
+      var f = document.getElementById('api-filter');
+      if (!f) return;
+      if (e.key === '/' && document.activeElement !== f && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) {
+        e.preventDefault();
+        f.focus();
+      } else if (e.key === 'Escape' && document.activeElement === f) {
+        f.value = '';
+        f.dispatchEvent(new Event('input'));
+        f.blur();
+      }
+    });
+  }
+})();</script>"""
+    () -> begin
+        c(s) = Code(:class => "tv-code", s)
+        h2_cls = "tv-title text-2xl sm:text-3xl scroll-mt-24"
 
-    sections = [
-        ("signals", "Signals"),
-        ("control-flow", "Control Flow"),
-        ("components", "Components"),
-        ("routing", "Routing"),
-        ("html-elements", "HTML Elements"),
-        ("middleware", "Middleware"),
-        ("api-routes", "API Routes"),
-        ("websockets", "WebSockets"),
-        ("hmr", "Hot Module Replacement"),
-    ]
+        api_entry(
+            name,
+            kind,
+            desc_nodes,
+            code = nothing;
+            lang = "julia",
+            note = nothing,
+        ) = begin
+            search_key = "$(name) $(kind)"
+            children = Any[
+                Div(
+                    :class => "tv-api-head",
+                    H3(:class => "tv-api-name", name),
+                    Span(:class => "tv-api-kind", kind),
+                ),
+                P(:class => "tv-body text-sm", desc_nodes...),
+            ]
+            if code !== nothing
+                push!(children, CodeBlock(code; lang = lang))
+            end
+            if note !== nothing
+                push!(children, P(:class => "text-xs tv-muted", note...))
+            end
+            Div(
+                Symbol("data-api-entry") => search_key,
+                :class => "tv-api-entry",
+                children...,
+            )
+        end
 
-    PageWithTOC(sections, Div(:class => "space-y-10",
-        H1(:class => "text-3xl font-serif font-bold text-warm-900 dark:text-warm-100", "API Reference"),
+        sections = [
+            ("signals", "Signals"),
+            ("control-flow", "Control Flow"),
+            ("components", "Components"),
+            ("routing", "Routing"),
+            ("html-elements", "HTML Elements"),
+            ("middleware", "Middleware"),
+            ("api-routes", "API Routes"),
+            ("static-files", "Static Files"),
+            ("websockets", "WebSockets"),
+            ("hmr", "Hot Module Replacement"),
+        ]
 
-        # ── Signals ──
-        H2(:id => "signals", :class => "text-xl font-semibold text-warm-800 dark:text-warm-200", "Signals"),
-        Div(:class => "space-y-4",
-            Div(:class => card,
-                H3(:class => "font-mono font-semibold text-warm-900 dark:text-warm-100", "create_signal(initial)"),
-                P(:class => "text-sm text-warm-600 dark:text-warm-400", "Create a signal. Returns (getter, setter) tuple. Reading the getter inside effects/memos tracks it as a dependency. Supports Int64, Bool, Float64, and String — each stored as the appropriate WASM type."),
-                Pre(:class => code_block, Code(:class => "language-julia", """# Integer signal — WASM i64 global
-count, set_count = create_signal(0)
+        PageWithTOC(
+            sections,
+            Div(
+                :class => "max-w-4xl space-y-10",
+                Div(
+                    :class => "space-y-4",
+                    P(:class => "tv-eyebrow", "Reference · Therapy.jl + WasmTarget v0.6"),
+                    H1(
+                        :class => "tv-display text-4xl sm:text-5xl lg:text-6xl",
+                        "API Reference",
+                    ),
+                    P(
+                        :class => "tv-body text-lg max-w-2xl",
+                        "Core reactive primitives, control flow, ",
+                        c("@island"),
+                        " WasmGC compilation, Astro-style view transitions, and full-stack server APIs. Try them live on the ",
+                        A(
+                            :href => docs_href("/examples/"),
+                            :class => "tv-link",
+                            "Examples",
+                        ),
+                        " page.",
+                    ),
+                ),
+                # Sticky filter bar
+                Div(
+                    :class => "tv-search-bar",
+                    Div(
+                        :class => "flex items-center gap-3",
+                        Input(
+                            :id => "api-filter",
+                            :type => "search",
+                            :class => "tv-search",
+                            :placeholder => "Filter API entries...  (press / to focus)",
+                            :autocomplete => "off",
+                            :spellcheck => "false",
+                            Symbol("aria-label") => "Filter API reference",
+                        ),
+                        Span(
+                            :id => "api-filter-count",
+                            :class => "shrink-0 text-xs font-mono tv-muted",
+                            "27 entries",
+                        ),
+                    ),
+                ),
+                # ── Signals ──
+                Section(
+                    :id => "signals",
+                    Symbol("data-api-section") => "signals",
+                    :class => "space-y-4 scroll-mt-24",
+                    H2(:class => h2_cls, "Signals"),
+                    api_entry(
+                        "create_signal(initial)",
+                        "reactivity",
+                        (
+                            "Create a reactive signal returning a ",
+                            c("(getter, setter)"),
+                            " tuple. Reading the getter inside effects or memos tracks it automatically. Supports ",
+                            c("Int64"),
+                            ", ",
+                            c("Bool"),
+                            ", ",
+                            c("Float64"),
+                            ", and ",
+                            c("String"),
+                            " lowered directly to WasmGC types.",
+                        ),
+                        """# Primitive signals compile to Wasm globals
+count, set_count = create_signal(0)       # Int64 -> i64
+active, set_active = create_signal(true)  # Bool  -> i32
+temp, set_temp = create_signal(98.6)      # Float64 -> f64
 
-# Bool signal — WASM i32 global
-active, set_active = create_signal(true)
-
-# Float64 signal — WASM f64 global
-temp, set_temp = create_signal(98.6)
-
-# String signal — WasmGC ref global
-query, set_query = create_signal("")"""))),
-
-            Div(:class => card,
-                H3(:class => "font-mono font-semibold text-warm-900 dark:text-warm-100", "create_effect(() -> ...)"),
-                P(:class => "text-sm text-warm-600 dark:text-warm-400",
-                    "Run a side effect whenever its signal dependencies change. Effects are owner-scoped — they are disposed when their parent owner is cleaned up. Use ", Code(:class => "text-accent-500", "js()"),
-                    " for browser APIs like ", Code(:class => "text-accent-500", "console.log"), "."),
-                Pre(:class => code_block, Code(:class => "language-julia", """create_effect(() -> js("console.log('count:', \$1)", count()))
-# Runs immediately + re-runs on every count() change
-# Disposed automatically when the owning scope is cleaned up"""))),
-
-            Div(:class => card,
-                H3(:class => "font-mono font-semibold text-warm-900 dark:text-warm-100", "create_memo(() -> ...)"),
-                P(:class => "text-sm text-warm-600 dark:text-warm-400", "Create a cached derived value. Recomputes only when dependencies change. Memo closures compile to WASM. Return type can be Int, String, or Vector{String} — reference types use WasmGC."),
-                Pre(:class => code_block, Code(:class => "language-julia", """# Int memo — cached as i64
+# Heap signals compile to WasmGC references
+query, set_query = create_signal("")      # String -> WasmGC ref""",
+                    ),
+                    api_entry(
+                        "create_effect(() -> ...)",
+                        "reactivity",
+                        (
+                            "Run an owner-scoped side effect whenever any tracked signal dependency changes. Disposed automatically when its owning scope cleans up. Use ",
+                            c("js()"),
+                            " to call browser APIs such as ",
+                            c("console.log"),
+                            ".",
+                        ),
+                        """create_effect(() -> js("console.log('count:', \\\$1)", count()))
+# Runs immediately on mount and re-runs whenever count() changes""",
+                    ),
+                    api_entry(
+                        "create_memo(() -> ...)",
+                        "reactivity",
+                        (
+                            "Create a cached derived value compiled to WasmGC. Recomputes only when tracked dependencies change. Supports primitive and heap return types including ",
+                            c("Int64"),
+                            ", ",
+                            c("Float64"),
+                            ", ",
+                            c("String"),
+                            ", and ",
+                            c("Vector{String}"),
+                            ".",
+                        ),
+                        """# Primitive memo cached as i64
 doubled = create_memo(() -> count() * 2)
-doubled()  # read derived value — cached until count() changes
 
-# String/Vector memo — cached as WasmGC refs
+# Vector{String} memo cached as a WasmGC ref
 filtered = create_memo(() -> begin
     q = lowercase(query())
     result = String[]
@@ -61,454 +199,474 @@ filtered = create_memo(() -> begin
         end
     end
     result
-end)"""))),
-
-            Div(:class => card,
-                H3(:class => "font-mono font-semibold text-warm-900 dark:text-warm-100", "batch(() -> ...)"),
-                P(:class => "text-sm text-warm-600 dark:text-warm-400",
-                    "Defer effect execution until all signal writes complete. DOM event handlers are auto-batched. Use explicitly in ", Code(:class => "text-accent-500", "setTimeout"), " or async code."),
-                Pre(:class => code_block, Code(:class => "language-julia", """# Handlers are auto-batched — effects run once, not twice:
+end)""",
+                    ),
+                    api_entry(
+                        "batch(() -> ...)",
+                        "reactivity",
+                        (
+                            "Defer effect flushes until all signal writes in the block complete. DOM event handlers are auto-batched; call ",
+                            c("batch"),
+                            " explicitly in timers or async callbacks.",
+                        ),
+                        """# Event handlers are auto-batched (dependent effects fire once)
 :on_click => () -> begin
-    set_name("Alice")   # deferred
-    set_count(count() + 1)  # deferred
-end  # effects run here (once)
+    set_a(a() + 1)
+    set_b(b() + 10)
+end
 
-# Manual batch for async/timer code:
+# Explicit batch for timers or async callbacks
 batch(() -> begin
     set_a(1)
     set_b(2)
-end)"""))),
+end)""",
+                    ),
+                    api_entry(
+                        "on_mount(() -> ...)",
+                        "lifecycle",
+                        (
+                            "Run a callback once after the island hydrates into the DOM. Unlike ",
+                            c("create_effect"),
+                            ", it does not track dependencies and never re-runs.",
+                        ),
+                        """on_mount() do
+    js("document.getElementById('search-input').focus()")
+end""",
+                    ),
+                    api_entry(
+                        "on_cleanup(() -> ...)",
+                        "lifecycle",
+                        (
+                            "Register teardown logic with the current reactive owner. Runs when a ",
+                            c("Show"),
+                            " branch hides or a ",
+                            c("For"),
+                            " item is removed.",
+                        ),
+                        """on_cleanup() do
+    js("clearInterval(\\\$1)", timer_id())
+end""",
+                    ),
+                ),
+                # ── Control Flow ──
+                Section(
+                    :id => "control-flow",
+                    Symbol("data-api-section") => "control-flow",
+                    :class => "space-y-4 scroll-mt-24",
+                    H2(:class => h2_cls, "Control Flow"),
+                    api_entry(
+                        "Show(condition; fallback = ...) do ... end",
+                        "control flow",
+                        (
+                            "Conditional DOM rendering. Inserts and removes real DOM nodes rather than toggling CSS visibility. Accepts a bare signal getter or a closure compiled to WasmGC, plus an optional ",
+                            c("fallback"),
+                            " VNode.",
+                        ),
+                        """visible, set_visible = create_signal(1)
 
-            Div(:class => card,
-                H3(:class => "font-mono font-semibold text-warm-900 dark:text-warm-100", "on_mount(() -> ...)"),
-                P(:class => "text-sm text-warm-600 dark:text-warm-400",
-                    "Run a function once after the component mounts to the DOM. Unlike ", Code(:class => "text-accent-500", "create_effect"),
-                    ", this does NOT track dependencies and never re-runs. Registered with the current owner. Use for one-time initialization: DOM refs, third-party libraries, focus management."),
-                Pre(:class => code_block, Code(:class => "language-julia", """on_mount() do
-    js("document.getElementById('my-input').focus()")
+Show(visible; fallback = P("Nothing to show.")) do
+    P("Mounted in the DOM.")
 end
 
-# Also useful for loading external scripts, initializing charts, etc."""))),
-
-            Div(:class => card,
-                H3(:class => "font-mono font-semibold text-warm-900 dark:text-warm-100", "on_cleanup(() -> ...)"),
-                P(:class => "text-sm text-warm-600 dark:text-warm-400",
-                    "Register a cleanup function with the current owner. Called when the owner scope is disposed (e.g., when a ", Code(:class => "text-accent-500", "For"),
-                    " item is removed or a ", Code(:class => "text-accent-500", "Show"),
-                    " branch toggles). Use for teardown: removing event listeners, clearing timers."),
-                Pre(:class => code_block, Code(:class => "language-julia", """on_cleanup() do
-    js("clearInterval(\$1)", timer_id())
-end""")))
-        ),
-
-        # ── Control Flow ──
-        H2(:id => "control-flow", :class => "text-xl font-semibold text-warm-800 dark:text-warm-200", "Control Flow"),
-        Div(:class => "space-y-4",
-            Div(:class => card,
-                H3(:class => "font-mono font-semibold text-warm-900 dark:text-warm-100", "Show(condition; fallback=...) do ... end"),
-                P(:class => "text-sm text-warm-600 dark:text-warm-400",
-                    "Conditional rendering. Content is actually inserted/removed from the DOM, not hidden with CSS. Condition can be a bare signal getter or a closure (closures compile to WASM). Optional ",
-                    Code(:class => "text-accent-500", "fallback"),
-                    " renders when condition is false."),
-                Pre(:class => code_block, Code(:class => "language-julia", """visible, set_visible = create_signal(1)
-
-# Bare signal getter as condition
-Show(visible) do
-    P("I exist in the DOM!")
-end
-
-# Closure condition — compiled to WASM
+# Closure condition compiled to WasmGC
 Show(() -> count() > 5) do
-    P("Count is above 5!")
-end
-
-# With fallback
-Show(visible; fallback=P("Nothing to show.")) do
-    P("Content is visible!")
-end"""))),
-
-            Div(:class => card,
-                H3(:class => "font-mono font-semibold text-warm-900 dark:text-warm-100", "For(items) do item, idx ... end"),
-                P(:class => "text-sm text-warm-600 dark:text-warm-400",
-                    "List rendering with keyed reconciliation — reuses DOM nodes for items that persist across updates. Each item gets its own owner scope; effects and cleanups are disposed when the item is removed. Supports nested For for 2D data (tables, grids)."),
-                Pre(:class => code_block, Code(:class => "language-julia", """items, set_items = create_signal(["a", "b", "c"])
-
-Ul(For(items) do item, idx
+    P("Count is above 5.")
+end""",
+                    ),
+                    api_entry(
+                        "For(items) do item, idx ... end",
+                        "control flow",
+                        (
+                            "Keyed list rendering with per-item reactive owners. Reuses DOM nodes across updates and disposes removed items cleanly. Supports nested ",
+                            c("For"),
+                            " blocks for tables and grids.",
+                        ),
+                        """Ul(For(visible_items) do item
     Li(item)
 end)
 
-# Nested For (table rows × cells)
+# Nested For for 2D tables
 Table(Tbody(For(rows) do row
-    Tr(For(row) do cell; Td(cell); end)
-end))""")))
-        ),
+    Tr(For(row) do cell
+        Td(cell)
+    end)
+end))""",
+                    ),
+                ),
+                # ── Components ──
+                Section(
+                    :id => "components",
+                    Symbol("data-api-section") => "components",
+                    :class => "space-y-4 scroll-mt-24",
+                    H2(:class => h2_cls, "Components"),
+                    api_entry(
+                        "function Name(args...) ... end",
+                        "ssr",
+                        (
+                            "Plain Julia functions returning VNodes are SSR components. They run at build or request time with full access to Julia packages and ship zero WebAssembly.",
+                        ),
+                        """using DataFrames: DataFrame, names, eachrow
 
-        # ── Components ──
-        H2(:id => "components", :class => "text-xl font-semibold text-warm-800 dark:text-warm-200", "Components"),
-        Div(:class => "space-y-4",
-            Div(:class => card,
-                H3(:class => "font-mono font-semibold text-warm-900 dark:text-warm-100", "function Name(args...) ... end"),
-                P(:class => "text-sm text-warm-600 dark:text-warm-400", "A plain Julia function that returns VNodes is an SSR component. Runs at build time with full access to Julia packages. No macro needed — just return elements."),
-                Pre(:class => code_block, Code(:class => "language-julia", """using DataFrames: DataFrame, names, eachrow
-
-function DataTable()
-    df = DataFrame(Name=["Alice","Bob"], Age=[28,35])
+function SummaryTable(df::DataFrame)
     cols = names(df)
     rows = [string.(collect(row)) for row in eachrow(df)]
     return Table(
         Thead(Tr(For(cols) do col; Th(col); end)),
-        Tbody(For(rows) do row; Tr(For(row) do c; Td(c); end); end)
+        Tbody(For(rows) do row; Tr(For(row) do cell; Td(cell); end); end),
     )
-end"""))),
-
-            Div(:class => card,
-                H3(:class => "font-mono font-semibold text-warm-900 dark:text-warm-100", "@island function Name(; kwargs...) ... end"),
-                P(:class => "text-sm text-warm-600 dark:text-warm-400",
-                    "Mark a component as interactive. Handler and memo closures compile to WebAssembly via WasmTarget.jl. Browser APIs use ",
-                    Code(:class => "text-accent-500", "js()"),
-                    " wired as WASM imports. Kwargs must be typed — they become JSON-serializable props."),
-                Pre(:class => code_block, Code(:class => "language-julia", """@island function Counter(; initial::Int = 0)
+end""",
+                    ),
+                    api_entry(
+                        "@island function Name(; kwargs...) ... end",
+                        "macro",
+                        (
+                            "Mark an interactive component for compilation to a standalone WasmGC module via WasmTarget v0.6. Keyword arguments must have concrete types so they serialize cleanly as island props.",
+                        ),
+                        """@island function Counter(; initial::Int = 0)
     count, set_count = create_signal(initial)
     doubled = create_memo(() -> count() * 2)
-    create_effect(() -> js("console.log('count:', \$1)", count()))
+    create_effect(() -> js("console.log('count:', \\\$1)", count()))
 
     return Div(
         Button(:on_click => () -> set_count(count() + 1), "+"),
         Span(count),
-        Span("doubled: ", doubled)
+        Span("doubled: ", doubled),
     )
-end"""))),
-
-            Div(:class => card,
-                H3(:class => "font-mono font-semibold text-warm-900 dark:text-warm-100", "js(code::String, args...)"),
-                P(:class => "text-sm text-warm-600 dark:text-warm-400",
-                    "Escape hatch — call JavaScript from WASM via imports. Use ",
-                    Code(:class => "text-accent-500", "\$1"), ", ", Code(:class => "text-accent-500", "\$2"),
-                    " to interpolate signal/memo values. In Julia, ",
-                    Code(:class => "text-accent-500", "js()"),
-                    " is a no-op. In the browser, the string runs as JS."),
-                Pre(:class => code_block, Code(:class => "language-julia", """# DOM manipulation
-js("document.documentElement.classList.toggle('dark')")
-
-# Logging with signal values
-js("console.log('count:', \$1, 'doubled:', \$2)", count(), doubled())
-
-# localStorage with shared variables
-js("localStorage.setItem('key', \$1)", count())""")))
-        ),
-
-        # ── Routing ──
-        H2(:id => "routing", :class => "text-xl font-semibold text-warm-800 dark:text-warm-200", "Routing"),
-        P(:class => "text-sm text-warm-600 dark:text-warm-400 mb-4",
-            "Therapy.jl uses two routing systems: ", Strong("file-based routing"), " for defining pages at build time, and ",
-            Strong("client-side navigation"), " (Astro View Transitions pattern) for smooth page transitions without full reloads."),
-
-        Div(:class => "space-y-4",
-            Div(:class => card,
-                H3(:class => "font-mono font-semibold text-warm-900 dark:text-warm-100", "File-Based Routing"),
-                P(:class => "text-sm text-warm-600 dark:text-warm-400",
-                    "Pages are Julia files in ", Code(:class => "text-accent-500", "routes/"),
-                    ". Each file exports a function that returns VNodes. The file path determines the URL. This runs at ", Strong("build time"), " — every page is pre-rendered to static HTML."),
-                Pre(:class => code_block, Code(:class => "language-julia", """# File structure --> URLs
-routes/
-  index.jl          # --> /
-  about.jl          # --> /about
-  getting-started.jl # --> /getting-started
+end""",
+                    ),
+                    api_entry(
+                        "js(code::String, args...)",
+                        "interop",
+                        (
+                            "Call JavaScript from WasmGC via generated module imports. Interpolate signal or memo arguments with ",
+                            c(raw"$1"),
+                            ", ",
+                            c(raw"$2"),
+                            ", and so on. No-op during Julia SSR.",
+                        ),
+                        """js("document.documentElement.classList.toggle('dark')")
+js("console.log('count:', \\\$1, 'doubled:', \\\$2)", count(), doubled())
+js("localStorage.setItem('key', \\\$1)", count())""",
+                    ),
+                ),
+                # ── Routing ──
+                Section(
+                    :id => "routing",
+                    Symbol("data-api-section") => "routing",
+                    :class => "space-y-4 scroll-mt-24",
+                    H2(:class => h2_cls, "Routing"),
+                    api_entry(
+                        "File-Based Routing",
+                        "routing",
+                        (
+                            "Files in ",
+                            c("src/routes/"),
+                            " return a zero-argument function producing VNodes. File paths map directly to URLs and pre-render to static HTML during ",
+                            c("build"),
+                            ".",
+                        ),
+                        """# Directory structure -> URLs
+src/routes/
+  index.jl           # /
+  getting-started.jl # /getting-started/
   examples/
-    index.jl        # --> /examples
-    advanced.jl     # --> /examples/advanced
+    index.jl         # /examples/""",
+                    ),
+                    api_entry(
+                        "Client Navigation (View Transitions)",
+                        "routing",
+                        (
+                            "Following the Astro View Transitions model, internal link clicks fetch the target HTML, diff ",
+                            c("<head>"),
+                            ", swap ",
+                            c("#page-content"),
+                            " inside ",
+                            c("document.startViewTransition()"),
+                            ", update active nav links, and re-hydrate incoming ",
+                            c("<therapy-island>"),
+                            " elements.",
+                        ),
+                        """# Automatic navigation lifecycle:
+# 1. Intercept internal <a> click (hash links scroll natively)
+# 2. Fetch target HTML and diff <head> title + meta tags
+# 3. Swap #page-content inside document.startViewTransition()
+# 4. Re-hydrate islands and dispatch 'therapy:router:loaded'
+# 5. Header / elements outside #page-content persist without flashing""",
+                    ),
+                    api_entry(
+                        "NavLink(href, children...; class, active_class, inactive_class, exact)",
+                        "routing",
+                        (
+                            "Render an anchor tag whose active and inactive classes stay synchronized automatically across client-side navigations.",
+                        ),
+                        """NavLink("/examples/", "Examples";
+    class = "tv-pill",
+    active_class = "tv-pill-on",
+    inactive_class = "",
+)
 
-# Each file is a function returning VNodes:
-# routes/about.jl
-() -> begin
-    Div(
-        H1("About"),
-        P("This page is server-rendered at build time.")
-    )
-end"""))),
-
-            Div(:class => card,
-                H3(:class => "font-mono font-semibold text-warm-900 dark:text-warm-100", "Client Navigation (View Transitions)"),
-                P(:class => "text-sm text-warm-600 dark:text-warm-400",
-                    "After the first page loads, clicking internal links does NOT trigger a full page reload. Instead, the client router (same pattern as ",
-                    A(:href => "https://docs.astro.build/en/guides/view-transitions/", :class => "text-accent-500 underline", "Astro View Transitions"),
-                    ") intercepts the click, fetches the next page via ", Code(:class => "text-accent-500", "fetch()"),
-                    ", and swaps the content using the browser's ", Code(:class => "text-accent-500", "document.startViewTransition()"),
-                    " API. Islands on the new page re-hydrate automatically."),
-                Pre(:class => code_block, Code(:class => "language-julia", """# How it works (automatic — no code needed):
-#
-# 1. User clicks <a href=\"/examples/\">
-# 2. Router intercepts click (prevents full reload)
-# 3. fetch(\"/examples/\") gets the HTML
-# 4. document.startViewTransition() animates the swap
-# 5. <head> is diffed (title, meta tags updated)
-# 6. <body> content is swapped
-# 7. <therapy-island> components re-hydrate
-# 8. URL updated via history.pushState()
-#
-# Back/forward buttons work via popstate listener.
-# Older browsers fall back to instant swap (no animation).""")),
-                P(:class => "text-xs text-warm-400 dark:text-warm-500 mt-2",
-                    "This is NOT an SPA router — there is no client-side route table and no JS bundle containing all pages. Each page is independently pre-built HTML. The router just makes transitions smooth.")),
-
-            Div(:class => card,
-                H3(:class => "font-mono font-semibold text-warm-900 dark:text-warm-100", "Nav Links"),
-                P(:class => "text-sm text-warm-600 dark:text-warm-400",
-                    "Use ", Code(:class => "text-accent-500", "data-navlink"),
-                    " on links to get automatic active styling. The router adds/removes CSS classes based on the current URL."),
-                Pre(:class => code_block, Code(:class => "language-julia", """# Active link styling (automatic)
-A(:href => \"/examples\",
-  \"data-navlink\" => \"true\",
-  \"data-active-class\" => \"text-accent-600 font-bold\",
-  \"data-inactive-class\" => \"text-warm-500\",
-  \"Examples\")
-
-# Exact match (only active on exact path, not children)
-A(:href => \"/\",
-  \"data-navlink\" => \"true\",
-  \"data-exact\" => \"true\",
-  \"Home\")"""))),
-
-            Div(:class => card,
-                H3(:class => "font-mono font-semibold text-warm-900 dark:text-warm-100", "Links & Anchor Scrolling"),
-                P(:class => "text-sm text-warm-600 dark:text-warm-400",
-                    "Internal links are intercepted by the router for smooth navigation. Hash links (",
-                    Code(:class => "text-accent-500", "href=\"#section\""),
-                    ") are NOT intercepted — the browser scrolls natively. This follows the ",
-                    A(:href => "https://docs.astro.build/en/guides/view-transitions/", :class => "text-accent-500 underline", "Astro"),
-                    " pattern. Use ", Code(:class => "text-accent-500", ":id"),
-                    " on heading elements to create scroll targets."),
-                Pre(:class => code_block, Code(:class => "language-julia", """# Internal page link — router intercepts, fetches, swaps
-A(:href => \"/examples\", \"Go to examples\")
-
-# Hash anchor — browser scrolls natively (no router)
-A(:href => \"#signals\", \"Jump to Signals\")
-
-# External link — opens in new tab, router ignores
-A(:href => \"https://github.com/...\", :target => \"_blank\", \"GitHub\")
-
-# Heading with scroll target
-H2(:id => \"signals\", \"Signals\")""")),
-                P(:class => "text-xs text-warm-400 dark:text-warm-500 mt-2",
-                    "Therapy.jl does not use ", Code(:class => "text-accent-500", "<base href>"),
-                    " (it breaks hash links). All URLs are prefixed with the base path at build time, same as Astro."))
-        ),
-
-        # ── HTML Elements ──
-        H2(:id => "html-elements", :class => "text-xl font-semibold text-warm-800 dark:text-warm-200", "HTML Elements"),
-        Div(:class => card,
-            P(:class => "text-sm text-warm-600 dark:text-warm-400", "All standard HTML elements are available as capitalized functions. Props use ", Code(:class => "text-accent-500", ":symbol => value"), " syntax. Event handlers use ", Code(:class => "text-accent-500", ":on_click"), ", ", Code(:class => "text-accent-500", ":on_input"), ", etc."),
-            Pre(:class => code_block, Code(:class => "language-julia", """Div(:class => "container",
-    H1("Hello"),
-    Button(:on_click => () -> set_count(count() + 1), "Click me"),
-    Input(:type => "range", :value => freq, :on_input => set_freq),
-    A(:href => "https://example.com", "Link")
-)""")),
-            P(:class => "text-xs text-warm-400 dark:text-warm-500 mt-2",
-                "Div, Span, P, A, Button, Input, Form, Label, H1–H6, Strong, Em, Code, Pre, Ul, Ol, Li, Table, Thead, Tbody, Tr, Th, Td, Header, Footer, Nav, MainEl, Section, Article, Img, Svg, ...")),
-
-        # ── Middleware ──
-        H2(:id => "middleware", :class => "text-xl font-semibold text-warm-800 dark:text-warm-200", "Middleware"),
-        P(:class => "text-sm text-warm-600 dark:text-warm-400 mb-4",
-            "Higher-order function middleware pipeline ported from ",
-            A(:href => "https://github.com/OxygenFramework/Oxygen.jl", :class => "text-accent-500 underline", "Oxygen.jl"),
-            ". Each middleware wraps a handler: ", Code(:class => "text-accent-500", "handler -> (req -> response)"),
-            ". Composed via ", Code(:class => "text-accent-500", "reduce(|>)"), "."),
-
-        Div(:class => "space-y-4",
-            Div(:class => card,
-                H3(:class => "font-mono font-semibold text-warm-900 dark:text-warm-100", "compose_middleware(handler, middleware)"),
-                P(:class => "text-sm text-warm-600 dark:text-warm-400", "Compose a base handler with a middleware pipeline. First middleware in the vector is outermost (runs first on request, last on response)."),
-                Pre(:class => code_block, Code(:class => "language-julia", """function my_middleware(handler)
-    return function(req::HTTP.Request)
-        # pre-processing
-        response = handler(req)
-        # post-processing
-        return response
+NavLink("/", "Home"; exact = true, active_class = "tv-pill-on")""",
+                    ),
+                    api_entry(
+                        "Hash Anchors & Base Paths",
+                        "routing",
+                        (
+                            "Hash links (",
+                            c("href=\"#signals\""),
+                            ") bypass the client router so native browser scrolling and history work without ",
+                            c("<base href>"),
+                            ". Set ",
+                            c("base_path"),
+                            " on ",
+                            c("App"),
+                            " for subpath deployments like GitHub Pages.",
+                        ),
+                        """A(:href => "/Therapy.jl/examples/", "Examples")      # Soft navigation
+A(:href => "#signals", "Jump to Signals")            # Native hash scroll
+A(:href => "https://julialang.org", :target => "_blank", "Julia") # External""",
+                    ),
+                ),
+                # ── HTML Elements ──
+                Section(
+                    :id => "html-elements",
+                    Symbol("data-api-section") => "html-elements",
+                    :class => "space-y-4 scroll-mt-24",
+                    H2(:class => h2_cls, "HTML Elements"),
+                    api_entry(
+                        "Div, Span, Button, Input, Canvas, ...",
+                        "dom",
+                        (
+                            "All standard HTML and SVG tags are exported as capitalized Julia functions. Attributes use ",
+                            c(":symbol => value"),
+                            " pairs, and DOM events use ",
+                            c(":on_click"),
+                            ", ",
+                            c(":on_input"),
+                            ", and friends.",
+                        ),
+                        """Div(:class => "space-y-3",
+    H2("Interactive controls"),
+    Button(:on_click => () -> set_count(count() + 1), "Increment"),
+    Input(:type => "range", :min => "1", :max => "50", :value => n, :on_input => set_n),
+    Canvas(:width => 800, :height => 400),
+)""",
+                        note = (
+                            "Includes Div, Span, P, A, Button, Input, Form, Label, H1-H6, Strong, Em, Code, Pre, Ul, Ol, Li, Table, Thead, Tbody, Tr, Th, Td, Header, Footer, Nav, MainEl, Section, Article, Details, Summary, Figure, Figcaption, Img, Svg, Canvas, and RawHtml.",
+                        ),
+                    ),
+                ),
+                # ── Middleware ──
+                Section(
+                    :id => "middleware",
+                    Symbol("data-api-section") => "middleware",
+                    :class => "space-y-4 scroll-mt-24",
+                    H2(:class => h2_cls, "Middleware"),
+                    api_entry(
+                        "compose_middleware(handler, middleware)",
+                        "middleware",
+                        (
+                            "Higher-order HTTP middleware pipeline inspired by Oxygen.jl. Each middleware wraps a handler as ",
+                            c("handler -> (req -> response)"),
+                            ". The first middleware in the vector is outermost.",
+                        ),
+                        """function timing_middleware(handler)
+    return function (req::HTTP.Request)
+        t0 = time()
+        res = handler(req)
+        @info "request" target = req.target ms = round((time() - t0) * 1000; digits = 1)
+        return res
     end
 end
 
-pipeline = compose_middleware(base_handler, [mw1, mw2, mw3])
-# Execution: mw1 -> mw2 -> mw3 -> handler -> mw3 -> mw2 -> mw1"""))),
-
-            Div(:class => card,
-                H3(:class => "font-mono font-semibold text-warm-900 dark:text-warm-100", "CorsMiddleware(; kwargs...)"),
-                P(:class => "text-sm text-warm-600 dark:text-warm-400", "CORS middleware. Handles OPTIONS preflight requests and adds CORS headers to all responses."),
-                Pre(:class => code_block, Code(:class => "language-julia", """cors = CorsMiddleware(
-    allowed_origins=["https://myapp.com"],
-    allowed_headers=["*"],
-    allowed_methods=["GET", "POST", "OPTIONS"],
-    allow_credentials=true,
-    max_age=86400
-)"""))),
-
-            Div(:class => card,
-                H3(:class => "font-mono font-semibold text-warm-900 dark:text-warm-100", "RateLimiterMiddleware(; kwargs...)"),
-                P(:class => "text-sm text-warm-600 dark:text-warm-400", "Fixed-window rate limiter per client IP. Returns 429 when exceeded. Sets ", Code(:class => "text-accent-500", "X-RateLimit-Limit"), ", ", Code(:class => "text-accent-500", "X-RateLimit-Remaining"), ", ", Code(:class => "text-accent-500", "X-RateLimit-Reset"), ", ", Code(:class => "text-accent-500", "Retry-After"), " headers."),
-                Pre(:class => code_block, Code(:class => "language-julia", """limiter = RateLimiterMiddleware(rate_limit=100, window=60)"""))),
-
-            Div(:class => card,
-                H3(:class => "font-mono font-semibold text-warm-900 dark:text-warm-100", "BearerAuthMiddleware(validate_token; header, scheme)"),
-                P(:class => "text-sm text-warm-600 dark:text-warm-400", "Bearer token authentication. Extracts token from Authorization header, calls ", Code(:class => "text-accent-500", "validate_token(token)"), ". Returns 401 if missing/invalid. Stores user info in ", Code(:class => "text-accent-500", "req.context[:user]"), "."),
-                Pre(:class => code_block, Code(:class => "language-julia", """validate(token) = token == "secret" ? Dict("role" => "admin") : nothing
-auth = BearerAuthMiddleware(validate)
-
-# Use with App
-app = App(middleware=[CorsMiddleware(), auth])""")))),
-
-        # ── API Routes ──
-        H2(:id => "api-routes", :class => "text-xl font-semibold text-warm-800 dark:text-warm-200", "API Routes"),
-        P(:class => "text-sm text-warm-600 dark:text-warm-400 mb-4",
-            "JSON API endpoints with path parameters, body parsing, and per-route middleware. Adapted from Oxygen.jl's route registration pattern."),
-
-        Div(:class => "space-y-4",
-            Div(:class => card,
-                H3(:class => "font-mono font-semibold text-warm-900 dark:text-warm-100", "create_api_router(routes)"),
-                P(:class => "text-sm text-warm-600 dark:text-warm-400", "Create a request handler from route definitions. Each route maps HTTP methods to handlers. Handlers receive ", Code(:class => "text-accent-500", "(req, params)"), " and return data (auto-serialized to JSON), ", Code(:class => "text-accent-500", "HTTP.Response"), ", or ", Code(:class => "text-accent-500", "nothing"), " (204)."),
-                Pre(:class => code_block, Code(:class => "language-julia", """api = create_api_router([
+pipeline = compose_middleware(base_handler, [timing_middleware, CorsMiddleware()])""",
+                    ),
+                    api_entry(
+                        "CorsMiddleware(; kwargs...)",
+                        "middleware",
+                        (
+                            "Handle OPTIONS preflight requests and attach CORS headers to responses.",
+                        ),
+                        """cors = CorsMiddleware(
+    allowed_origins = ["https://myapp.com"],
+    allowed_headers = ["*"],
+    allowed_methods = ["GET", "POST", "OPTIONS"],
+    allow_credentials = true,
+    max_age = 86400,
+)""",
+                    ),
+                    api_entry(
+                        "RateLimiterMiddleware(; rate_limit, window)",
+                        "middleware",
+                        (
+                            "Fixed-window per-IP rate limiter returning HTTP 429 when exceeded and setting standard ",
+                            c("X-RateLimit-*"),
+                            " and ",
+                            c("Retry-After"),
+                            " headers.",
+                        ),
+                        """limiter = RateLimiterMiddleware(rate_limit = 100, window = 60)""",
+                    ),
+                    api_entry(
+                        "BearerAuthMiddleware(validate_token; header, scheme)",
+                        "middleware",
+                        (
+                            "Extract a Bearer token from the Authorization header, invoke ",
+                            c("validate_token(token)"),
+                            ", return 401 on failure, and attach the validated user to ",
+                            c("req.context[:user]"),
+                            ".",
+                        ),
+                        """validate(token) = token == "secret" ? Dict("role" => "admin") : nothing
+app = App(middleware = [CorsMiddleware(), BearerAuthMiddleware(validate)])""",
+                    ),
+                ),
+                # ── API Routes ──
+                Section(
+                    :id => "api-routes",
+                    Symbol("data-api-section") => "api-routes",
+                    :class => "space-y-4 scroll-mt-24",
+                    H2(:class => h2_cls, "API Routes"),
+                    api_entry(
+                        "create_api_router(routes)",
+                        "server",
+                        (
+                            "Define JSON HTTP endpoints with path parameters and per-route middleware. Handlers receive ",
+                            c("(req, params)"),
+                            " and return JSON-serializable data, an ",
+                            c("HTTP.Response"),
+                            ", or ",
+                            c("nothing"),
+                            " (204).",
+                        ),
+                        """api = create_api_router([
     "/api/users" => Dict(
         "GET" => (req, params) -> ["user1", "user2"],
-        "POST" => (req, params) -> json_response(Dict("id" => 1); status=201)
+        "POST" => (req, params) -> json_response(Dict("id" => 1); status = 201),
     ),
     "/api/users/:id" => Dict(
-        "GET" => (req, params) -> Dict("id" => parse(Int, params[:id]))
+        "GET" => (req, params) -> Dict("id" => parse(Int, params[:id])),
     ),
     "/api/protected" => Dict(
         "GET" => handler,
-        :middleware => [BearerAuthMiddleware(validate)]  # per-route
-    )
-])"""))),
-
-            Div(:class => card,
-                H3(:class => "font-mono font-semibold text-warm-900 dark:text-warm-100", "Request Extractors"),
-                P(:class => "text-sm text-warm-600 dark:text-warm-400", "Utility functions for parsing request data."),
-                Pre(:class => code_block, Code(:class => "language-julia", """json_body(req)           # Parse JSON body -> Dict or nothing
-json_body(req, T)        # Parse JSON body into type T
-text_body(req)           # Raw body as String or nothing
-form_body(req)           # URL-encoded form data -> Dict or nothing
-query_params(req)        # Query string -> Dict{String,String}"""))),
-
-            Div(:class => card,
-                H3(:class => "font-mono font-semibold text-warm-900 dark:text-warm-100", "json_response(data; status, headers)"),
-                P(:class => "text-sm text-warm-600 dark:text-warm-400", "Create an HTTP.Response with JSON-serialized body and Content-Type: application/json."),
-                Pre(:class => code_block, Code(:class => "language-julia", """json_response(["a", "b"])                           # 200 + JSON
-json_response(Dict("error" => "nope"); status=400)  # 400 + JSON""")))),
-
-        # ── Static Files ──
-        H2(:id => "static-files", :class => "text-xl font-semibold text-warm-800 dark:text-warm-200", "Static Files"),
-        P(:class => "text-sm text-warm-600 dark:text-warm-400 mb-4",
-            "Mount a directory of files (CSS, JS, images, fonts, …) under a URL prefix. Each file becomes its own GET route at registration time. Ported 1-1 from Oxygen.jl's ", Code(:class => "text-accent-500", "staticfiles"), " / ", Code(:class => "text-accent-500", "dynamicfiles"), ". Mounts feed the SSG too — ", Code(:class => "text-accent-500", "build(app)"), " copies them under ", Code(:class => "text-accent-500", "output_dir"), " at the same URL path."),
-
-        Div(:class => "space-y-4",
-            Div(:class => card,
-                H3(:class => "font-mono font-semibold text-warm-900 dark:text-warm-100", "staticfiles(app, folder, mountdir=\"static\"; headers, loadfile)"),
-                P(:class => "text-sm text-warm-600 dark:text-warm-400", "Walk ", Code(:class => "text-accent-500", "folder"), " and register every file as a GET route under ", Code(:class => "text-accent-500", "mountdir"), ". File content is read and the ", Code(:class => "text-accent-500", "HTTP.Response"), " is cached at registration — serving a request just hands back the precomputed response. ", Code(:class => "text-accent-500", "headers"), " is applied to every response (use it for ", Code(:class => "text-accent-500", "Cache-Control"), " etc.). MIME type is inferred from the file extension via ", Code(:class => "text-accent-500", "MIMEs.jl"), ". An ", Code(:class => "text-accent-500", "index.html"), " is also aliased at the bare directory path (e.g. ", Code(:class => "text-accent-500", "/docs/index.html"), " → ", Code(:class => "text-accent-500", "/docs"), ")."),
-                Pre(:class => code_block, Code(:class => "language-julia", """app = App(...)
-
-# Mount everything under ./public at /static/*
-staticfiles(app, joinpath(@__DIR__, "public"), "static";
-            headers = ["Cache-Control" => "public, max-age=3600"])
-
-# /static/app.js, /static/img/logo.png, ... all served from cache.
-# build(app) writes the same files under dist/static/."""))),
-
-            Div(:class => card,
-                H3(:class => "font-mono font-semibold text-warm-900 dark:text-warm-100", "dynamicfiles(app, folder, mountdir=\"static\"; headers, loadfile)"),
-                P(:class => "text-sm text-warm-600 dark:text-warm-400", "Same as ", Code(:class => "text-accent-500", "staticfiles"), " but file contents are RE-READ on every request — edits on disk show up without a server restart. Use during development; prefer ", Code(:class => "text-accent-500", "staticfiles"), " in production for the cached fast-path."),
-                Pre(:class => code_block, Code(:class => "language-julia", """dynamicfiles(app, "./content", "blog";
-             headers = ["Cache-Control" => "no-cache"])
-
-# /blog/post-1.md re-reads from disk every time."""))),
-
-            Div(:class => card,
-                H3(:class => "font-mono font-semibold text-warm-900 dark:text-warm-100", "Conflict semantics"),
-                P(:class => "text-sm text-warm-600 dark:text-warm-400", "Page routes are matched FIRST, static mounts as a fallback — same precedence as Oxygen's HTTP.Router (explicit registrations win). WebSocket upgrades and the Tailwind ", Code(:class => "text-accent-500", "/styles.css"), " special-case both run BEFORE either table is consulted, so they always win against a colliding static path."))),
-
-        # ── WebSockets ──
-        H2(:id => "websockets", :class => "text-xl font-semibold text-warm-800 dark:text-warm-200", "WebSockets"),
-        P(:class => "text-sm text-warm-600 dark:text-warm-400 mb-4",
-            "Per-path WebSocket routing with parameterized paths, channel subscriptions, and middleware on upgrade. Ported from Oxygen.jl's WebSocket pattern."),
-
-        Div(:class => "space-y-4",
-            Div(:class => card,
-                H3(:class => "font-mono font-semibold text-warm-900 dark:text-warm-100", "websocket(path, handler; middleware)"),
-                P(:class => "text-sm text-warm-600 dark:text-warm-400", "Register a WebSocket route. Handler receives a ", Code(:class => "text-accent-500", "WebSocket"), " object (and optional params dict for parameterized routes). Middleware runs on the HTTP upgrade request."),
-                Pre(:class => code_block, Code(:class => "language-julia", """# Echo server
-websocket("/ws/echo") do ws
-    for msg in ws
-        WebSockets.send(ws, "Echo: " * String(msg))
-    end
-end
-
-# With path parameters
-websocket("/ws/room/:id") do ws, params
+        :middleware => [BearerAuthMiddleware(validate)],
+    ),
+])""",
+                    ),
+                    api_entry(
+                        "json_body / text_body / form_body / query_params / json_response",
+                        "server",
+                        (
+                            "Request body extractors and JSON response builders for API handlers.",
+                        ),
+                        """json_body(req)                                        # Dict or nothing
+json_body(req, MyPayload)                             # Typed struct
+text_body(req)                                        # Raw String or nothing
+form_body(req)                                        # Form Dict or nothing
+query_params(req)                                     # Dict{String, String}
+json_response(Dict("ok" => true); status = 200)       # HTTP.Response""",
+                    ),
+                ),
+                # ── Static Files ──
+                Section(
+                    :id => "static-files",
+                    Symbol("data-api-section") => "static-files",
+                    :class => "space-y-4 scroll-mt-24",
+                    H2(:class => h2_cls, "Static Files"),
+                    api_entry(
+                        "staticfiles(app, folder, mountdir = \"static\"; headers, loadfile)",
+                        "server",
+                        (
+                            "Walk ",
+                            c("folder"),
+                            " and cache every file as a GET route under ",
+                            c("mountdir"),
+                            " with MIME inference via ",
+                            c("MIMEs.jl"),
+                            ". Static mounts are also copied into ",
+                            c("output_dir"),
+                            " during ",
+                            c("build(app)"),
+                            ".",
+                        ),
+                        """staticfiles(app, joinpath(@__DIR__, "public"), "assets";
+    headers = ["Cache-Control" => "public, max-age=3600"])""",
+                    ),
+                    api_entry(
+                        "dynamicfiles(app, folder, mountdir = \"static\"; headers, loadfile)",
+                        "server",
+                        (
+                            "Like ",
+                            c("staticfiles"),
+                            ", but re-reads file contents from disk on every request during development. Page routes always take precedence over static mounts.",
+                        ),
+                        """dynamicfiles(app, "./content", "blog";
+    headers = ["Cache-Control" => "no-cache"])""",
+                    ),
+                ),
+                # ── WebSockets ──
+                Section(
+                    :id => "websockets",
+                    Symbol("data-api-section") => "websockets",
+                    :class => "space-y-4 scroll-mt-24",
+                    H2(:class => h2_cls, "WebSockets"),
+                    api_entry(
+                        "websocket(path, handler; middleware)",
+                        "realtime",
+                        (
+                            "Register per-path WebSocket handlers with optional path parameters and upgrade middleware.",
+                        ),
+                        """websocket("/ws/room/:id") do ws, params
     room_id = params[:id]
     for msg in ws
         WebSockets.send(ws, "[\$room_id] " * String(msg))
     end
-end
-
-# With auth middleware on upgrade
-websocket("/ws/admin", handler; middleware=[BearerAuthMiddleware(validate)])"""))),
-
-            Div(:class => card,
-                H3(:class => "font-mono font-semibold text-warm-900 dark:text-warm-100", "Channels"),
-                P(:class => "text-sm text-warm-600 dark:text-warm-400", "First-class channel/room subscriptions multiplexed over a single WebSocket connection. Connections subscribe to channels and receive targeted broadcasts."),
-                Pre(:class => code_block, Code(:class => "language-julia", """# Server-side channel API
-subscribe(conn, "chat")
-unsubscribe(conn, "chat")
+end""",
+                    ),
+                    api_entry(
+                        "subscribe / unsubscribe / broadcast_channel / broadcast_all",
+                        "realtime",
+                        (
+                            "Channel-based pub/sub and connection lifecycle callbacks (",
+                            c("on_ws_connect"),
+                            ", ",
+                            c("on_ws_disconnect"),
+                            ", ",
+                            c("on_channel_message"),
+                            ") multiplexed over WebSockets.",
+                        ),
+                        """subscribe(conn, "chat")
 broadcast_channel("chat", Dict("type" => "message", "text" => "hello"))
-broadcast_channel("chat", msg, exclude_conn)  # exclude sender
-
-# Callbacks
-on_channel_message() do channel, conn, msg
-    println("[\$channel] \$(msg)")
-end
-
-# Query
-channel_connections("chat")  # Vector{WSConnection}
-channel_count("chat")        # Int"""))),
-
-            Div(:class => card,
-                H3(:class => "font-mono font-semibold text-warm-900 dark:text-warm-100", "Connection Lifecycle"),
-                P(:class => "text-sm text-warm-600 dark:text-warm-400", "Callbacks for WebSocket connection/disconnection events."),
-                Pre(:class => code_block, Code(:class => "language-julia", """on_ws_connect() do conn
+on_ws_connect() do conn
     println("Connected: \$(conn.id)")
-end
+end""",
+                    ),
+                ),
+                # ── HMR ──
+                Section(
+                    :id => "hmr",
+                    Symbol("data-api-section") => "hmr",
+                    :class => "space-y-4 scroll-mt-24",
+                    H2(:class => h2_cls, "Hot Module Replacement"),
+                    api_entry(
+                        "julia --project=. app.jl dev",
+                        "tooling",
+                        (
+                            "OS-level file watching via ",
+                            c("FileWatching"),
+                            " recompiles only the edited ",
+                            c("@island"),
+                            ", pushes fresh WasmGC bytes over WebSocket, and preserves matching signal globals across the swap. CSS edits swap stylesheets in place without reloading.",
+                        ),
+                        """# Component .jl change -> surgical WasmGC recompile + signal state preserved
+# input.css change     -> Tailwind rebuild + in-place stylesheet swap
+# Route .jl change     -> route reload + browser refresh
 
-on_ws_disconnect() do conn
-    println("Disconnected: \$(conn.id)")
-end
-
-# Broadcast to all connections
-broadcast_all(Dict("type" => "announcement", "text" => "hello"))
-
-# Connection info
-ws_connection_count()  # Int
-ws_connection_ids()    # Vector{String}"""))
-        ),
-
-        # ── HMR ──
-        H2(:id => "hmr", :class => "text-xl font-semibold text-warm-800 dark:text-warm-200", "Hot Module Replacement"),
-        P(:class => "text-sm text-warm-600 dark:text-warm-400 mb-4",
-            "The dev server provides automatic hot module replacement with signal state preservation. File changes are detected instantly via OS-level file watching, only the changed island recompiles, and the browser updates automatically via WebSocket — zero user action required. All components and routes share a single application scope — declare dependencies once in app.jl, then any route or component file can reference them without per-file imports."),
-
-        Div(:class => "space-y-4",
-            Div(:class => card,
-                H3(:class => "font-mono font-semibold text-warm-900 dark:text-warm-100", "How It Works"),
-                P(:class => "text-sm text-warm-600 dark:text-warm-400",
-                    "Save a file in your editor. The browser updates automatically. No manual refresh. Counter stays at 7."),
-                Pre(:class => code_block, Code(:class => "language-julia", "# 1. FileWatching detects change (instant, OS-level, no polling)\n# 2. Only the changed island recompiles (~2-3s, not all islands)\n# 3. New WASM bytes pushed to browser via WebSocket\n# 4. Browser snapshots signal values from old WASM module\n# 5. New WASM module instantiates\n# 6. Signal values restored (if count + types match)\n# 7. Effects re-fire with new code + preserved state\n\n# Start dev server:\njulia +1.12 --project=. app.jl dev"))),
-            Div(:class => card,
-                H3(:class => "font-mono font-semibold text-warm-900 dark:text-warm-100", "What Triggers What"),
-                Pre(:class => code_block, Code(:class => "language-julia", "# Component .jl change --> surgical island recompile + WS push\n#   Browser: island re-hydrates, signal state preserved\n#\n# CSS / Tailwind change --> rebuild CSS + WS push\n#   Browser: stylesheet replaced, no reload, no state loss\n#\n# Route .jl change --> reload route + WS push\n#   Browser: full page reload (SSR content changed)"))),
-            Div(:class => card,
-                H3(:class => "font-mono font-semibold text-warm-900 dark:text-warm-100", "Signal State Preservation"),
-                P(:class => "text-sm text-warm-600 dark:text-warm-400",
-                    "Before swapping the WASM module, the browser reads all ", Code(:class => "text-accent-500", "signal_*"),
-                    " globals from the old module. After instantiating the new module, it compares signal count and types. If they match, old values are restored. Same heuristic as React Fast Refresh."),
-                Pre(:class => code_block, Code(:class => "language-julia", "# State PRESERVED (same signal count + types):\n#   Change effect logic, counter keeps its value\n#\n# State RESET (signals changed):\n#   Added/removed a signal, or changed type: fresh start")))
+julia --project=. app.jl dev""",
+                        lang = "bash",
+                    ),
+                ),
+                RawHtml(API_FILTER_JS),
+            ),
         )
-    )
-    ))
+    end
 end

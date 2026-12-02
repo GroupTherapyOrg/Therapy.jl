@@ -1,66 +1,156 @@
 () -> begin
-    card = "docs-surface rounded-xl p-5 space-y-3"
-    code_block = "bg-warm-900 dark:bg-warm-950 p-4 rounded text-sm font-mono overflow-x-auto"
+    h2 = "tv-title text-2xl sm:text-3xl pt-6 scroll-mt-24"
+    p(args...) = P(:class => "tv-body text-[16px]", args...)
+    c(s) = Code(:class => "tv-code", s)
 
     sections = [
         ("installation", "Installation"),
         ("project-structure", "Project Structure"),
         ("ssr-components", "SSR Components"),
-        ("interactivity", "Adding Interactivity"),
+        ("interactivity", "Interactive Islands"),
+        ("reactivity", "Reactivity & Control Flow"),
+        ("view-transitions", "View Transitions"),
         ("browser-apis", "Browser APIs"),
         ("running", "Running Your App"),
     ]
 
-    PageWithTOC(sections, Div(:class => "space-y-10",
-        H1(:class => "text-3xl font-serif font-bold text-warm-900 dark:text-warm-100", "Getting Started"),
-
-        # ── Installation ──
-        H2(:id => "installation", :class => "text-xl font-semibold text-warm-800 dark:text-warm-200", "Installation"),
-        P(:class => "text-warm-600 dark:text-warm-400", "Therapy.jl requires Julia 1.12 (for WasmTarget.jl IR compatibility)."),
-        Pre(:class => code_block, Code(:class => "language-julia", """using Pkg
-Pkg.add("Therapy")""")),
-
-        # ── Project Structure ──
-        H2(:id => "project-structure", :class => "text-xl font-semibold text-warm-800 dark:text-warm-200", "Project Structure"),
-        P(:class => "text-warm-600 dark:text-warm-400",
-            "A Therapy.jl app uses file-based routing. Each file in ",
-            Code(:class => "text-accent-500", "routes/"),
-            " becomes a page. Components in ",
-            Code(:class => "text-accent-500", "components/"),
-            " are available to all pages."),
-        Pre(:class => code_block, Code(:class => "language-julia", """my-app/
-  app.jl               # Entry point
-  routes/
-    index.jl           # → /
-    about.jl           # → /about
-    examples/
-      index.jl         # → /examples
-  components/
-    Counter.jl         # @island component (compiled to WASM)
-    Layout.jl          # SSR layout wrapper""")),
-
-        # ── SSR Components ──
-        H2(:id => "ssr-components", :class => "text-xl font-semibold text-warm-800 dark:text-warm-200", "SSR Components"),
-        P(:class => "text-warm-600 dark:text-warm-400",
-            "Components are plain Julia functions that return HTML elements. They run at ",
-            Strong("build time"), " with full access to Julia packages. No macro needed."),
-        Pre(:class => code_block, Code(:class => "language-julia", """# routes/index.jl — a simple page
+    PageWithTOC(
+        sections,
+        Div(
+            :class => "max-w-3xl space-y-6",
+            Div(
+                :class => "space-y-4 pb-2",
+                P(:class => "tv-eyebrow", "Guide · Julia 1.12 or 1.13"),
+                H1(
+                    :class => "tv-display text-4xl sm:text-5xl lg:text-6xl",
+                    "Getting Started",
+                ),
+                P(
+                    :class => "tv-lede",
+                    "Build static or full-stack web apps in Julia. Render pages on the server with plain functions, add ",
+                    c("@island"),
+                    " wherever you need client interactivity, and ship compact WasmGC modules compiled by WasmTarget v0.6.",
+                ),
+            ),
+            # ── Installation ──
+            H2(:id => "installation", :class => h2, "Installation"),
+            p(
+                "Therapy.jl supports ",
+                Strong(:class => "text-[var(--text)]", "Julia 1.12 or 1.13"),
+                " with WasmTarget v0.6 (WasmGC). Install it from the General registry:",
+            ),
+            CodeBlock(
+                """using Pkg
+Pkg.add("Therapy")""";
+                lang = "julia",
+            ),
+            # ── Project Structure ──
+            H2(:id => "project-structure", :class => h2, "Project Structure"),
+            p(
+                "A Therapy.jl app uses file-based routing. Each file in ",
+                c("src/routes/"),
+                " defines a page URL, while files in ",
+                c("src/components/"),
+                " are loaded into the shared app scope so every route can call them directly.",
+            ),
+            CodeBlock(
+                """my-app/
+  app.jl                 # App configuration and entry point
+  input.css              # Tailwind CSS v4 entry point (optional)
+  src/
+    routes/
+      index.jl           # /
+      getting-started.jl # /getting-started/
+      examples/
+        index.jl         # /examples/
+    components/
+      Layout.jl          # Shared SSR page shell
+      Counter.jl         # @island component compiled to WasmGC""";
+                lang = "text",
+            ),
+            Div(
+                :class => "tv-table-wrap tv-tile p-4",
+                Table(
+                    :class => "tv-table",
+                    Thead(Tr(Th("Location"), Th("Runs where"), Th("Role"))),
+                    Tbody(
+                        Tr(
+                            Td(c("app.jl")),
+                            Td("Julia host"),
+                            Td(
+                                "Configures routes, layout, static mounts, middleware, and runs dev or build",
+                            ),
+                        ),
+                        Tr(
+                            Td(c("src/routes/*.jl")),
+                            Td("Build or server (SSR)"),
+                            Td(
+                                "File-based pages returning VNodes with full access to Julia packages",
+                            ),
+                        ),
+                        Tr(
+                            Td(c("src/components/*.jl")),
+                            Td("SSR or WasmGC"),
+                            Td(
+                                "Plain functions stay SSR; ",
+                                c("@island"),
+                                " functions compile to WebAssembly",
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+            # ── SSR Components ──
+            H2(:id => "ssr-components", :class => h2, "SSR Components"),
+            p(
+                "Components are plain Julia functions that return HTML VNodes. They execute at ",
+                Strong(:class => "text-[var(--text)]", "build time"),
+                " (or on the server) with full access to DataFrames, HTTP, Makie, or any other Julia package. No macro is required and zero JavaScript is shipped.",
+            ),
+            CodeBlock(
+                """# src/routes/index.jl
 () -> begin
-    Div(
-        H1("Hello, World!"),
-        P("This is server-rendered at build time."),
-        P("You can use any Julia package here — DataFrames, HTTP, etc.")
+    Div(:class => "space-y-4",
+        H1("Hello from Julia"),
+        P("Rendered to static HTML with zero client runtime."),
+        P("Use any Julia package directly inside SSR components."),
     )
-end""")),
-
-        # ── Interactive Islands ──
-        H2(:id => "interactivity", :class => "text-xl font-semibold text-warm-800 dark:text-warm-200", "Adding Interactivity"),
-        P(:class => "text-warm-600 dark:text-warm-400",
-            "Use ", Code(:class => "text-accent-500", "@island"),
-            " to make a component interactive. Island handlers, effects, and memos compile to WebAssembly via ",
-            A(:href => "https://github.com/GroupTherapyOrg/WasmTarget.jl", :target => "_blank", :class => "text-accent-500 underline", "WasmTarget.jl"),
-            ". Only islands ship WASM to the browser — everything else is static HTML."),
-        Pre(:class => code_block, Code(:class => "language-julia", """# components/Counter.jl
+end""";
+                lang = "julia",
+            ),
+            # ── Interactive Islands ──
+            H2(:id => "interactivity", :class => h2, "Interactive Islands"),
+            p(
+                "Mark interactive components with ",
+                c("@island"),
+                ". Therapy compiles the island's signals, memos, effects, and event handlers to a compact ",
+                Strong(:class => "text-[var(--text)]", "WasmGC"),
+                " module via ",
+                A(
+                    :href => "https://github.com/GroupTherapyOrg/WasmTarget.jl",
+                    :target => "_blank",
+                    :class => "tv-link",
+                    "WasmTarget.jl v0.6",
+                ),
+                ". Everything outside an island remains pure static HTML.",
+            ),
+            Div(
+                :class => "tv-tile p-5 sm:p-6 space-y-4",
+                Div(
+                    :class => "flex items-center justify-between gap-3",
+                    Span(
+                        :class => "text-sm font-semibold text-[var(--text)]",
+                        "Live preview",
+                    ),
+                    Span(:class => "tv-badge", "InteractiveCounter @island"),
+                ),
+                Div(
+                    :class => "tv-stage p-6 flex justify-center",
+                    InteractiveCounter(initial = 0),
+                ),
+            ),
+            CodeBlock(
+                """# src/components/Counter.jl
 @island function Counter(; initial::Int = 0)
     count, set_count = create_signal(initial)
     doubled = create_memo(() -> count() * 2)
@@ -69,44 +159,220 @@ end""")),
         Button(:on_click => () -> set_count(count() - 1), "-"),
         Span(count),
         Button(:on_click => () -> set_count(count() + 1), "+"),
-        P("doubled: ", doubled)
+        P("doubled: ", doubled),
     )
-end""")),
-        P(:class => "text-sm text-warm-500 dark:text-warm-400",
-            "Signals become WASM globals. Handlers become WASM exports. Effects and memos compile via ",
-            Code(:class => "text-accent-500", "WasmTarget.compile_closure_body()"),
-            ". The browser receives a component-scoped WASM module for each island."),
+end""";
+                lang = "julia",
+            ),
+            Details(
+                :class => "tv-note tv-tip",
+                Summary("How @island compiles to WasmGC"),
+                Div(
+                    :class => "tv-note-body space-y-2.5 text-sm tv-body",
+                    P(
+                        "With WasmTarget v0.6, primitive signals (",
+                        c("Int64"),
+                        ", ",
+                        c("Bool"),
+                        ", ",
+                        c("Float64"),
+                        ") lower directly to WebAssembly globals, while heap values (",
+                        c("String"),
+                        ", ",
+                        c("Vector"),
+                        ") compile to native WasmGC struct and array references.",
+                    ),
+                    P(
+                        "Handlers, memos, and effects compile into typed functions inside a per-island ",
+                        c(".wasm"),
+                        " module. Keep island props concrete (for example ",
+                        c("initial::Int = 0"),
+                        ") and write type-stable Julia so every island remains trim-verifiable.",
+                    ),
+                ),
+            ),
+            # ── Reactivity & Control Flow ──
+            H2(:id => "reactivity", :class => h2, "Reactivity & Control Flow"),
+            p(
+                "Therapy pairs SolidJS-style fine-grained reactivity with DOM-level control flow. ",
+                c("Show"),
+                " inserts and removes real DOM branches (disposing nested effects automatically), while event handlers are auto-batched so multi-signal writes trigger dependent effects once.",
+            ),
+            Div(
+                :class => "grid grid-cols-1 md:grid-cols-2 gap-5",
+                Div(
+                    :class => "tv-tile p-5 space-y-4",
+                    Div(
+                        :class => "flex items-center justify-between gap-2",
+                        Span(
+                            :class => "text-sm font-semibold text-[var(--text)]",
+                            "Show + fallback",
+                        ),
+                        Span(:class => "tv-badge", "live @island"),
+                    ),
+                    Div(:class => "tv-stage p-5", ShowDemo(initial_visible = 1)),
+                ),
+                Div(
+                    :class => "tv-tile p-5 space-y-4",
+                    Div(
+                        :class => "flex items-center justify-between gap-2",
+                        Span(
+                            :class => "text-sm font-semibold text-[var(--text)]",
+                            "Auto-batched updates",
+                        ),
+                        Span(:class => "tv-badge tv-badge-secondary", "live @island"),
+                    ),
+                    Div(:class => "tv-stage p-5", BatchDemo()),
+                ),
+            ),
+            Div(
+                :class => "tv-table-wrap tv-tile p-4",
+                Table(
+                    :class => "tv-table",
+                    Thead(Tr(Th("Primitive"), Th("Purpose"))),
+                    Tbody(
+                        Tr(
+                            Td(c("create_signal(v)")),
+                            Td("Reactive state stored in WasmGC globals"),
+                        ),
+                        Tr(
+                            Td(c("create_memo(fn)")),
+                            Td(
+                                "Cached derived computation recomputed only on dependency change",
+                            ),
+                        ),
+                        Tr(
+                            Td(c("create_effect(fn)")),
+                            Td(
+                                "Owner-scoped side effect re-run when tracked signals update",
+                            ),
+                        ),
+                        Tr(
+                            Td(c("on_mount(fn)")),
+                            Td(
+                                "Runs once after island hydration without tracking dependencies",
+                            ),
+                        ),
+                        Tr(
+                            Td(c("Show(cond; fallback)")),
+                            Td("Inserts or removes DOM branches with automatic cleanup"),
+                        ),
+                        Tr(
+                            Td(c("For(items)")),
+                            Td("Keyed list rendering with per-item owner disposal"),
+                        ),
+                    ),
+                ),
+            ),
+            # ── View Transitions ──
+            H2(:id => "view-transitions", :class => h2, "View Transitions & Persistence"),
+            p(
+                "Internal links are enhanced automatically with Astro-style soft navigation. Clicking a link fetches the next pre-rendered page, swaps ",
+                c("#page-content"),
+                " inside ",
+                c("document.startViewTransition()"),
+                ", updates ",
+                c("NavLink"),
+                " active classes, and hydrates islands on the incoming route.",
+            ),
+            p(
+                "Because the layout shell outside ",
+                c("#page-content"),
+                " stays mounted (and elements like the sticky header and ",
+                c("DarkModeToggle"),
+                " can carry ",
+                c("data-transition-persist"),
+                "), navigation never flashes or resets your theme toggle. Same-page hash anchors (like ",
+                c("#running"),
+                ") bypass the router and scroll natively.",
+            ),
+            CodeBlock(
+                """# Layout.jl: header persists while #page-content swaps on soft navigation
+Header(Symbol("data-transition-persist") => "docs-header",
+    NavLink("/getting-started/", "Getting Started";
+        class = "tv-pill", active_class = "tv-pill-on"),
+    DarkModeToggle(),
+)
+MainEl(:id => "page-content", content)""";
+                lang = "julia",
+            ),
+            # ── Browser APIs ──
+            H2(:id => "browser-apis", :class => h2, "Browser APIs"),
+            p(
+                "Use ",
+                c("js()"),
+                " to bridge from WebAssembly into browser APIs. Signal and memo values interpolate via ",
+                c(raw"$1"),
+                ", ",
+                c(raw"$2"),
+                ", and so on.",
+            ),
+            CodeBlock(
+                """# Console logging (re-runs on every signal change)
+create_effect(() -> js("console.log('count:', \\\$1)", count()))
 
-        # ── Browser APIs ──
-        H2(:id => "browser-apis", :class => "text-xl font-semibold text-warm-800 dark:text-warm-200", "Browser APIs"),
-        P(:class => "text-warm-600 dark:text-warm-400",
-            "Use ", Code(:class => "text-accent-500", "js()"),
-            " to call browser APIs from WASM. Signal values are interpolated with ",
-            Code(:class => "text-accent-500", raw"$1"), ", ",
-            Code(:class => "text-accent-500", raw"$2"), ", etc."),
-        Pre(:class => code_block, Code(:class => "language-julia", """# Console logging (re-runs on every signal change)
-create_effect(() -> js("console.log('count:', \$1)", count()))
-
-# DOM manipulation
+# DOM class toggling
 js("document.documentElement.classList.toggle('dark')")
 
-# localStorage
-js("localStorage.setItem('key', \$1)", count())""")),
-
-        # ── Running ──
-        H2(:id => "running", :class => "text-xl font-semibold text-warm-800 dark:text-warm-200", "Running Your App"),
-        Pre(:class => code_block, Code(:class => "language-bash", """# Development server with hot reload
-julia +1.12 --project=. app.jl dev
+# localStorage persistence
+js("localStorage.setItem('count', \\\$1)", count())""";
+                lang = "julia",
+            ),
+            Details(
+                :class => "tv-note",
+                Summary("Module-level signals share state across islands"),
+                Div(
+                    :class => "tv-note-body text-sm tv-body",
+                    "Declare ",
+                    c("const dark_mode = create_signal(0)"),
+                    " at file scope and capture it inside ",
+                    c("@island"),
+                    ". Every instance of that island stays synchronized automatically, even across separate ",
+                    c(".wasm"),
+                    " modules. See the live ",
+                    A(
+                        :href => docs_href("/examples/#dark-mode"),
+                        :class => "tv-link",
+                        "Dark Mode Toggle example",
+                    ),
+                    ".",
+                ),
+            ),
+            # ── Running ──
+            H2(:id => "running", :class => h2, "Running Your App"),
+            p(
+                "Run with Julia 1.12 or 1.13. The dev server watches ",
+                c("src/"),
+                " and recompiles only the modified island with signal state preservation. ",
+                c("build"),
+                " outputs static HTML, CSS, and ",
+                c(".wasm"),
+                " modules ready for GitHub Pages, Netlify, or any static host.",
+            ),
+            CodeBlock(
+                """# Development server with surgical HMR
+julia --project=. app.jl dev
 
 # Build static site for deployment
-julia +1.12 --project=. app.jl build
+julia --project=. app.jl build
 
-# Add --optim to either command to run Binaryen wasm-opt trim + dead-code
-# elimination on every island. Slower to build, substantially smaller WASM.
-julia +1.12 --project=. app.jl dev --optim
-julia +1.12 --project=. app.jl build --optim""")),
-        P(:class => "text-warm-600 dark:text-warm-400",
-            "The dev server compiles islands on the fly and serves pages with hot reload. ",
-            "The build command generates static HTML + WASM files ready for deployment to GitHub Pages, Netlify, or any static host.")
-    ))
+# Optional: run Binaryen wasm-opt for smaller production .wasm bundles
+julia --project=. app.jl build --optim""";
+                lang = "bash",
+            ),
+            Div(
+                :class => "pt-4 flex flex-wrap gap-3",
+                A(
+                    :href => docs_href("/examples/"),
+                    :class => "tv-pill tv-pill-accent",
+                    "Explore Live Examples",
+                ),
+                A(
+                    :href => docs_href("/api/"),
+                    :class => "tv-pill",
+                    "Read the API Reference",
+                ),
+            ),
+        ),
+    )
 end

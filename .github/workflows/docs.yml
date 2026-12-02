@@ -4,6 +4,14 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      julia_version:
+        description: "Julia version to build docs with"
+        type: choice
+        default: "1.12"
+        options:
+          - "1.12"
+          - "~1.13.0-0"
 
 permissions:
   contents: read
@@ -17,10 +25,11 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      JULIA_PKG_SERVER: ""
     steps:
-      # docs/Project.toml [sources] points at SIBLING checkouts
-      # (../../WasmMakie.jl, ../../WasmTarget.jl) — replicate the local
-      # layout: everything checked out side by side under the workspace
+      # docs/Project.toml [sources] points at ../../WasmMakie.jl — replicate
+      # that sibling checkout layout while resolving WasmTarget from General.
       - name: Checkout Therapy.jl
         uses: actions/checkout@v4
         with:
@@ -32,24 +41,24 @@ jobs:
           repository: GroupTherapyOrg/WasmMakie.jl
           path: WasmMakie.jl
 
-      - name: Checkout WasmTarget.jl
-        uses: actions/checkout@v4
-        with:
-          repository: GroupTherapyOrg/WasmTarget.jl
-          path: WasmTarget.jl
-
-      - name: Setup Julia
+      - name: Setup Julia (1.12 / 1.13)
         uses: julia-actions/setup-julia@v2
         with:
-          version: '1.12'
+          version: ${{ inputs.julia_version || '1.12' }}
 
       - uses: julia-actions/cache@v2
+
+      - name: Setup Node.js (26+)
+        uses: actions/setup-node@v4
+        with:
+          node-version: '26'
 
       - name: Install dependencies
         working-directory: Therapy.jl
         run: |
           julia --project=docs -e '
             using Pkg
+            try; Pkg.Registry.rm("General"); catch; end
             Pkg.Registry.add("General")
             Pkg.resolve()
             Pkg.instantiate()
