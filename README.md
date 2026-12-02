@@ -1,8 +1,9 @@
 <div align="center">
 
-<img src="https://raw.githubusercontent.com/GroupTherapyOrg/.github/main/assets/logos/therapy.svg" alt="Therapy.jl" width="48" height="48" />
-
-# Therapy.jl
+<h1 align="center">
+<img src="docs/assets/therapy.svg" width="32" alt="">
+&nbsp;Therapy.jl
+</h1>
 
 Full-stack Julia web framework: SSR pages plus fine-grained SolidJS/Leptos-style reactive `@island` components compiled to compact WasmGC via [WasmTarget.jl](https://github.com/GroupTherapyOrg/WasmTarget.jl), with View Transitions and `wasm-opt` enabled by default.
 
