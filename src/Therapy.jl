@@ -27,6 +27,7 @@ include("SSR/Render.jl")
 
 # External Library Support (depends on SSR/Render.jl for RawHtml)
 include("Components/ExternalLibrary.jl")
+include("Components/SnapshotNotebook.jl")
 
 # Router
 include("Router/Router.jl")
@@ -165,7 +166,11 @@ export broadcast_channel, channel_connections, channel_count
 export on_channel_message
 
 # Exports - Compiler
-export compile_island
+export compile_island, compile_island_wasm
+export WasmPlatformSpec, WasmLinkedModule, WasmCompileResult
+export DEFAULT_WASM_PLATFORM, wasm_platform_triplet, wasm_backend_fingerprint
+export wasm_cache_dir, clear_wasm_cache!
+export SnapshotNotebook, load_snapshot_notebooks
 export IslandJSOutput
 export signal_runtime_js, signal_runtime_script
 export compute_position, SIDE_BOTTOM, SIDE_TOP, SIDE_RIGHT, SIDE_LEFT

@@ -11,7 +11,7 @@ Full-stack Julia web framework: SSR pages plus fine-grained SolidJS/Leptos-style
 [![Docs](https://img.shields.io/badge/docs-live-389826.svg)](https://grouptherapyorg.github.io/Therapy.jl/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE.md)
 
-[Getting Started](https://grouptherapyorg.github.io/Therapy.jl/getting-started/) · [Live Examples](https://grouptherapyorg.github.io/Therapy.jl/examples/) · [API Reference](https://grouptherapyorg.github.io/Therapy.jl/api/)
+[Getting Started](https://grouptherapyorg.github.io/Therapy.jl/getting-started/) · [Live Examples](https://grouptherapyorg.github.io/Therapy.jl/examples/) · [Pluto Notebooks](https://grouptherapyorg.github.io/Therapy.jl/notebooks/) · [API Reference](https://grouptherapyorg.github.io/Therapy.jl/api/)
 
 </div>
 
@@ -83,6 +83,25 @@ julia --project=. app.jl build
 # Skip wasm-opt for faster local builds
 julia --project=. app.jl build --no-optim
 ```
+
+## Pluto Notebooks as Components (`Snapshot.jl`)
+
+Pair Therapy.jl with [Snapshot.jl](https://github.com/GroupTherapyOrg/Snapshot.jl) to embed interactive Pluto.jl notebooks directly inside routes, dashboards, and documentation pages as native components (zero iframes, shared theme tokens, and WasmGC reactivity):
+
+```julia
+using Therapy
+
+app = App(routes_dir = "src/routes", components_dir = "src/components")
+staticfiles(app, joinpath(@__DIR__, "notebooks-static"), "notebooks-static")
+
+# Inside any route (src/routes/notebooks/index.jl):
+SnapshotNotebook(
+    joinpath(@__DIR__, "..", "..", "notebooks-static", "svd_geometry.fragment.html");
+    assets_base = "/notebooks-static",
+)
+```
+
+See live interactive notebooks running inside Therapy at **[grouptherapyorg.github.io/Therapy.jl/notebooks](https://grouptherapyorg.github.io/Therapy.jl/notebooks/)**.
 
 ## Documentation
 

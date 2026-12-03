@@ -713,6 +713,7 @@
     background: transparent;
     padding: 0.32rem 0 0.32rem 0.9rem;
     font-size: 0.8125rem;
+    font-weight: 500;
     line-height: 1.45;
     color: var(--text-2);
     text-decoration: none;
@@ -728,7 +729,6 @@
     border-radius: 0;
     background: transparent;
     color: var(--text);
-    font-weight: 600;
   }
 
   /* Code container base */
@@ -902,4 +902,41 @@ section[id] {
 /* Long prose identifiers wrap cleanly on narrow viewports without breaking table code pills */
 #page-content :not(pre):not(td):not(th) > code {
   overflow-wrap: break-word;
+}
+
+/* ── Snapshot.jl Native Embedded Pluto Notebook Theme Bridge ─────────────── */
+.therapy-snapshot-notebook {
+  --color-base-100: var(--surface);
+  --color-base-200: var(--stage-bg);
+  --color-base-300: var(--surface-2);
+  --color-base-content: var(--text);
+  --color-primary: var(--accent);
+  --color-primary-content: var(--accent-on);
+  --color-secondary: var(--accent-secondary);
+  --color-secondary-content: #ffffff;
+  --color-accent: var(--julia-purple);
+  --color-accent-content: #ffffff;
+  --color-neutral: var(--text-2);
+  --color-neutral-content: var(--bg);
+  --color-info: var(--accent-secondary);
+  --color-success: var(--accent);
+  --color-warning: #b45309;
+  --color-error: var(--julia-red);
+  color: var(--text);
+}
+
+.therapy-snapshot-notebook pluto-notebook {
+  background: transparent !important;
+  padding: 0 !important;
+  max-width: 100% !important;
+}
+
+.therapy-snapshot-notebook pluto-cell {
+  background: transparent !important;
+  color: var(--text);
+}
+
+.therapy-snapshot-notebook input[type="range"] {
+  accent-color: var(--accent);
+  cursor: pointer;
 }
