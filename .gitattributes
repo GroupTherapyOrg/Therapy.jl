@@ -1,2 +1,3 @@
 docs/** linguist-documentation
 test/** linguist-vendored
+benchmarks/** linguist-vendored
