@@ -9,6 +9,7 @@ const _NAV_ITEMS = [
     ("getting-started", "Getting Started"),
     ("api", "API"),
     ("examples", "Examples"),
+    ("notebooks", "Notebooks"),
     ("benchmarks", "Benchmarks"),
 ]
 
@@ -142,6 +143,12 @@ function Layout(content)
                         :target => "_blank",
                         :class => "no-underline hover:text-[var(--text)] transition-colors",
                         "WasmMakie.jl",
+                    ),
+                    A(
+                        :href => "https://github.com/GroupTherapyOrg/Snapshot.jl",
+                        :target => "_blank",
+                        :class => "no-underline hover:text-[var(--text)] transition-colors",
+                        "Snapshot.jl",
                     ),
                 ),
                 P(

@@ -903,3 +903,40 @@ section[id] {
 #page-content :not(pre):not(td):not(th) > code {
   overflow-wrap: break-word;
 }
+
+/* ── Snapshot.jl Native Embedded Pluto Notebook Theme Bridge ─────────────── */
+.therapy-snapshot-notebook {
+  --color-base-100: var(--surface);
+  --color-base-200: var(--stage-bg);
+  --color-base-300: var(--surface-2);
+  --color-base-content: var(--text);
+  --color-primary: var(--accent);
+  --color-primary-content: var(--accent-on);
+  --color-secondary: var(--accent-secondary);
+  --color-secondary-content: #ffffff;
+  --color-accent: var(--julia-purple);
+  --color-accent-content: #ffffff;
+  --color-neutral: var(--text-2);
+  --color-neutral-content: var(--bg);
+  --color-info: var(--accent-secondary);
+  --color-success: var(--accent);
+  --color-warning: #b45309;
+  --color-error: var(--julia-red);
+  color: var(--text);
+}
+
+.therapy-snapshot-notebook pluto-notebook {
+  background: transparent !important;
+  padding: 0 !important;
+  max-width: 100% !important;
+}
+
+.therapy-snapshot-notebook pluto-cell {
+  background: transparent !important;
+  color: var(--text);
+}
+
+.therapy-snapshot-notebook input[type="range"] {
+  accent-color: var(--accent);
+  cursor: pointer;
+}

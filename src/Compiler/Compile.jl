@@ -33,6 +33,7 @@ include("KeyedForRuntime.jl")
 include("DOMBridge.jl")
 include("WasmReactiveRuntime.jl")
 include("WasmRuntime.jl")
+include("Backend.jl")
 
 # ─── Public Output Type ───
 
@@ -255,6 +256,16 @@ function compile_island(
         analyze_component(island_def.render_fn)
     end
 
+    extra_salt = sprint() do io
+        show(io, island_def.prop_names)
+        print(io, "\0")
+        show(io, island_def.prop_types)
+        print(io, "\0")
+        show(io, prop_kwargs)
+        print(io, "\0")
+        show(io, _normalize_expr_for_hash(island_def.body, :__NONE__))
+    end
+
     js, wasm_size, wasm_bytes = generate_island_js(
         String(name),
         analysis;
@@ -267,6 +278,8 @@ function compile_island(
         wasm_url = wasm_url,
         hydrate_eager = effective_hydrate === :eager,
         hydrate = effective_hydrate,
+        source_fn = island_def.render_fn,
+        extra_cache_salt = extra_salt,
     )
 
     return IslandJSOutput(
@@ -294,6 +307,8 @@ function generate_island_js(
     hydrate_eager::Bool = false,
     hydrate::Symbol = hydrate_eager ? :eager : :idle,
     wasm_opt_o3::Bool = false,
+    source_fn::Any = nothing,
+    extra_cache_salt::String = "",
 )::Tuple{String, Int, Vector{UInt8}}
     cn = lowercase(component_name)
 
@@ -548,8 +563,7 @@ function generate_island_js(
     Core.eval(
         island_mod,
         quote
-            import WasmTarget
-            const _WT = WasmTarget
+            const _WT = $(WT)
             const _Therapy = $(@__MODULE__)
             $(_emit_truthiness_helpers_expr())
             $(
@@ -1369,16 +1383,51 @@ function generate_island_js(
 
     effective_opt_level = wasm_opt_o3 ? :O3 : opt_level
     init_fn = Base.invokelatest(getfield, island_mod, :_init)
-    wasm_bytes = Base.invokelatest() do
-        WT.compile(
-            init_fn,
-            ();
-            optimize = optimize_wasm,
-            opt_level = effective_opt_level,
-            world = Base.get_world_counter(),
-            host_modules = host_mods,
-        )
+    cp = active_canvas_provider()
+    cp_desc = if cp === nothing
+        "none"
+    else
+        cp_mod = parentmodule(typeof(cp.import_specs))
+        cp_dir = pkgdir(cp_mod)
+        string(cp.name, ":", _pkg_version_from_dir(cp_dir), ":", cp_dir === nothing ? "none" : _hash_dir_julia_files(joinpath(cp_dir, "src")))
     end
+    sig_salt = sprint() do io
+        for sig in analysis.signals
+            print(io, typeof(sig.initial_value), "=", repr(sig.initial_value), ":", sig.shared_name, ";")
+        end
+        print(io, "|shows=", active_show_hks, "|batch_for=", batch_for, "|", extra_cache_salt)
+    end
+    source_fns = Any[source_fn]
+    for h in analysis.handlers
+        hasproperty(h, :closure) && push!(source_fns, getproperty(h, :closure))
+    end
+    for m in analysis.memos
+        hasproperty(m, :closure) && push!(source_fns, getproperty(m, :closure))
+    end
+    for eff in analysis.effects
+        hasproperty(eff, :closure) && push!(source_fns, getproperty(eff, :closure))
+    end
+    cache_key = _compute_island_cache_key(;
+        component_name = component_name,
+        island_mod_name = nameof(island_mod),
+        phase2_exprs = phase2_exprs,
+        host_modules = host_mods,
+        optimize = optimize_wasm,
+        opt_level = effective_opt_level,
+        platform = DEFAULT_WASM_PLATFORM,
+        canvas_provider_name = cp_desc,
+        source_fns = source_fns,
+        extra_salt = sig_salt,
+    )
+    compile_result = compile_island_wasm(
+        init_fn;
+        optimize = optimize_wasm,
+        opt_level = effective_opt_level,
+        host_modules = host_mods,
+        platform = DEFAULT_WASM_PLATFORM,
+        cache_key = cache_key,
+    )
+    wasm_bytes = compile_result.wasm
 
     if wasm_out_path !== nothing
         mkpath(dirname(wasm_out_path))

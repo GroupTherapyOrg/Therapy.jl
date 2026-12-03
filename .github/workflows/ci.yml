@@ -4,17 +4,117 @@ on:
   push:
     branches: [main, wasm-islands]
   pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  scope:
+    name: Classify changed scope
+    runs-on: ubuntu-latest
+    outputs:
+      run_full_matrix: ${{ steps.classify.outputs.run_full_matrix }}
+      run_docs_check: ${{ steps.classify.outputs.run_docs_check }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          fetch-depth: 0
+      - id: classify
+        shell: bash
+        run: |
+          if [[ "${{ github.event_name }}" != "pull_request" ]] || [[ "${{ github.event.head_commit.message }}" == *"[ci full]"* ]]; then
+            echo "run_full_matrix=true" >> "$GITHUB_OUTPUT"
+            echo "run_docs_check=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          base_sha="${{ github.event.pull_request.base.sha }}"
+          changed=$(git diff --name-only "${base_sha}...HEAD" || true)
+          if [[ -z "$changed" ]]; then
+            echo "run_full_matrix=true" >> "$GITHUB_OUTPUT"
+            echo "run_docs_check=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          run_full="false"
+          run_docs="false"
+          while IFS= read -r f; do
+            case "$f" in
+              docs/*)
+                run_docs="true"
+                ;;
+              README.md|CHANGELOG.md|LICENSE*)
+                ;;
+              *)
+                run_full="true"
+                ;;
+            esac
+          done <<< "$changed"
+          echo "run_full_matrix=${run_full}" >> "$GITHUB_OUTPUT"
+          if [[ "$run_full" == "true" ]]; then
+            echo "run_docs_check=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run_docs_check=${run_docs}" >> "$GITHUB_OUTPUT"
+          fi
+
+  docs-pr-check:
+    name: Fast docs build & smoke (PR docs-only)
+    needs: scope
+    if: ${{ needs.scope.outputs.run_docs_check == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          path: Therapy.jl
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          repository: GroupTherapyOrg/WasmMakie.jl
+          path: WasmMakie.jl
+      - uses: julia-actions/setup-julia@4c0cb0fce8556fdb04a90347310e5db8b1f98fb9 # v2
+        with:
+          version: '1.12'
+      - uses: julia-actions/cache@d10a6fd8f31b12404a90347310e5db8b1f98fb9 # v2
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: Therapy.jl/.therapy-cache
+          key: therapy-wasm-linux-1.12-${{ hashFiles('Therapy.jl/Project.toml', 'Therapy.jl/src/Compiler/**/*.jl', 'Therapy.jl/docs/src/**/*.jl') }}
+          restore-keys: |
+            therapy-wasm-linux-1.12-
+      - name: Instantiate docs environment (fast PkgServer with self-healing fallback)
+        working-directory: Therapy.jl
+        run: |
+          julia --startup-file=no --project=docs -e '
+            using Pkg
+            try
+              Pkg.resolve()
+              Pkg.instantiate()
+            catch
+              withenv("JULIA_PKG_SERVER" => "") do
+                Pkg.Registry.update()
+                Pkg.resolve()
+                Pkg.instantiate()
+              end
+            end
+          '
+      - name: Build docs site
+        working-directory: Therapy.jl
+        env:
+          THERAPY_CACHE_DIR: .therapy-cache
+        run: |
+          julia --startup-file=no --project=docs --optimize=3 docs/app.jl build
+          test -f docs/dist/index.html
+          test -f docs/dist/notebooks/index.html
+
   test:
     name: Julia ${{ matrix.version }} - ${{ matrix.os }}
+    needs: scope
+    if: ${{ needs.scope.outputs.run_full_matrix == 'true' }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
-    env:
-      # Keep project setup, docs setup, and Pkg.test's isolated sandbox on the
-      # same current General git registry. The package-server snapshot can lag
-      # a newly registered WasmTarget release.
-      JULIA_PKG_SERVER: ""
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -27,65 +127,86 @@ jobs:
           - macos-latest
           - windows-latest
     steps:
-      # docs/Project.toml [sources] points at ../../WasmMakie.jl — replicate
-      # that local sibling layout while resolving released WasmTarget normally.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
           path: Therapy.jl
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
           repository: GroupTherapyOrg/WasmMakie.jl
           path: WasmMakie.jl
 
-      - uses: julia-actions/setup-julia@v2
+      - uses: julia-actions/setup-julia@4c0cb0fce8556fdb04a90347310e5db8b1f98fb9 # v2
         with:
           version: ${{ matrix.version }}
 
-      - uses: julia-actions/cache@v2
+      - uses: julia-actions/cache@d10a6fd8f31b12404a90347310e5db8b1f98fb9 # v2
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
 
+      - name: Cache Playwright browsers
+        id: pw-cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            ~/.cache/ms-playwright
+            ~/Library/Caches/ms-playwright
+            ~/AppData/Local/ms-playwright
+          key: pw-${{ runner.os }}-${{ hashFiles('Therapy.jl/package-lock.json', 'Therapy.jl/package.json') }}
+
+      - name: Cache compiled @island WasmGC artifacts
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: Therapy.jl/.therapy-cache
+          key: therapy-wasm-${{ runner.os }}-${{ matrix.version }}-${{ hashFiles('Therapy.jl/Project.toml', 'Therapy.jl/src/Compiler/**/*.jl', 'Therapy.jl/docs/src/**/*.jl') }}
+          restore-keys: |
+            therapy-wasm-${{ runner.os }}-${{ matrix.version }}-
+
       - name: Install Playwright
         working-directory: Therapy.jl
+        shell: bash
         run: |
-          npm install
-          npx playwright install chromium
+          if [ -f package-lock.json ]; then npm ci; else npm install; fi
+          if [ "${{ steps.pw-cache.outputs.cache-hit }}" != "true" ]; then
+            npx playwright install chromium
+          fi
 
-      - name: Install Julia dependencies
+      - name: Install Julia & docs dependencies (fast PkgServer with self-healing fallback)
         working-directory: Therapy.jl
+        shell: bash
         run: |
-          julia --project=. -e '
+          julia --startup-file=no -e '
             using Pkg
-            # Force a fresh General clone so this gate proves the released,
-            # registry-facing WasmTarget dependency rather than a local checkout.
-            try; Pkg.Registry.rm("General"); catch; end
-            Pkg.Registry.add("General")
-            Pkg.resolve()
-            Pkg.instantiate()
-          '
-
-      - name: Install docs dependencies
-        working-directory: Therapy.jl
-        run: |
-          julia --project=docs -e '
-            using Pkg
-            # Use the same fresh registry proof for the docs environment.
-            try; Pkg.Registry.rm("General"); catch; end
-            Pkg.Registry.add("General")
-            Pkg.resolve()
-            Pkg.instantiate()
+            function ensure_env(proj)
+                Pkg.activate(proj)
+                try
+                    Pkg.resolve()
+                    Pkg.instantiate()
+                catch
+                    withenv("JULIA_PKG_SERVER" => "") do
+                        Pkg.Registry.update()
+                        Pkg.resolve()
+                        Pkg.instantiate()
+                    end
+                end
+            end
+            ensure_env(".")
+            ensure_env("docs")
           '
 
       - name: Build docs site (required for E2E tests)
         working-directory: Therapy.jl
+        env:
+          THERAPY_CACHE_DIR: .therapy-cache
         run: |
-          julia --project=docs --optimize=3 docs/app.jl build
+          julia --startup-file=no --project=docs --optimize=3 docs/app.jl build
 
       - name: Run tests (Julia + Playwright E2E)
         working-directory: Therapy.jl
+        env:
+          THERAPY_CACHE_DIR: .therapy-cache
         run: |
-          julia --project=. -e 'using Pkg; Pkg.Registry.update(); Pkg.test()'
+          julia --startup-file=no --project=. -e 'using Pkg; Pkg.test()'

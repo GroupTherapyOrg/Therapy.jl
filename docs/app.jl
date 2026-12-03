@@ -37,8 +37,11 @@ ENV["THERAPY_BASE"] = get(ENV, "THERAPY_BASE", IS_BUILT_MODE ? "/Therapy.jl" : "
 
 const DOCS_FAVICON = "data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%20100%20100%27%3E%3Ccircle%20cx%3D%2771%27%20cy%3D%2727%27%20r%3D%2711.5%27%20fill%3D%27%23FBF8F1%27%20stroke%3D%27%23211C16%27%20stroke-width%3D%275%27%2F%3E%3Cpath%20d%3D%27M21%2067%20A26%2026%200%200%201%2073%2067%20Z%27%20fill%3D%27%234aa34e%27%20stroke%3D%27%23211C16%27%20stroke-width%3D%275%27%20stroke-linejoin%3D%27round%27%2F%3E%3Crect%20x%3D%2713%27%20y%3D%2763%27%20width%3D%2774%27%20height%3D%2718%27%20rx%3D%279%27%20fill%3D%27%23FBF8F1%27%20stroke%3D%27%23211C16%27%20stroke-width%3D%275%27%2F%3E%3C%2Fsvg%3E"
 
-const DOCS_HEAD_EXTRA = """<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <script>document.addEventListener('DOMContentLoaded',function(){if(window.Prism&&Prism.languages&&Prism.languages.bash){Prism.languages.insertBefore('bash','function',{'cli-cmd':{pattern:/(^|[\\s;|&])julia(?=[\\s;|&]|\$)/,lookbehind:true,alias:'function'},'cli-subcmd':{pattern:/(\\bapp\\.jl\\s+)(?:dev|run|build|preview)\\b/,lookbehind:true,alias:'keyword'}});Prism.highlightAll();}});</script>"""
+const DOCS_HEAD_EXTRA = raw"""<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous">
+    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" crossorigin="anonymous"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" crossorigin="anonymous"></script>
+    <script>(function(){function highlightAndMath(){if(window.Prism&&Prism.languages&&Prism.languages.bash&&!Prism.languages.bash['cli-cmd']){Prism.languages.insertBefore('bash','function',{'cli-cmd':{pattern:/(^|[\s;|&])julia(?=[\s;|&]|$)/,lookbehind:true,alias:'function'},'cli-subcmd':{pattern:/(\bapp\.jl\s+)(?:dev|run|build|preview)\b/,lookbehind:true,alias:'keyword'}});}if(window.Prism)Prism.highlightAll();if(window.renderMathInElement){var root=document.getElementById('page-content')||document.body;window.renderMathInElement(root,{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false}],throwOnError:false});}}document.addEventListener('DOMContentLoaded',highlightAndMath);window.addEventListener('load',highlightAndMath);window.addEventListener('therapy:router:loaded',highlightAndMath);})();</script>"""
 
 # =============================================================================
 # App Configuration
@@ -59,6 +62,11 @@ app = App(
 # =============================================================================
 # Run - dev, run, build, or preview based on args
 # =============================================================================
+
+notebooks_dir = joinpath(@__DIR__, "notebooks-static")
+if isdir(notebooks_dir)
+    Therapy.staticfiles(app, notebooks_dir, "notebooks-static")
+end
 
 Therapy.run(app)
 

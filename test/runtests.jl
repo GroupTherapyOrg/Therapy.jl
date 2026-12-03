@@ -2503,6 +2503,7 @@ include("server/websocket_params_tests.jl")
 include("server/channel_tests.jl")
 include("server/integration_tests.jl")
 include("canvas_provider_tests.jl")
+include("backend_and_snapshot_tests.jl")
 
 println("\nAll Julia tests passed!")
 
@@ -2576,14 +2577,16 @@ end
 @testset "Compiler architecture locks" begin
     compiler_dir = joinpath(@__DIR__, "..", "src", "Compiler")
     compile_src = read(joinpath(compiler_dir, "Compile.jl"), String)
+    backend_src = read(joinpath(compiler_dir, "Backend.jl"), String)
     analysis_src = read(joinpath(compiler_dir, "Analysis.jl"), String)
     for_src = read(joinpath(compiler_dir, "ForRuntime.jl"), String)
     dom_src = read(joinpath(compiler_dir, "DOMBridge.jl"), String)
     rt_src = read(joinpath(compiler_dir, "WasmReactiveRuntime.jl"), String)
     runtime_src = read(joinpath(compiler_dir, "WasmRuntime.jl"), String)
 
-    # Single closed-world WasmTarget v2 compilation call with host_modules
-    @test count("WT.compile(", compile_src) == 1
+    # Single closed-world WasmTarget v2 compilation call isolated inside Backend.jl
+    @test count("WT.compile(", compile_src) == 0
+    @test count("WT.compile(", backend_src) == 1
     @test occursin("host_modules = host_mods", compile_src)
     # Zero legacy WasmTarget v1 / hand-assembled Wasm bytecode plumbing
     @test !occursin("compile_multi", compile_src)

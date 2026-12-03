@@ -75,7 +75,13 @@ end"""
                         :class => "tv-link",
                         "Astro",
                     ),
-                    "-style view transitions.",
+                    "-style view transitions and native ",
+                    A(
+                        :href => docs_href("/notebooks/"),
+                        :class => "tv-link",
+                        "Snapshot.jl",
+                    ),
+                    " Pluto notebook components.",
                 ),
                 Div(
                     :class => "flex flex-wrap items-center gap-3 pt-2",
@@ -88,6 +94,11 @@ end"""
                         :href => docs_href("/examples/"),
                         :class => "tv-pill",
                         "Live Examples",
+                    ),
+                    A(
+                        :href => docs_href("/notebooks/"),
+                        :class => "tv-pill",
+                        "Pluto Notebooks",
                     ),
                     A(:href => docs_href("/api/"), :class => "tv-pill", "API Reference"),
                 ),
