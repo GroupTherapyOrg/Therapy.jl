@@ -2,6 +2,7 @@
     c(s) = Code(:class => "tv-code", s)
 
     sections = [
+        ("orbit-3d", "Interactive 3D Surface"),
         ("plot-gallery", "Plot Gallery"),
         ("interactive-dashboard", "Plot Dashboard"),
         ("counter", "Counter"),
@@ -62,7 +63,7 @@
                 :class => "max-w-2xl space-y-4",
                 P(
                     :class => "tv-eyebrow",
-                    "Interactive Gallery · 11 Live WasmGC Islands + Build-Time Plots",
+                    "Interactive Gallery · 12 Live WasmGC Islands + 3D & 2D Build-Time Plots",
                 ),
                 H1(:class => "tv-display text-4xl sm:text-5xl", "Examples"),
                 P(
@@ -77,6 +78,48 @@
                     ),
                     ".",
                 ),
+            ),
+            # ── Interactive 3D Surface (WasmMakie Axis3 + WasmGC @island) ──
+            demo_section(
+                "orbit-3d",
+                "Interactive 3D Surface",
+                "WasmMakie Axis3 · @island",
+                (
+                    "Pure-Julia 3D ",
+                    c("WasmMakie.Axis3"),
+                    " with a z-buffered Blinn-Phong triangle rasterizer (",
+                    c("surface!"),
+                    " + ",
+                    c("wireframe!"),
+                    " + ",
+                    c("Colorbar"),
+                    ") compiled to WasmGC via ",
+                    c("WasmMakieTherapyExt"),
+                    ". Drag directly on the canvas to orbit or scroll to zoom — zero WebGL, zero Three.js.",
+                ),
+                Orbit3DShowcase(),
+                """import WasmMakie as WM
+using WasmMakie: surface!, wireframe!
+
+@island hydrate = :visible function Orbit3DShowcase()
+    az_deg, set_az_deg = create_signal(Int64(230))
+    el_deg, set_el_deg = create_signal(Int64(24))
+    zoom_pct, set_zoom_pct = create_signal(Int64(100))
+
+    create_effect(() -> begin
+        fig = WM.Figure(size = (880.0, 480.0))
+        ax = WM.Axis3(fig[1, 1];
+            azimuth = Float64(az_deg()) * pi / 180,
+            elevation = Float64(el_deg()) * pi / 180,
+            zoom_mult = Float64(zoom_pct()) / 100.0,
+        )
+        sf = surface!(ax, xs, ys, zs, nx, ny; colormap = :viridis)
+        wireframe!(ax, xs, ys, zs, nx, ny; color = (0.0, 0.0, 0.0, 0.22))
+        WM.Colorbar(fig[1, 2], sf; label = "Amplitude")
+        WM.render!(fig, WM.WasmCtx())
+    end)
+    ...
+end""",
             ),
             # ── Plot Gallery (Build-time WasmMakie html_snippet) ──
             Section(

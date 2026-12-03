@@ -2,7 +2,7 @@
 # Zero Wasm, zero hydration: each card embeds a canvas + Canvas2D command stream.
 
 import WasmMakie as WM
-using WasmMakie: lines!, scatter!, barplot!, heatmap!, band!, density!
+using WasmMakie: lines!, scatter!, barplot!, heatmap!, band!, density!, surface!, wireframe!
 using Therapy: RawHtml
 
 function _gallery_cell(title::String, subtitle::String, snippet::String)
@@ -34,9 +34,45 @@ function PlotGallery()
 
     cells = [
         _gallery_cell(
+            "Axis3 · surface!",
+            "3D Blinn-Phong + wireframe",
+            fig_snip(fonts = true) do fig
+                ax = WM.Axis3(fig[1, 1]; title = "3D wave", azimuth = 4.0, elevation = 0.42, perspectiveness = 0.25)
+                nx, ny = 21, 21
+                gx = [-5.0 + 10.0 * (i - 1) / (nx - 1) for i in 1:nx]
+                gy = [-5.0 + 10.0 * (j - 1) / (ny - 1) for j in 1:ny]
+                gz = Float64[]
+                for yj in gy, xi in gx
+                    r = sqrt(xi * xi + yj * yj)
+                    push!(gz, r == 0.0 ? 1.0 : sin(r) / r)
+                end
+                sf = surface!(ax, gx, gy, gz, Int64(nx), Int64(ny); colormap = :viridis)
+                wireframe!(ax, gx, gy, gz, Int64(nx), Int64(ny); color = (0.0, 0.0, 0.0, 0.2), linewidth = 0.5)
+                WM.Colorbar(fig[1, 2], sf)
+            end,
+        ),
+        _gallery_cell(
+            "Axis3 · Lorenz 3D",
+            "lines! + scatter! + Colorbar",
+            fig_snip(fonts = false) do fig
+                ax = WM.Axis3(fig[1, 1]; title = "Lorenz attractor", azimuth = 3.9, elevation = 0.35, perspectiveness = 0.25)
+                n = 1100
+                lx, ly, lz, lc = Vector{Float64}(undef, n), Vector{Float64}(undef, n), Vector{Float64}(undef, n), Vector{Float64}(undef, n)
+                x, y, z = 1.0, 1.0, 1.0
+                for k in 1:n
+                    lx[k], ly[k], lz[k] = x, y, z
+                    dx = 10.0 * (y - x); dy = x * (28.0 - z) - y; dz = x * y - (8.0 / 3.0) * z
+                    lc[k] = sqrt(dx*dx + dy*dy + dz*dz)
+                    x += 0.008 * dx; y += 0.008 * dy; z += 0.008 * dz
+                end
+                ln = lines!(ax, lx, ly, lz; color = lc, colormap = :plasma, linewidth = 1.5)
+                WM.Colorbar(fig[1, 2], ln)
+            end,
+        ),
+        _gallery_cell(
             "lines!",
             "two waves, cycled colors",
-            fig_snip(fonts = true) do fig
+            fig_snip(fonts = false) do fig
                 ax = WM.Axis(fig[1, 1]; title = "waves", xlabel = "x", ylabel = "y")
                 lines!(ax, xs, sin_ys; linewidth = 2.0)
                 lines!(ax, xs, cos_ys; linewidth = 2.0)

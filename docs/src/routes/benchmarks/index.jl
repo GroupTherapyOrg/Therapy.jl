@@ -190,7 +190,7 @@ let BENCH_TOGGLE_JS = """<script data-therapy-rerun>(function(){
                 is_therapy = false,
             ),
             (
-                name = "Therapy.jl v0.4",
+                name = "Therapy.jl",
                 sub = "Per-row · -Os",
                 ops = [
                     (21.8, 1.3),
@@ -210,7 +210,7 @@ let BENCH_TOGGLE_JS = """<script data-therapy-rerun>(function(){
                 is_therapy = true,
             ),
             (
-                name = "Therapy.jl v0.4",
+                name = "Therapy.jl",
                 sub = "Batched · -O3",
                 ops = [
                     (21.5, 0.8),
@@ -250,7 +250,7 @@ let BENCH_TOGGLE_JS = """<script data-therapy-rerun>(function(){
                 is_therapy = false,
             ),
             (
-                name = "Therapy.jl v0.4",
+                name = "Therapy.jl",
                 sub = "Batched · -Os",
                 ops = [
                     (20.9, 0.4),
@@ -355,7 +355,7 @@ let BENCH_TOGGLE_JS = """<script data-therapy-rerun>(function(){
         # Sorted fastest -> slowest by Script Geometric Mean
         cpu_fws = [
             (
-                name = "Therapy.jl v0.4",
+                name = "Therapy.jl",
                 sub = "Batched · -Os",
                 ops = [
                     (1.58, 0.02),
@@ -372,7 +372,7 @@ let BENCH_TOGGLE_JS = """<script data-therapy-rerun>(function(){
                 is_therapy = true,
             ),
             (
-                name = "Therapy.jl v0.4",
+                name = "Therapy.jl",
                 sub = "Per-row · -Os",
                 ops = [
                     (1.62, 0.05),
@@ -389,7 +389,7 @@ let BENCH_TOGGLE_JS = """<script data-therapy-rerun>(function(){
                 is_therapy = true,
             ),
             (
-                name = "Therapy.jl v0.4",
+                name = "Therapy.jl",
                 sub = "Batched · -O3",
                 ops = [
                     (1.54, 0.07),
@@ -551,7 +551,7 @@ let BENCH_TOGGLE_JS = """<script data-therapy-rerun>(function(){
         # SSR + Islands payload bar items (sorted smallest -> largest)
         ssr_bar_items = [
             (
-                label = "Therapy.jl v0.4 (external .wasm)",
+                label = "Therapy.jl (external .wasm)",
                 bar_val = 2.63,
                 ratio = 1.0,
                 display = "2.63 KB (1.0x)",
@@ -923,7 +923,7 @@ let BENCH_TOGGLE_JS = """<script data-therapy-rerun>(function(){
                                 " element, running zero-allocation diffing in WasmGC, and highlighting only the old and new selected rows in O(1) time via ",
                                 c("create_selector"),
                                 ". On ",
-                                c("WasmTarget v0.7.0"),
+                                c("WasmTarget.jl"),
                                 ", ",
                                 c("opt_level = :O3"),
                                 " is supported directly in ",
@@ -996,7 +996,7 @@ let BENCH_TOGGLE_JS = """<script data-therapy-rerun>(function(){
                                         :class => "font-sans whitespace-nowrap",
                                         Div(
                                             :class => "font-semibold text-[var(--text)]",
-                                            "Therapy.jl v0.4",
+                                            "Therapy.jl",
                                         ),
                                         Div(
                                             :class => "text-[10px] tv-muted",
@@ -1169,7 +1169,7 @@ let BENCH_TOGGLE_JS = """<script data-therapy-rerun>(function(){
                         "Standard benchmarks only tell part of the story. To avoid cherry-picking favorable tests, we designed four stress workloads specifically to test where WebAssembly string boundaries, binary data encoding, and compile-time static analysis struggle (Chromium 149, ",
                         Strong(:class => "text-[var(--text)]", "15 trials"),
                         ", refreshed on ",
-                        c("Therapy.jl v0.4.0 + WasmTarget v0.7.0"),
+                        c("Therapy.jl + WasmTarget.jl"),
                         ").",
                     ),
                     Div(
@@ -1196,7 +1196,7 @@ let BENCH_TOGGLE_JS = """<script data-therapy-rerun>(function(){
                                     ),
                                     Td("0.51 ms CPU (12.45 ms total)"),
                                     Td(
-                                        "WasmTarget v0.7 reuses a cached UTF-16 scratch buffer (_codeUnitsCache) with zero per-call Wasm array allocations, cutting Therapy.jl CPU time from 0.89 ms on v0.6 down to 0.51 ms (within 4% of hand-written UTF-16 VanillaJS).",
+                                        "WasmTarget reuses a cached UTF-16 scratch buffer (_codeUnitsCache) with zero per-call Wasm array allocations, cutting Therapy.jl CPU time from 0.89 ms down to 0.51 ms (within 4% of hand-written UTF-16 VanillaJS).",
                                     ),
                                 ),
                                 Tr(
@@ -1223,10 +1223,10 @@ let BENCH_TOGGLE_JS = """<script data-therapy-rerun>(function(){
                                     )),
                                     Td(c("solid"), ": 1,000-node dynamic chain in 66.8 ms"),
                                     Td(
-                                        "v0.4 lifts old 64-effect cap (65- and 130-effect islands pass); runtime loops unsupported",
+                                        "Growable bitset lifts the old 64-effect cap (65- and 130-effect islands pass); runtime loops unsupported",
                                     ),
                                     Td(
-                                        "Therapy.jl v0.4 tracks dirty effects with a growable multi-word bitset so large static islands (Cap65Island, Cap130Island) compile cleanly, but SolidJS wins whenever signals must be created dynamically inside runtime loops.",
+                                        "Therapy.jl tracks dirty effects with a growable multi-word bitset so large static islands (Cap65Island, Cap130Island) compile cleanly, but SolidJS wins whenever signals must be created dynamically inside runtime loops.",
                                     ),
                                 ),
                                 Tr(
@@ -1240,12 +1240,12 @@ let BENCH_TOGGLE_JS = """<script data-therapy-rerun>(function(){
                                         "(621.3 KB raw), 47.1 ms ready",
                                     ),
                                     Td(
-                                        "WasmTarget v0.7: 240.4 KB gz",
+                                        "WasmTarget: 240.4 KB gz",
                                         Br(),
                                         "(256.4 KB raw .wasm), 50.4 ms ready",
                                     ),
                                     Td(
-                                        "WasmTarget v0.7 stores constant numeric arrays in passive binary data segments (array.new_data) instead of initialization instructions, shrinking raw .wasm by 54% and speeding cold startup 2.8x vs v0.6 (317.1 KB gz, 143.2 ms). Therapy.jl now transfers 12.5% less gzipped data than Pure JS and starts within 3 ms.",
+                                        "WasmTarget stores constant numeric arrays in passive binary data segments (array.new_data) instead of initialization instructions, shrinking raw .wasm by 54% and speeding cold startup 2.8x (from 317.1 KB gz, 143.2 ms). Therapy.jl now transfers 12.5% less gzipped data than Pure JS and starts within 3 ms.",
                                     ),
                                 ),
                             ),
@@ -1293,7 +1293,7 @@ let BENCH_TOGGLE_JS = """<script data-therapy-rerun>(function(){
                                     :class => "text-[var(--text)]",
                                     "VanillaJS and SolidJS",
                                 ),
-                                " stay slightly ahead when shuffling 1,000 existing DOM nodes in a single frame (7.52 ms vs 8.07 ms) and avoid UTF-8 to UTF-16 boundary conversion entirely on JS-native string workloads, even after WasmTarget v0.7 narrowed the UTF-8 CPU gap to 4%.",
+                                " stay slightly ahead when shuffling 1,000 existing DOM nodes in a single frame (7.52 ms vs 8.07 ms) and avoid UTF-8 to UTF-16 boundary conversion entirely on JS-native string workloads, even after WasmTarget narrowed the UTF-8 CPU gap to 4%.",
                             ),
                         ),
                         Div(

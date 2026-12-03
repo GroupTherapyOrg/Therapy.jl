@@ -1,0 +1,1 @@
+() -> NotebookShowcase(:fractals)
