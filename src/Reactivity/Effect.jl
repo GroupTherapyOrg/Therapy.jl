@@ -1,11 +1,10 @@
 # Effect.jl - Side effects that re-run when dependencies change
 
-# Global effect ID counter
-const EFFECT_ID_COUNTER = Ref{UInt64}(0)
+# Global effect ID counter (thread-safe for concurrent SSR + background compilation)
+const EFFECT_ID_COUNTER = Threads.Atomic{UInt64}(0)
 
 function next_effect_id()::UInt64
-    EFFECT_ID_COUNTER[] += 1
-    return EFFECT_ID_COUNTER[]
+    return Threads.atomic_add!(EFFECT_ID_COUNTER, UInt64(1)) + UInt64(1)
 end
 
 """

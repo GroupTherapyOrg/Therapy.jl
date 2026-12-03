@@ -50,6 +50,8 @@ mutable struct App
     # Oxygen's HTTP.Router semantics where explicit registrations take
     # precedence.
     static_mounts::Vector{StaticMount}
+    # Directory roots for live disk-backed static serving and file watching in dev mode
+    static_mount_roots::Vector{StaticMountRoot}
     interactive::Vector{InteractiveComponent}
     title::String
     layout::Union{Function, Nothing}
@@ -69,6 +71,7 @@ mutable struct App
     favicon::Union{Nothing, String} # Optional favicon URL or data URI
     head_extra::String              # Extra raw HTML injected before </head>
     prism_languages::Vector{String} # PrismJS language grammars to load
+    config_file::Union{Nothing, String} # Optional declarative therapy.toml path (live hot-reloaded in dev)
     _loaded::Bool                   # Whether components/routes have been loaded
     _tailwind_css_built::Bool       # Whether Tailwind CSS was compiled (for build mode)
 
@@ -89,6 +92,7 @@ mutable struct App
         favicon::Union{Nothing, String} = nothing,
         head_extra::String = "",
         prism_languages::AbstractVector{<:AbstractString} = String["julia", "bash"],
+        config_file::Union{Nothing, String} = nothing,
     )
         # Convert interactive to InteractiveComponent if needed
         ic = InteractiveComponent[]
@@ -103,11 +107,12 @@ mutable struct App
         # Symbol is resolved after components are loaded
         layout_fn = layout isa Function ? layout : nothing
         layout_sym = layout isa Symbol ? layout : nothing
-        new(
+        app = new(
             routes_dir,
             components_dir,
             routes,
             StaticMount[],
+            StaticMountRoot[],
             ic,
             title,
             layout_fn,
@@ -122,10 +127,62 @@ mutable struct App
             favicon,
             head_extra,
             String[String(lang) for lang in prism_languages],
+            config_file,
             false,
             false,
         )
+        if config_file !== nothing && isfile(config_file)
+            apply_config_file!(app, config_file)
+        end
+        return app
     end
+end
+
+"""
+    apply_config_file!(app::App, path::AbstractString) -> Bool
+
+Apply pure declarative metadata fields from a TOML configuration file (such as
+`therapy.toml`) onto `app`. Safe for live hot-reload in `dev` mode because it
+never executes arbitrary Julia code or mutates routing/middleware graphs.
+
+Supported keys (top-level or under `[app]`):
+`title`, `favicon`, `head_extra`, `prism_languages`, `dark_mode`,
+`view_transitions`, `tailwind`, `base_path`.
+"""
+function apply_config_file!(app::App, path::AbstractString)::Bool
+    isfile(path) || return false
+    raw = TOML.parsefile(String(path))
+    tbl = haskey(raw, "app") && raw["app"] isa AbstractDict ? raw["app"] : raw
+
+    if haskey(tbl, "title")
+        app.title = String(tbl["title"])
+    end
+    if haskey(tbl, "favicon")
+        v = tbl["favicon"]
+        app.favicon = (v === nothing || isempty(String(v))) ? nothing : String(v)
+    end
+    if haskey(tbl, "head_extra")
+        app.head_extra = String(tbl["head_extra"])
+    end
+    if haskey(tbl, "prism_languages")
+        langs = tbl["prism_languages"]
+        if langs isa AbstractVector
+            app.prism_languages = String[String(x) for x in langs]
+        end
+    end
+    if haskey(tbl, "dark_mode")
+        app.dark_mode = Bool(tbl["dark_mode"])
+    end
+    if haskey(tbl, "view_transitions")
+        app.view_transitions = Bool(tbl["view_transitions"])
+    end
+    if haskey(tbl, "tailwind")
+        app.tailwind = Bool(tbl["tailwind"])
+    end
+    if haskey(tbl, "base_path")
+        app.base_path = rstrip(String(tbl["base_path"]), '/')
+    end
+    return true
 end
 
 """
@@ -196,6 +253,8 @@ struct CompiledInteractive
     html::String
     js::String # Inline JavaScript for hydration
 end
+
+include("DevState.jl")
 
 # =============================================================================
 # File-based Route Discovery
@@ -317,8 +376,8 @@ can reference any other loaded component without explicit imports.
 """
 function app_module(app::App)
     mod_name = :TherapyApp
-    if isdefined(Main, mod_name)
-        return getfield(Main, mod_name)
+    if Base.invokelatest(isdefined, Main, mod_name)
+        return Base.invokelatest(getfield, Main, mod_name)
     end
     # Create the module in Main with Therapy re-exported
     mod = Core.eval(
@@ -432,35 +491,96 @@ function load_app!(app::App)
 end
 
 """
-Reload a specific file (for HMR).
+Sync `app.interactive` with the global `ISLAND_REGISTRY` so newly added or
+redefined `@island` components (including multi-island files or filenames that
+differ from the island name) stay up to date without restarting the server.
 """
-function reload_file!(app::App, file_path::String)
+function _sync_interactive_from_registry!(app::App)
+    by_name = Dict{String, Int}(lowercase(ic.name) => i for (i, ic) in enumerate(app.interactive))
+    for def in get_islands()
+        dname = String(def.name)
+        key = lowercase(dname)
+        selector = "therapy-island[data-component=\"$key\"]"
+        idx = get(by_name, key, nothing)
+        if idx !== nothing
+            existing = app.interactive[idx]
+            app.interactive[idx] = InteractiveComponent(
+                existing.name,
+                existing.container_selector,
+                def.render_fn,
+            )
+        else
+            push!(app.interactive, InteractiveComponent(dname, selector, def.render_fn))
+            by_name[key] = length(app.interactive)
+        end
+    end
+    return nothing
+end
+
+function _path_is_within(file_path::AbstractString, dir_path::AbstractString)::Bool
+    isempty(dir_path) && return false
+    ap_file = _norm_path_key(file_path)
+    ap_dir = _norm_path_key(dir_path)
+    sep = Base.Filesystem.path_separator
+    prefix = endswith(ap_dir, sep) ? ap_dir : ap_dir * sep
+    return ap_file == ap_dir || startswith(ap_file, prefix)
+end
+
+"""
+Reload a specific `.jl` file (for HMR) and return `(ok, error, backtrace)`.
+Handles component reloads (updating `ISLAND_REGISTRY`, `app.interactive`, and
+`app.layout`), route updates/additions (re-sorting `app.routes`), and route
+deletions.
+"""
+function reload_file_detailed!(app::App, file_path::String)
+    abs_file = abspath(file_path)
+    abs_routes = isdir(app.routes_dir) ? abspath(app.routes_dir) : abspath(app.routes_dir)
+    abs_comps = abspath(app.components_dir)
+
+    # Handle deleted route file cleanly without calling Base.include
+    if !isfile(abs_file)
+        if _path_is_within(abs_file, abs_routes) && endswith(abs_file, ".jl") && basename(abs_file) != "_layout.jl"
+            route_path = file_to_route_path(abs_routes, abs_file)
+            filter!(r -> r.first != route_path, app.routes)
+            sort!(app.routes, by = r -> route_sort_key(r.first))
+            println("  Removed deleted route: $route_path")
+            return (ok = true, error = nothing, bt = nothing)
+        end
+        return (ok = true, error = nothing, bt = nothing)
+    end
+
+    # Only Julia source files can be included
+    endswith(abs_file, ".jl") || return (ok = true, error = nothing, bt = nothing)
+
     println("  Reloading: $file_path")
 
     try
-        # Re-include into the app module (all components + routes in scope)
         mod = app_module(app)
-        result = Base.include(mod, file_path)
+        result = Base.include(mod, abs_file)
 
-        # If it's a route file, update the route
-        if startswith(file_path, app.routes_dir)
-            route_path = file_to_route_path(app.routes_dir, file_path)
-            if result isa Function
-                # Update existing route or add new one
-                idx = findfirst(r -> r.first == route_path, app.routes)
-                if idx !== nothing
-                    app.routes[idx] = route_path => result
-                else
-                    push!(app.routes, route_path => result)
+        # Route file update or creation
+        if _path_is_within(abs_file, abs_routes)
+            if basename(abs_file) != "_layout.jl"
+                route_path = file_to_route_path(abs_routes, abs_file)
+                if result isa Function
+                    idx = findfirst(r -> r.first == route_path, app.routes)
+                    if idx !== nothing
+                        app.routes[idx] = route_path => result
+                    else
+                        push!(app.routes, route_path => result)
+                    end
+                    sort!(app.routes, by = r -> route_sort_key(r.first))
                 end
             end
         end
 
-        # If it's a component file, update interactive components
-        if startswith(file_path, app.components_dir)
-            component_name = replace(basename(file_path), ".jl" => "")
+        # Component file update: sync islands + manual interactive components + layout
+        if _path_is_within(abs_file, abs_comps)
+            _sync_interactive_from_registry!(app)
+
+            component_name = replace(basename(abs_file), ".jl" => "")
             for (i, ic) in enumerate(app.interactive)
-                if ic.name == component_name && result isa Function
+                if ic.name == component_name && result isa Function && !is_island(Symbol(ic.name))
                     app.interactive[i] = InteractiveComponent(
                         ic.name,
                         ic.container_selector,
@@ -468,13 +588,28 @@ function reload_file!(app::App, file_path::String)
                     )
                 end
             end
+
+            if app.layout_name !== nothing && isdefined(mod, app.layout_name)
+                try
+                    app.layout = Base.invokelatest(getfield, mod, app.layout_name)
+                catch
+                end
+            end
         end
 
-        return true
+        return (ok = true, error = nothing, bt = nothing)
     catch e
-        @error "Error reloading $file_path" exception = (e, catch_backtrace())
-        return false
+        bt = catch_backtrace()
+        @error "Error reloading $file_path" exception = (e, bt)
+        return (ok = false, error = e, bt = bt)
     end
+end
+
+"""
+Reload a specific file (for HMR).
+"""
+function reload_file!(app::App, file_path::String)
+    return reload_file_detailed!(app, file_path).ok
 end
 
 # =============================================================================
@@ -586,17 +721,14 @@ function compile_interactive_components(
 end
 
 """
-Return the .jl source file that defines `@island <name>(...)`. Two-pass:
-
-1. Exact filename match (`CellView` → `CellView.jl`).
-2. Grep fallback for `@island <Name>(` inside any .jl, so an island
-   defined in a differently-named file (e.g. `NotebookIsland` inside
-   `Notebook.jl`) still resolves.
-
-Returns `nothing` when the name doesn't appear anywhere. Callers use
-the result to SHA-hash the source for pre-bake staleness detection.
+Return the .jl source file that defines `@island <name>(...)`. Checks
+`IslandDef.source_file` first, then falls back to filename match and grep.
 """
 function _locate_island_source(components_dir::AbstractString, name::AbstractString)
+    def = get(ISLAND_REGISTRY, Symbol(name), nothing)
+    if def !== nothing && !isempty(def.source_file) && isfile(def.source_file)
+        return def.source_file
+    end
     isdir(components_dir) || return nothing
     target = lowercase(String(name))
     for (root, _, files) in walkdir(components_dir)
@@ -626,7 +758,10 @@ function compile_single_island(
     app::App,
     island_name::String;
     optimize_wasm::Bool = false,
+    opt_level::Symbol = :Os,
     wasm_url::Union{String, Nothing} = nothing,
+    use_preanalysis_cache::Bool = false,
+    telemetry::Union{Nothing, Ref{Any}} = nothing,
 )::Union{CompiledInteractive, Nothing}
     # Find the InteractiveComponent by name (case-insensitive)
     ic = nothing
@@ -652,7 +787,10 @@ function compile_single_island(
             compile_island,
             Symbol(ic.name);
             optimize_wasm = optimize_wasm,
+            opt_level = opt_level,
             wasm_url = effective_url,
+            use_preanalysis_cache = use_preanalysis_cache,
+            telemetry = telemetry,
         )
     catch e
         @warn "Failed to compile $island_name" exception = (e, catch_backtrace())
@@ -687,6 +825,10 @@ function generate_page(
     compiled_components::Vector{CompiledInteractive};
     for_build::Bool = false,
     partial::Bool = false,
+    dev_mode::Bool = false,
+    css_version::Int = 0,
+    tailwind_built::Bool = app._tailwind_css_built,
+    registered_island_names::Set{String} = Set{String}(),
 )
     # Render the route component (should return just page content, not Layout)
     # Islands render directly as <therapy-island> elements via SSR
@@ -710,6 +852,14 @@ function generate_page(
             end
         end
 
+        has_pending_island = dev_mode && (
+            occursin("therapy-island data-component=\"", page_content) ||
+            any(
+                name -> contains(page_content, "therapy-island data-component=\"$name\""),
+                registered_island_names,
+            )
+        )
+
         # Include hydration JS for islands in this page
         all_js = join(
             [cc.js for cc in compiled_components if cc.component.name in islands_used],
@@ -717,14 +867,18 @@ function generate_page(
         )
 
         partial_html = page_content
-        if !isempty(all_js)
+        if !isempty(all_js) || has_pending_island
             # Signal runtime must load before island scripts (cross-island pub/sub)
+            # In dev mode, emit it even while an island is still compiling in the background
+            # so subsequent HMR island_update pushes always find window.__therapy and window.__tw.
             partial_html *= render_to_string(signal_runtime_script())
-            partial_html *= """
+            if !isempty(all_js)
+                partial_html *= """
 <script>
 $(all_js)
 </script>
 """
+            end
         end
         return partial_html
     end
@@ -761,6 +915,14 @@ $(all_js)
             end
         end
     end
+
+    has_pending_island = dev_mode && (
+        occursin("therapy-island data-component=\"", content) ||
+        any(
+            name -> contains(content, "therapy-island data-component=\"$name\""),
+            registered_island_names,
+        )
+    )
 
     # Only include hydration JS for islands actually used on this page
     all_js = join(
@@ -817,10 +979,12 @@ $(all_js)
     end
 
     if app.tailwind
-        if app._tailwind_css_built
+        if tailwind_built
             # Use compiled CSS (both dev and build modes)
             css_path = if for_build && !isempty(app.base_path)
                 "$(app.base_path)/styles.css"
+            elseif dev_mode && css_version > 0
+                "/styles.css?v=$(css_version)"
             else
                 "/styles.css"
             end
@@ -883,14 +1047,16 @@ $(content)
 </div>
 $(prism_scripts)"""
 
-    if !isempty(all_js)
-        # Signal runtime must load before island scripts (cross-island pub/sub)
+    if !isempty(all_js) || has_pending_island
+        # Signal runtime must load before island scripts (cross-island pub/sub & __tw DOM host)
         html *= render_to_string(signal_runtime_script())
-        html *= """
+        if !isempty(all_js)
+            html *= """
     <script>
 $(all_js)
     </script>
 """
+        end
     end
 
     # Include client-side router script for View Transitions / soft navigation
@@ -906,10 +1072,11 @@ $(all_js)
         html *= router_js
     end
 
-    # Include WebSocket client script only for live dev server (not static SSG builds,
-    # where no /ws endpoint exists and reconnect loops would spam browser console 404s)
+    # Include WebSocket client script only for live server (not static SSG builds,
+    # where no /ws endpoint exists and reconnect loops would spam browser console 404s).
+    # Production `serve` passes dev_mode = false so HMR eval and dev overlays are omitted.
     if !for_build
-        ws_js = render_to_string(websocket_client_script())
+        ws_js = render_to_string(websocket_client_script(; enable_hmr = dev_mode))
         html *= ws_js
     end
 
@@ -926,316 +1093,1508 @@ end
 # =============================================================================
 
 # HMR change types — defined at module top level (required for @enum)
-@enum HMRChangeType HMR_COMPONENT HMR_ROUTE HMR_CSS
+@enum HMRChangeType HMR_COMPONENT HMR_ROUTE HMR_CSS HMR_STATIC HMR_TOML_CONFIG HMR_APP_CONFIG
 
 struct HMREvent
     change_type::HMRChangeType
     file_path::String
-    island_name::String # Only set for HMR_COMPONENT changes
 end
 
 """
-    dev(app::App; port::Int=8080, host::String="127.0.0.1")
-
-Start development server with hot module replacement.
-
-Uses FileWatching for instant OS-level file change detection.
+Handle returned by `dev(app; async = true)` or `serve(app; async = true)`.
+Call `close(handle)` to cleanly stop the HTTP server, file watchers, and background workers.
 """
-function dev(
+mutable struct DevServerHandle
+    server::Any
+    port::Int
+    host::String
+    state::Union{Nothing, DevState}
+    _close_fn::Function
+end
+
+Base.close(h::DevServerHandle) = h._close_fn()
+Base.isopen(h::DevServerHandle) = h.server !== nothing && isopen(h.server)
+
+# Editor temp / swap / OS metadata files to ignore in file watchers
+function _is_ignored_watch_filename(filename::AbstractString)::Bool
+    isempty(filename) && return true
+    (startswith(filename, ".") || startswith(filename, "#") || endswith(filename, "~")) && return true
+    (endswith(filename, ".swp") || endswith(filename, ".swo") || endswith(filename, ".tmp")) && return true
+    return false
+end
+
+"""
+Parse query string parameters from a raw HTTP request target (e.g. `/_therapy/wait?since=2&timeout=5`).
+"""
+function _parse_query_params_simple(target::AbstractString)::Dict{String, String}
+    params = Dict{String, String}()
+    q = HTTP.URI(String(target)).query
+    isempty(q) && return params
+    for pair in split(q, '&'; keepempty = false)
+        kv = split(pair, '='; limit = 2)
+        k = try
+            HTTP.URIs.unescapeuri(kv[1])
+        catch
+            String(kv[1])
+        end
+        v = length(kv) == 2 ? (
+            try
+                HTTP.URIs.unescapeuri(kv[2])
+            catch
+                String(kv[2])
+            end
+        ) : ""
+        params[k] = v
+    end
+    return params
+end
+
+"""
+Derive the project root directory for an `App` (used for relative error paths and
+config/Tailwind discovery).
+"""
+function _resolve_app_root(app::App)::String
+    if app.config_file !== nothing && !isempty(app.config_file)
+        return dirname(abspath(app.config_file))
+    end
+    for dir in (app.routes_dir, app.components_dir)
+        isempty(dir) && continue
+        ap = abspath(dir)
+        parent = dirname(ap)
+        if basename(parent) == "src"
+            return dirname(parent)
+        end
+        return parent
+    end
+    return abspath(".")
+end
+
+"""
+Locate the Tailwind root directory (`input.css` location) and relative `@source` globs
+for an `App`, preferring the app's own directory tree over `pwd()` so isolated apps
+and tests never touch unrelated directories.
+"""
+function _find_tailwind_root(app::App)::Tuple{String, Vector{String}}
+    app_root = _resolve_app_root(app)
+    candidates = String[]
+    for d in (
+        app_root,
+        dirname(abspath(app.routes_dir)),
+        dirname(abspath(app.components_dir)),
+        abspath("."),
+    )
+        isempty(d) && continue
+        d in candidates || push!(candidates, d)
+    end
+
+    docs_dir = app_root
+    found_existing = false
+    for dir in candidates
+        if isfile(joinpath(dir, "input.css"))
+            docs_dir = dir
+            found_existing = true
+            break
+        end
+    end
+    if !found_existing && !isdir(docs_dir)
+        docs_dir = abspath(".")
+    end
+
+    routes_rel = replace(relpath(abspath(app.routes_dir), abspath(docs_dir)), "\\" => "/")
+    components_rel = replace(relpath(abspath(app.components_dir), abspath(docs_dir)), "\\" => "/")
+    source_paths = String[
+        "./$(routes_rel)/**/*.jl",
+        "./$(components_rel)/**/*.jl",
+    ]
+    return (docs_dir, source_paths)
+end
+
+"""
+Render a standalone GroupTherapyOrg-styled 500 dev error page with HMR WebSocket
+auto-reload so fixing the file immediately recovers the browser tab.
+"""
+function _render_dev_error_page(err::DevError)::String
+    loc = isempty(err.file) ? err.target :
+        (err.line > 0 ? "$(err.file):$(err.line)" : err.file)
+    ws_js = render_to_string(websocket_client_script(; enable_hmr = true))
+    stack_html = isempty(err.stacktrace) ? "" :
+        "<pre class=\"stack\">$(escape_html(err.stacktrace))</pre>"
+    return """<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Therapy Dev Error — $(escape_html(err.kind))</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { margin: 0; min-height: 100vh; background: #f8f7f4; color: #1a1a18; font-family: "EB Garamond", Georgia, serif; display: flex; justify-content: center; padding: 48px 20px; box-sizing: border-box; }
+  @media (prefers-color-scheme: dark) {
+    body { background: #0e0e0d; color: #efece6; }
+    .card { background: #161614 !important; border-color: rgba(239,236,230,0.14) !important; border-top-color: #C45B5B !important; }
+    .hdr { background: #0e0e0d !important; border-bottom-color: rgba(239,236,230,0.12) !important; }
+    .stack { background: #0e0e0d !important; border-color: rgba(239,236,230,0.12) !important; color: #a8a49c !important; }
+    .loc { color: #C45B5B !important; }
+  }
+  .card { width: 100%; max-width: 780px; align-self: flex-start; background: #ffffff; border: 1px solid rgba(26,26,24,0.12); border-top: 3px solid #A64B4B; border-radius: 10px; box-shadow: 0 18px 42px rgba(0,0,0,0.12); overflow: hidden; }
+  .hdr { padding: 14px 20px; background: #f8f7f4; border-bottom: 1px solid rgba(26,26,24,0.10); display: flex; align-items: center; gap: 10px; }
+  .badge { font-family: ui-monospace, "JuliaMono", Menlo, monospace; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; padding: 3px 8px; border-radius: 999px; background: rgba(166,75,75,0.10); color: #A64B4B; border: 1px solid #A64B4B; }
+  .body { padding: 20px; }
+  .loc { font-family: ui-monospace, "JuliaMono", Menlo, monospace; font-size: 12.5px; color: #A64B4B; font-weight: 600; margin-bottom: 10px; }
+  .msg { font-family: ui-monospace, "JuliaMono", Menlo, monospace; font-size: 13.5px; line-height: 1.55; white-space: pre-wrap; word-break: break-word; margin: 0; }
+  .stack { margin-top: 14px; padding: 12px 14px; border-radius: 6px; background: #f8f7f4; border: 1px solid rgba(26,26,24,0.10); font-family: ui-monospace, "JuliaMono", Menlo, monospace; font-size: 12px; line-height: 1.45; color: #63615b; white-space: pre-wrap; overflow-x: auto; }
+</style>
+</head>
+<body>
+  <div class="card">
+    <div class="hdr">
+      <span class="badge">$(escape_html(err.kind))</span>
+      <strong>Therapy Dev Error</strong>
+    </div>
+    <div class="body">
+      <div class="loc">$(escape_html(loc))</div>
+      <pre class="msg">$(escape_html(err.message))</pre>
+      $(stack_html)
+    </div>
+  </div>
+  $(ws_js)
+</body>
+</html>"""
+end
+
+"""
+Render static routes once to populate `ISLAND_PROP_VARIANTS` and compute per-island
+SSR markup hashes (used by HMR to decide whether an island needs an SSR DOM refresh
+before WASM re-hydration). In `dev` mode, captures route SSR errors into `dev_state`
+instead of swallowing them silently.
+"""
+function _discover_and_hash_routes!(
+    app::App,
+    dev_state::Union{Nothing, DevState},
+    app_root::String,
+)::Dict{String, String}
+    clear_island_prop_variants!()
+    rendered_routes = Pair{String, String}[]
+
+    for (route_path, component_fn) in app.routes
+        (contains(route_path, ":") || contains(route_path, "*")) && continue
+        try
+            html = render_to_string(Base.invokelatest(component_fn))
+            push!(rendered_routes, route_path => html)
+            if dev_state !== nothing
+                lock(dev_state.lock) do
+                    delete!(dev_state.ssr_errors, route_path)
+                end
+            end
+        catch e
+            bt = catch_backtrace()
+            if dev_state !== nothing
+                err = make_dev_error("ssr", route_path, e, bt; app_root = app_root)
+                lock(dev_state.lock) do
+                    dev_state.ssr_errors[route_path] = err
+                end
+            end
+        end
+    end
+
+    hashes = Dict{String, String}()
+    for ic in app.interactive
+        cn = lowercase(ic.name)
+        needle = "data-component=\"$(cn)\""
+        io = IOBuffer()
+        for (rp, html) in rendered_routes
+            if occursin(needle, html)
+                println(io, rp)
+                println(io, html)
+            end
+        end
+        hashes[cn] = bytes2hex(sha256(take!(io)))
+    end
+    return hashes
+end
+
+"""
+Find an available TCP port starting at `start_port`.
+"""
+function _find_available_port(host::String, start_port::Int, max_attempts::Int = 10)::Int
+    for attempt in 0:(max_attempts - 1)
+        test_port = start_port + attempt
+        try
+            srv = Sockets.listen(Sockets.IPv4(host), test_port)
+            close(srv)
+            return test_port
+        catch
+            if attempt == max_attempts - 1
+                error(
+                    "Could not find available port (tried $start_port-$(start_port + max_attempts - 1))",
+                )
+            end
+        end
+    end
+    return start_port
+end
+
+"""
+Shared HTTP server implementation for `dev` (`dev_mode = true`) and `serve` (`dev_mode = false`).
+
+In `dev_mode = true`:
+- Instant HTTP startup with background + on-demand WasmGC island compilation
+- Two-tier content-addressed island caching (Tier-1 pre-analysis + Tier-2 WASM)
+- Hash-diffed 50ms Tailwind CSS HMR (`<link>` swap, `Cache-Control: no-store`)
+- Live disk-backed static serving with 350ms trailing-edge debounce (clean Snapshot.jl boundary)
+- Declarative `therapy.toml` hot-reload and non-destructive `config_changed` notice
+- Agent-first JSON endpoints: `/_therapy/health`, `/_therapy/status`, `/_therapy/wait`, `/_therapy/rebuild`
+- Loud structured errors in `/_therapy/status` and Shadow-DOM browser overlay
+
+In `dev_mode = false` (`serve`):
+- Eager fail-closed island compilation
+- Zero file watchers, zero `/_therapy/status|wait|health|rebuild` endpoints, `enable_hmr = false`
+- Cached `serve_mount` static serving and sanitized 500 responses
+"""
+function _serve(
     app::App;
     port::Int = 8080,
     host::String = "127.0.0.1",
     optimize_wasm::Bool = false,
+    opt_level::Symbol = :Os,
+    dev_mode::Bool = true,
+    eager::Bool = false,
+    async::Bool = false,
+    watch_app_file::Bool = true,
 )
-    println("\n━━━ Therapy.jl Dev Server ━━━")
-    println("Hot Module Replacement enabled")
+    app_root = _resolve_app_root(app)
+    compiler_lock = ReentrantLock()
+    css_lock = ReentrantLock()
 
-    # Load app using standard load_app! (which uses include)
-    load_app!(app)
+    if dev_mode
+        println("\n━━━ Therapy.jl Dev Server ━━━")
+        println("Hot Module Replacement enabled (near-zero-restart mode)")
+    else
+        println("\n━━━ Therapy.jl Server ━━━")
+    end
 
-    # Build Tailwind CSS (avoids CDN warning and 300KB download)
-    dev_css_bytes = UInt8[]
-    if app.tailwind
-        println("\nBuilding Tailwind CSS...")
-        candidate_dirs = [".", dirname(app.routes_dir), dirname(app.components_dir)]
-        docs_dir = "."
-        for dir in candidate_dirs
-            if isfile(joinpath(dir, "input.css"))
-                docs_dir = dir
-                break
+    # Resolve declarative therapy.toml if configured or present at project root
+    toml_path = if app.config_file !== nothing && !isempty(app.config_file)
+        abspath(app.config_file)
+    else
+        candidate = joinpath(app_root, "therapy.toml")
+        isfile(candidate) ? candidate : nothing
+    end
+
+    dev_state = dev_mode ? DevState(app_root; tailwind_enabled = app.tailwind) : nothing
+    prod_snapshot = Ref{ServerSnapshot}(ServerSnapshot())
+
+    # Apply declarative therapy.toml before loading routes/components
+    if toml_path !== nothing && isfile(toml_path)
+        lock(compiler_lock) do
+            try
+                apply_config_file!(app, toml_path)
+            catch e
+                bt = catch_backtrace()
+                if dev_mode
+                    err = make_dev_error("config", "therapy.toml", e, bt; app_root = app_root, file = toml_path)
+                    lock(dev_state.lock) do
+                        dev_state.config_error = err
+                    end
+                    @error "Error reading therapy.toml" exception = (e, bt)
+                else
+                    rethrow()
+                end
             end
         end
-        routes_rel = isempty(docs_dir) || docs_dir == "." ?
-            app.routes_dir :
-            relpath(app.routes_dir, docs_dir)
-        components_rel = isempty(docs_dir) || docs_dir == "." ?
-            app.components_dir :
-            relpath(app.components_dir, docs_dir)
-        source_paths = [
-            joinpath(".", routes_rel, "**", "*.jl"),
-            joinpath(".", components_rel, "**", "*.jl"),
-        ]
-        input_path = ensure_tailwind_input(docs_dir; source_paths = source_paths)
-        css_output = tempname() * ".css"
-        if build_tailwind_css(
+    end
+
+    # Initial app load (components, routes, layout)
+    lock(compiler_lock) do
+        load_app!(app)
+    end
+
+    # Mutable asset registries protected by compiler_lock / css_lock; HTTP handlers only
+    # ever read immutable `ServerSnapshot` references.
+    compiled_map = Dict{String, CompiledInteractive}()
+    wasm_map = Dict{String, Vector{UInt8}}()
+    css_bytes_ref = Ref{Vector{UInt8}}(UInt8[])
+    css_version_ref = Ref{Int}(0)
+    css_hash_ref = Ref{String}("")
+    tailwind_built_ref = Ref{Bool}(false)
+
+    function _publish_snapshot!()
+        ordered = CompiledInteractive[]
+        island_names = Set{String}()
+        for ic in app.interactive
+            cn = lowercase(ic.name)
+            push!(island_names, cn)
+            cc = get(compiled_map, cn, nothing)
+            if cc !== nothing
+                push!(ordered, cc)
+            end
+        end
+        snap = ServerSnapshot(
+            copy(app.routes),
+            ordered,
+            copy(wasm_map),
+            copy(css_bytes_ref[]),
+            css_version_ref[],
+            tailwind_built_ref[],
+            island_names,
+        )
+        if dev_state !== nothing
+            set_snapshot!(dev_state, snap)
+        else
+            prod_snapshot[] = snap
+        end
+        return snap
+    end
+
+    # ── Tailwind CSS build / hash-diffed HMR ──
+    function rebuild_css!(; broadcast::Bool = true, force_push::Bool = false)::Bool
+        if !app.tailwind
+            if dev_state !== nothing
+                lock(dev_state.lock) do
+                    dev_state.css.status = :disabled
+                    dev_state.css.error = nothing
+                end
+            end
+            return false
+        end
+
+        return lock(css_lock) do
+            docs_dir, source_paths = _find_tailwind_root(app)
+            input_path = ensure_tailwind_input(docs_dir; source_paths = source_paths)
+            css_output = tempname() * ".css"
+
+            if dev_state !== nothing
+                lock(dev_state.lock) do
+                    dev_state.css.status = :building
+                end
+            end
+
+            res = build_tailwind_css_detailed(
                 input_css = input_path,
                 output_file = css_output,
-                minify = false,
+                minify = !dev_mode,
                 cwd = docs_dir,
             )
-            dev_css_bytes = read(css_output)
-            app._tailwind_css_built = true
-            println("  Built: $(round(length(dev_css_bytes) / 1024, digits = 1)) KB")
-            rm(css_output, force = true)
-        else
-            println("  Tailwind CLI not available, using CDN fallback")
-        end
-    end
 
-    # Compile each registered island from the unique prop specialization found
-    # during route discovery.
-    println("\nCompiling interactive components...")
-    compiled_components = compile_interactive_components(app; optimize_wasm = optimize_wasm)
-    dev_wasm_bytes = Dict{String, Vector{UInt8}}()
-    for cc in compiled_components
-        wb = cc.compiled.wasm_bytes
-        if !isempty(wb)
-            dev_wasm_bytes[lowercase(cc.component.name)] = wb
-        end
-    end
+            if res.ok && isfile(css_output)
+                new_bytes = read(css_output)
+                rm(css_output, force = true)
+                new_hash = bytes2hex(sha256(new_bytes))
+                changed = (new_hash != css_hash_ref[]) || force_push
 
-    # ── HMR: FileWatching-based change detection (HM-001) ──
-    # Replaces 1-second mtime polling with OS-level file watching.
-    # FileWatching.watch_folder uses inotify (Linux) / kqueue (macOS) for
-    # instant notification — no polling loop, no missed changes.
-
-    # Channel for watcher tasks to communicate changes to server
-    hmr_channel = Channel{HMREvent}(32)
-
-    # Map file path → island name for component files
-    function file_to_island_name(filepath::String, components_dir::String)
-        basename_no_ext = replace(basename(filepath), ".jl" => "")
-        return lowercase(basename_no_ext)
-    end
-
-    # Classify a changed file
-    function classify_change(filepath::String)
-        if startswith(filepath, app.components_dir)
-            island = file_to_island_name(filepath, app.components_dir)
-            return HMREvent(HMR_COMPONENT, filepath, island)
-        elseif startswith(filepath, app.routes_dir)
-            return HMREvent(HMR_ROUTE, filepath, "")
-        elseif endswith(filepath, ".css")
-            return HMREvent(HMR_CSS, filepath, "")
-        else
-            return HMREvent(HMR_ROUTE, filepath, "") # Default: treat as route
-        end
-    end
-
-    # Start background watcher for a directory tree
-    function start_dir_watcher(dir::String)
-        isdir(dir) || return
-
-        # Watch each directory (FileWatching.watch_folder watches one level)
-        dirs_to_watch = String[dir]
-        for (root, subdirs, _) in walkdir(dir)
-            for sd in subdirs
-                push!(dirs_to_watch, joinpath(root, sd))
-            end
-        end
-
-        for watch_dir in dirs_to_watch
-            @async begin
-                while isopen(hmr_channel)
-                    try
-                        (filename, events) = FileWatching.watch_folder(watch_dir)
-                        # Only care about .jl and .css files
-                        (
-                            endswith(filename, ".jl") || endswith(filename, ".css")
-                        ) || continue
-                        filepath = joinpath(watch_dir, filename)
-                        isfile(filepath) || continue
-                        event = classify_change(filepath)
-                        put!(hmr_channel, event)
-                    catch e
-                        e isa InvalidStateException && break # Channel closed
-                        e isa InterruptException && break
-                        @error "HMR watcher error in $watch_dir" exception = (
-                            e,
-                            catch_backtrace(),
-                        )
-                        sleep(0.5)
-                    end
-                end
-            end
-        end
-
-        return length(dirs_to_watch)
-    end
-
-    # Start watchers for component and route directories
-    n_component_dirs = start_dir_watcher(app.components_dir)
-    n_route_dirs = start_dir_watcher(app.routes_dir)
-    total_watched = something(n_component_dirs, 0) + something(n_route_dirs, 0)
-    println("  Watching $(total_watched) directories for changes (OS-level, instant)")
-
-    # Background task: process HMR events from the channel
-    hmr_processor = @async begin
-        while isopen(hmr_channel)
-            try
-                event = take!(hmr_channel)
-                println("\n━━━ HMR: $(event.change_type) ━━━")
-                println("  File: $(event.file_path)")
-                if event.change_type == HMR_COMPONENT
-                    println("  Island: $(event.island_name)")
+                css_bytes_ref[] = new_bytes
+                css_hash_ref[] = new_hash
+                tailwind_built_ref[] = true
+                app._tailwind_css_built = true
+                if changed || css_version_ref[] == 0
+                    css_version_ref[] += 1
                 end
 
-                # Reload the changed file
-                reload_file!(app, event.file_path)
+                ver = css_version_ref[]
+                if dev_state !== nothing
+                    lock(dev_state.lock) do
+                        dev_state.css.status = :ok
+                        dev_state.css.hash = new_hash
+                        dev_state.css.version = ver
+                        dev_state.css.size_bytes = length(new_bytes)
+                        dev_state.css.duration_ms = res.duration_ms
+                        dev_state.css.error = nothing
+                        dev_state.css.updated_at = time()
+                    end
+                end
 
-                if event.change_type == HMR_COMPONENT
-                    # Pre-render to populate props cache
-                    for (rp, cfn) in app.routes
-                        (contains(rp, ":") || contains(rp, "*")) && continue
-                        try
-                            Base.invokelatest(cfn)
-                        catch
-                        end
-                    end
-                    # Surgical recompilation: only the changed island (HM-002)
-                    println("  Recompiling island: $(event.island_name)...")
-                    hmr_ver = round(Int, time() * 1000)
-                    hmr_wasm_url = "/_therapy/islands/$(lowercase(event.island_name)).wasm?v=$(hmr_ver)"
-                    new_compiled = Base.invokelatest(
-                        compile_single_island,
-                        app,
-                        event.island_name;
-                        optimize_wasm = optimize_wasm,
-                        wasm_url = hmr_wasm_url,
-                    )
-                    if new_compiled !== nothing
-                        if !isempty(new_compiled.compiled.wasm_bytes)
-                            dev_wasm_bytes[lowercase(
-                                new_compiled.component.name,
-                            )] = new_compiled.compiled.wasm_bytes
-                        end
-                        # Update the matching entry in compiled_components
-                        idx = findfirst(
-                            cc -> lowercase(cc.component.name) == event.island_name,
-                            compiled_components,
-                        )
-                        if idx !== nothing
-                            compiled_components[idx] = new_compiled
-                        else
-                            push!(compiled_components, new_compiled)
-                        end
-                        # HM-003: Push new WASM/JS to all connected browsers
-                        broadcast_all(Dict(
-                            "type" => "hmr",
-                            "event" => "island_update",
-                            "island" => event.island_name,
-                            "wasm_js" => new_compiled.js,
-                        ))
-                        println(
-                            "  WS push: island_update → $(ws_connection_count()) clients",
-                        )
-                    end
-                elseif event.change_type == HMR_ROUTE
-                    # HM-007: Route change → tell browser to reload
-                    println("  Route reloaded — pushing page_reload")
-                    broadcast_all(Dict("type" => "hmr", "event" => "page_reload"))
-                elseif event.change_type == HMR_CSS
-                    # HM-006: CSS change → rebuild and hot-inject
-                    println("  Rebuilding CSS...")
-                    candidate_dirs = [
-                        ".",
-                        dirname(app.routes_dir),
-                        dirname(app.components_dir),
-                    ]
-                    docs_dir = "."
-                    for dir in candidate_dirs
-                        if isfile(joinpath(dir, "input.css"))
-                            docs_dir = dir
-                            break
-                        end
-                    end
-                    routes_rel = isempty(docs_dir) || docs_dir == "." ?
-                        app.routes_dir :
-                        relpath(app.routes_dir, docs_dir)
-                    components_rel = isempty(docs_dir) || docs_dir == "." ?
-                        app.components_dir :
-                        relpath(app.components_dir, docs_dir)
-                    source_paths = [
-                        joinpath(".", routes_rel, "**", "*.jl"),
-                        joinpath(".", components_rel, "**", "*.jl"),
-                    ]
-                    input_path = ensure_tailwind_input(
-                        docs_dir;
-                        source_paths = source_paths,
-                    )
-                    css_output = tempname() * ".css"
-                    if build_tailwind_css(
-                            input_css = input_path,
-                            output_file = css_output,
-                            minify = false,
-                            cwd = docs_dir,
-                        )
-                        dev_css_bytes = read(css_output)
-                        rm(css_output, force = true)
-                        css_str = String(dev_css_bytes)
+                _publish_snapshot!()
+
+                if dev_mode && broadcast
+                    broadcast_all(Dict(
+                        "type" => "hmr",
+                        "event" => "clear_error",
+                        "kind" => "css",
+                        "target" => "tailwind",
+                    ))
+                    if changed
                         broadcast_all(Dict(
                             "type" => "hmr",
                             "event" => "css_update",
-                            "css" => css_str,
+                            "href" => "/styles.css?v=$(ver)",
+                            "version" => ver,
                         ))
                         println(
-                            "  WS push: css_update → $(ws_connection_count()) clients ($(round(length(css_str) / 1024; digits = 1)) KB)",
+                            "  CSS HMR: /styles.css?v=$(ver) ($(round(length(new_bytes) / 1024; digits = 1)) KB, $(round(res.duration_ms; digits = 0))ms) → $(ws_connection_count()) clients",
                         )
-                    else
-                        println("  CSS rebuild failed — Tailwind CLI not available")
+                    end
+                end
+                return changed
+            else
+                rm(css_output, force = true)
+                # Preserve last-known-good `css_bytes_ref[]` so page stays styled while error is shown
+                if dev_state !== nothing
+                    css_err = DevError(
+                        "css",
+                        "tailwind",
+                        _rel_dev_path(app_root, input_path),
+                        0,
+                        res.error,
+                        "",
+                        time(),
+                    )
+                    lock(dev_state.lock) do
+                        dev_state.css.status = :error
+                        dev_state.css.duration_ms = res.duration_ms
+                        dev_state.css.error = css_err
+                        dev_state.css.updated_at = time()
+                    end
+                    if broadcast
+                        broadcast_all(Dict(
+                            "type" => "hmr",
+                            "event" => "error",
+                            "error" => dev_error_to_dict(css_err),
+                        ))
+                    end
+                end
+                @warn "Tailwind CSS build failed: $(res.error)"
+                return false
+            end
+        end
+    end
+
+    if app.tailwind
+        println("\nBuilding Tailwind CSS...")
+        rebuild_css!(; broadcast = false)
+        if tailwind_built_ref[]
+            println("  Built: $(round(length(css_bytes_ref[]) / 1024; digits = 1)) KB")
+        end
+    end
+
+    # ── Production mode (`serve`): eager fail-closed compile, zero watchers ──
+    if !dev_mode
+        println("\nCompiling interactive components (fail-closed)...")
+        compiled_list = lock(compiler_lock) do
+            compile_interactive_components(
+                app;
+                for_build = true,
+                optimize_wasm = optimize_wasm,
+                opt_level = opt_level,
+            )
+        end
+        for cc in compiled_list
+            cn = lowercase(cc.component.name)
+            compiled_map[cn] = cc
+            if !isempty(cc.compiled.wasm_bytes)
+                wasm_map[cn] = cc.compiled.wasm_bytes
+            end
+        end
+        _publish_snapshot!()
+
+        actual_port = _find_available_port(host, port)
+        if actual_port != port
+            println("\nNote: Port $port in use, using port $actual_port instead")
+        end
+        println("\nStarting production server on http://$host:$actual_port")
+
+        function prod_route_handler(req::HTTP.Request)
+            path = HTTP.URI(req.target).path
+            path = path == "" ? "/" : path
+            is_partial = any(
+                h -> lowercase(String(h.first)) == "x-therapy-partial" &&
+                    String(h.second) == "1",
+                req.headers,
+            )
+            snap = prod_snapshot[]
+            for (route_path, component_fn) in snap.routes
+                route_match = route_path == path ||
+                    (endswith(route_path, "/") && path == rstrip(route_path, '/')) ||
+                    (path == route_path * "/")
+                if route_match
+                    try
+                        html = with_suppressed_prop_recording() do
+                            Base.invokelatest(
+                                generate_page,
+                                app,
+                                String(path),
+                                component_fn,
+                                snap.compiled_components;
+                                partial = is_partial,
+                                dev_mode = false,
+                                css_version = snap.css_version,
+                                tailwind_built = snap.tailwind_built,
+                                registered_island_names = snap.island_names,
+                            )
+                        end
+                        return HTTP.Response(
+                            200,
+                            ["Content-Type" => "text/html; charset=utf-8"],
+                            body = html,
+                        )
+                    catch e
+                        @error "Error rendering page $path" exception = (e, catch_backtrace())
+                        return HTTP.Response(
+                            500,
+                            ["Content-Type" => "text/plain; charset=utf-8"],
+                            body = "Internal Server Error",
+                        )
+                    end
+                end
+            end
+
+            for mount in app.static_mounts
+                if mount.mountpath == path
+                    try
+                        return serve_mount(mount, req)
+                    catch e
+                        @error "Error serving static file $path" exception = (e, catch_backtrace())
+                        return HTTP.Response(
+                            500,
+                            ["Content-Type" => "text/plain; charset=utf-8"],
+                            body = "Internal Server Error",
+                        )
+                    end
+                end
+            end
+
+            return HTTP.Response(
+                404,
+                ["Content-Type" => "text/plain; charset=utf-8"],
+                body = "Not Found",
+            )
+        end
+
+        composed_prod = compose_middleware(prod_route_handler, app.middleware)
+
+        function prod_stream_handler(stream::HTTP.Stream)
+            request = stream.message
+            path = HTTP.URI(request.target).path
+            path = path == "" ? "/" : path
+
+            if handle_ws_upgrade(stream)
+                return
+            end
+
+            snap = prod_snapshot[]
+            if path == "/styles.css" && !isempty(snap.css_bytes)
+                css = HTTP.Response(
+                    200,
+                    [
+                        "Content-Type" => "text/css; charset=utf-8",
+                        "Cache-Control" => "public, max-age=3600",
+                    ];
+                    body = snap.css_bytes,
+                )
+                return HTTP.streamhandler(_ -> css)(stream)
+            end
+
+            if startswith(path, "/_therapy/islands/") && endswith(path, ".wasm")
+                cn = replace(basename(path), ".wasm" => "")
+                wbytes = get(snap.wasm_bytes, cn, nothing)
+                if wbytes !== nothing
+                    resp = HTTP.Response(
+                        200,
+                        [
+                            "Content-Type" => "application/wasm",
+                            "Cache-Control" => "public, max-age=3600",
+                        ];
+                        body = wbytes,
+                    )
+                    return HTTP.streamhandler(_ -> resp)(stream)
+                end
+            end
+
+            HTTP.streamhandler(composed_prod)(stream)
+        end
+
+        server = HTTP.listen!(prod_stream_handler, host, actual_port)
+        closed = Threads.Atomic{Bool}(false)
+        close_prod = function ()
+            Threads.atomic_xchg!(closed, true) && return nothing
+            try
+                close(server)
+            catch
+            end
+            return nothing
+        end
+        handle = DevServerHandle(server, actual_port, host, nothing, close_prod)
+        async && return handle
+
+        try
+            wait(server)
+        catch e
+            if e isa InterruptException
+                println("\nShutting down server...")
+                close(handle)
+            else
+                rethrow(e)
+            end
+        end
+        return handle
+    end
+
+    # =========================================================================
+    # Development Mode (`dev_mode = true`)
+    # =========================================================================
+
+    running = Threads.Atomic{Bool}(true)
+    hmr_channel = Channel{HMREvent}(128)
+    watcher_lock = ReentrantLock()
+    watched_dirs = Set{Tuple{String, Symbol}}()
+    watcher_tasks = Task[]
+    island_queue = String[]
+    island_queue_cond = Threads.Condition(dev_state.lock)
+
+    # Dynamic helper to attach watchers to newly discovered directories (and helper dirs)
+    function _watch_dir_loop!(dir::String, mode::Symbol)
+        isdir(dir) || return false
+        ap = abspath(dir)
+        should_start = lock(watcher_lock) do
+            key = (ap, mode)
+            if key in watched_dirs
+                false
+            else
+                push!(watched_dirs, key)
+                true
+            end
+        end
+        should_start || return false
+
+        t = @async begin
+            while running[] && isopen(hmr_channel)
+                try
+                    (filename, _events) = FileWatching.watch_folder(ap, 0.25)
+                    (!running[] || !isopen(hmr_channel)) && break
+                    _is_ignored_watch_filename(filename) && continue
+
+                    filepath = joinpath(ap, filename)
+
+                    # Dynamically watch newly created subdirectories
+                    if isdir(filepath)
+                        if mode in (:components, :routes, :static)
+                            _watch_tree!(filepath, mode)
+                            if mode == :routes
+                                for (r, _, fs) in walkdir(filepath)
+                                    for f in fs
+                                        endswith(f, ".jl") || continue
+                                        isopen(hmr_channel) && put!(hmr_channel, HMREvent(HMR_ROUTE, joinpath(r, f)))
+                                    end
+                                end
+                            elseif mode == :static
+                                isopen(hmr_channel) && put!(hmr_channel, HMREvent(HMR_STATIC, filepath))
+                            end
+                        end
+                        continue
+                    end
+
+                    if mode == :components
+                        if endswith(filename, ".jl")
+                            put!(hmr_channel, HMREvent(HMR_COMPONENT, filepath))
+                        elseif endswith(filename, ".css")
+                            put!(hmr_channel, HMREvent(HMR_CSS, filepath))
+                        end
+                    elseif mode == :routes
+                        if endswith(filename, ".jl")
+                            put!(hmr_channel, HMREvent(HMR_ROUTE, filepath))
+                        elseif endswith(filename, ".css")
+                            put!(hmr_channel, HMREvent(HMR_CSS, filepath))
+                        end
+                    elseif mode == :static
+                        put!(hmr_channel, HMREvent(HMR_STATIC, filepath))
+                    elseif mode == :root_meta
+                        if filename == "therapy.toml" || (toml_path !== nothing && _norm_path_key(filepath) == _norm_path_key(toml_path))
+                            put!(hmr_channel, HMREvent(HMR_TOML_CONFIG, filepath))
+                        elseif endswith(filename, ".css")
+                            put!(hmr_channel, HMREvent(HMR_CSS, filepath))
+                        elseif watch_app_file && (
+                            filename == "Project.toml" ||
+                            filename == "Manifest.toml" ||
+                            (!isempty(PROGRAM_FILE) && isfile(PROGRAM_FILE) && _norm_path_key(filepath) == _norm_path_key(PROGRAM_FILE))
+                        )
+                            put!(hmr_channel, HMREvent(HMR_APP_CONFIG, filepath))
+                        end
+                    end
+                catch e
+                    e isa InvalidStateException && break
+                    e isa InterruptException && break
+                    !running[] && break
+                    @error "HMR watcher error in $ap" exception = (e, catch_backtrace())
+                    sleep(0.25)
+                end
+            end
+        end
+        lock(watcher_lock) do
+            push!(watcher_tasks, t)
+        end
+        return true
+    end
+
+    function _watch_tree!(dir::String, mode::Symbol)::Int
+        isdir(dir) || return 0
+        count = 0
+        if _watch_dir_loop!(dir, mode)
+            count += 1
+        end
+        for (root, subdirs, _) in walkdir(dir)
+            for sd in subdirs
+                startswith(sd, ".") && continue
+                if _watch_dir_loop!(joinpath(root, sd), mode)
+                    count += 1
+                end
+            end
+        end
+        return count
+    end
+
+    # Ensure island state entries exist for every registered `app.interactive` component
+    function _sync_dev_island_entries!(ssr_hashes::Dict{String, String} = Dict{String, String}())
+        lock(dev_state.lock) do
+            for ic in app.interactive
+                cn = lowercase(ic.name)
+                src = something(_locate_island_source(app.components_dir, ic.name), "")
+                ist = get(dev_state.islands, cn, nothing)
+                if ist === nothing
+                    ist = IslandBuildState(ic.name, _rel_dev_path(app_root, src))
+                    dev_state.islands[cn] = ist
+                elseif !isempty(src)
+                    ist.source_file = _rel_dev_path(app_root, src)
+                end
+                if haskey(ssr_hashes, cn) && isempty(ist.ssr_hash)
+                    ist.ssr_hash = ssr_hashes[cn]
+                end
+            end
+        end
+        for ic in app.interactive
+            cn = lowercase(ic.name)
+            src = _locate_island_source(app.components_dir, ic.name)
+            if src !== nothing && isfile(src)
+                register_island_deps!(dev_state, cn, [src])
+            end
+        end
+    end
+
+    # Compile a single island under `compiler_lock`, updating `DevState`, `ServerSnapshot`,
+    # transitive `file_to_islands`, and broadcasting HMR events when requested.
+    function _compile_one_island!(
+        cn::String;
+        broadcast::Bool = true,
+        ssr_changed::Bool = false,
+        wasm_ver::Int = 0,
+    )::Bool
+        # Locate InteractiveComponent
+        ic = lock(compiler_lock) do
+            for c in app.interactive
+                if lowercase(c.name) == cn
+                    return c
+                end
+            end
+            return nothing
+        end
+        (ic === nothing || ic.component === nothing) && return false
+
+        src_path = _locate_island_source(app.components_dir, ic.name)
+        rel_src = src_path === nothing ? "" : _rel_dev_path(app_root, src_path)
+
+        lock(dev_state.lock) do
+            ist = get!(dev_state.islands, cn) do
+                IslandBuildState(ic.name, rel_src)
+            end
+            if !isempty(rel_src)
+                ist.source_file = rel_src
+            end
+            ist.status = :compiling
+            ist.error = nothing
+        end
+
+        if broadcast
+            broadcast_all(Dict(
+                "type" => "hmr",
+                "event" => "compiling",
+                "island" => cn,
+                "label" => "Compiling $(ic.name)...",
+            ))
+        end
+
+        wasm_url = wasm_ver > 0 ?
+            "/_therapy/islands/$(cn).wasm?v=$(wasm_ver)" :
+            "/_therapy/islands/$(cn).wasm"
+
+        t0 = time()
+        telemetry_ref = Ref{Any}(nothing)
+        compiled_res = nothing
+        compile_err = nothing
+        compile_bt = nothing
+
+        lock(compiler_lock) do
+            # Check prebaked_dir first on initial (non-versioned) load
+            if wasm_ver == 0 && app.prebaked_dir !== nothing
+                pb = load_prebaked_island(app.prebaked_dir, ic.name, src_path)
+                if pb !== nothing
+                    compiled_res = pb
+                    telemetry_ref[] = (
+                        from_cache = true,
+                        cache_tier = "prebaked",
+                        cache_key = "",
+                        dep_files = src_path === nothing ? String[] : String[abspath(src_path)],
+                    )
+                end
+            end
+
+            if compiled_res === nothing
+                try
+                    compiled_res = Base.invokelatest(
+                        compile_island,
+                        Symbol(ic.name);
+                        optimize_wasm = optimize_wasm,
+                        opt_level = opt_level,
+                        wasm_url = wasm_url,
+                        use_preanalysis_cache = true,
+                        telemetry = telemetry_ref,
+                    )
+                catch e
+                    compile_err = e
+                    compile_bt = catch_backtrace()
+                end
+            end
+
+            if compiled_res !== nothing
+                cc = CompiledInteractive(ic, compiled_res, "", compiled_res.js)
+                compiled_map[cn] = cc
+                if !isempty(compiled_res.wasm_bytes)
+                    wasm_map[cn] = compiled_res.wasm_bytes
+                end
+                _publish_snapshot!()
+            end
+        end
+
+        dur_ms = (time() - t0) * 1000.0
+
+        if compiled_res !== nothing
+            tel = telemetry_ref[]
+            from_cache = if tel isa NamedTuple && hasproperty(tel, :from_cache)
+                Bool(tel.from_cache)
+            elseif tel isa AbstractDict
+                Bool(get(tel, "from_cache", false))
+            else
+                false
+            end
+            cache_tier = if tel isa NamedTuple && hasproperty(tel, :cache_tier)
+                String(tel.cache_tier)
+            elseif tel isa AbstractDict
+                String(get(tel, "cache_tier", "live"))
+            else
+                "live"
+            end
+            cache_key = if tel isa NamedTuple && hasproperty(tel, :cache_key)
+                String(tel.cache_key)
+            elseif tel isa AbstractDict
+                String(get(tel, "cache_key", ""))
+            else
+                ""
+            end
+            raw_deps = if tel isa NamedTuple && hasproperty(tel, :dep_files)
+                tel.dep_files
+            elseif tel isa AbstractDict
+                get(tel, "dep_files", String[])
+            else
+                String[]
+            end
+            dep_files = String[]
+            if src_path !== nothing && isfile(src_path)
+                push!(dep_files, abspath(src_path))
+            end
+            for df in raw_deps
+                adf = abspath(String(df))
+                adf in dep_files || push!(dep_files, adf)
+            end
+            register_island_deps!(dev_state, cn, dep_files)
+
+            # Watch parent dirs of any project-local helper dependencies outside components_dir
+            for df in dep_files
+                if _path_is_within(df, app_root) &&
+                   !_path_is_within(df, app.components_dir) &&
+                   !_path_is_within(df, app.routes_dir)
+                    _watch_dir_loop!(dirname(df), :components)
+                end
+            end
+
+            lock(dev_state.lock) do
+                ist = dev_state.islands[cn]
+                ist.status = :ready
+                ist.from_cache = from_cache
+                ist.cache_tier = cache_tier
+                ist.wasm_bytes = length(compiled_res.wasm_bytes)
+                ist.duration_ms = dur_ms
+                ist.cache_key = cache_key
+                ist.error = nothing
+                ist.updated_at = time()
+                dev_state.build_id += 1
+                notify(dev_state.island_cond; all = true)
+                notify(dev_state.build_cond; all = true)
+            end
+
+            wasm_kb = round(length(compiled_res.wasm_bytes) / 1024; digits = 1)
+            tier_tag = from_cache ? "cache:$cache_tier" : "live"
+            println(
+                "  Island $(ic.name): $(wasm_kb) KB ($(round(dur_ms; digits = 0))ms, $(tier_tag))",
+            )
+
+            if broadcast
+                broadcast_all(Dict(
+                    "type" => "hmr",
+                    "event" => "island_update",
+                    "island" => cn,
+                    "wasm_js" => compiled_res.js,
+                    "ssr_changed" => ssr_changed,
+                ))
+                any_busy = lock(dev_state.lock) do
+                    any(ist -> ist.status in (:pending, :compiling), values(dev_state.islands))
+                end
+                if !any_busy
+                    broadcast_all(Dict("type" => "hmr", "event" => "ready"))
+                end
+            end
+            return true
+        else
+            err = make_dev_error(
+                "island_compile",
+                ic.name,
+                compile_err,
+                compile_bt;
+                app_root = app_root,
+                file = src_path === nothing ? "" : src_path,
+            )
+            lock(dev_state.lock) do
+                ist = dev_state.islands[cn]
+                ist.status = :error
+                ist.duration_ms = dur_ms
+                ist.error = err
+                ist.updated_at = time()
+                dev_state.build_id += 1
+                notify(dev_state.island_cond; all = true)
+                notify(dev_state.build_cond; all = true)
+            end
+            @warn "Failed to compile island $(ic.name)" exception = (compile_err, compile_bt)
+            if broadcast
+                broadcast_all(Dict(
+                    "type" => "hmr",
+                    "event" => "error",
+                    "error" => dev_error_to_dict(err),
+                ))
+            end
+            return false
+        end
+    end
+
+    function _enqueue_island!(cn::String; front::Bool = false)
+        lock(dev_state.lock) do
+            idx = findfirst(==(cn), island_queue)
+            if idx !== nothing
+                if front && idx > 1
+                    deleteat!(island_queue, idx)
+                    pushfirst!(island_queue, cn)
+                end
+            else
+                if front
+                    pushfirst!(island_queue, cn)
+                else
+                    push!(island_queue, cn)
+                end
+            end
+            notify(island_queue_cond; all = true)
+        end
+    end
+
+    # Initial prop-variant discovery + SSR hash snapshot
+    initial_hashes = lock(compiler_lock) do
+        _discover_and_hash_routes!(app, dev_state, app_root)
+    end
+    _sync_dev_island_entries!(initial_hashes)
+    _publish_snapshot!()
+
+    if eager
+        println("\nCompiling interactive components (eager)...")
+        for ic in app.interactive
+            _compile_one_island!(lowercase(ic.name); broadcast = false)
+        end
+    else
+        # Instant boot: enqueue all islands for priority background compilation
+        for ic in app.interactive
+            _enqueue_island!(lowercase(ic.name))
+        end
+    end
+
+    lock(dev_state.lock) do
+        dev_state.ready = true
+        dev_state.build_id += 1
+        notify(dev_state.build_cond; all = true)
+    end
+
+    # Start OS-level file watchers (components, routes, static mounts, CSS/config roots)
+    total_watched = 0
+    total_watched += _watch_tree!(app.components_dir, :components)
+    total_watched += _watch_tree!(app.routes_dir, :routes)
+    for root in app.static_mount_roots
+        total_watched += _watch_tree!(root.folder, :static)
+    end
+
+    meta_dirs = Set{String}([app_root])
+    if app.tailwind
+        tw_dir, _ = _find_tailwind_root(app)
+        push!(meta_dirs, abspath(tw_dir))
+    end
+    if toml_path !== nothing
+        push!(meta_dirs, dirname(toml_path))
+    end
+    if watch_app_file && !isempty(PROGRAM_FILE) && isfile(PROGRAM_FILE)
+        push!(meta_dirs, dirname(abspath(PROGRAM_FILE)))
+    end
+    for d in meta_dirs
+        if _watch_dir_loop!(d, :root_meta)
+            total_watched += 1
+        end
+    end
+    println("  Watching $(total_watched) directories (OS-level, debounced)")
+
+    # Trailing-edge 350ms quiet-window debounce for static-file mounts (clean Snapshot.jl boundary)
+    static_timer_lock = ReentrantLock()
+    static_debounce_timer = Ref{Union{Nothing, Timer}}(nothing)
+    function _schedule_static_reload!(filepath::String)
+        lock(static_timer_lock) do
+            old = static_debounce_timer[]
+            if old !== nothing
+                try
+                    close(old)
+                catch
+                end
+            end
+            static_debounce_timer[] = Timer(0.35) do _
+                running[] || return
+                lock(dev_state.lock) do
+                    dev_state.static_updated_at = time()
+                    dev_state.last_event = Dict{String, Any}(
+                        "type" => "static",
+                        "file" => _rel_dev_path(app_root, filepath),
+                        "timestamp" => dev_state.static_updated_at,
+                    )
+                    dev_state.build_id += 1
+                    notify(dev_state.build_cond; all = true)
+                end
+                broadcast_all(Dict(
+                    "type" => "hmr",
+                    "event" => "page_reload",
+                    "reason" => "static_files",
+                ))
+            end
+        end
+    end
+
+    # Full rebuild helper (also invoked by `POST /_therapy/rebuild`)
+    function _full_rebuild!(; broadcast::Bool = true)
+        dev_begin_rebuild!(
+            dev_state;
+            event = Dict{String, Any}("type" => "full_rebuild", "timestamp" => time()),
+        )
+        try
+            lock(compiler_lock) do
+                if toml_path !== nothing && isfile(toml_path)
+                    try
+                        apply_config_file!(app, toml_path)
+                        lock(dev_state.lock) do
+                            dev_state.config_error = nothing
+                        end
+                    catch e
+                        bt = catch_backtrace()
+                        err = make_dev_error("config", "therapy.toml", e, bt; app_root = app_root, file = toml_path)
+                        lock(dev_state.lock) do
+                            dev_state.config_error = err
+                        end
+                    end
+                end
+                load_app!(app)
+                lock(dev_state.lock) do
+                    empty!(dev_state.reload_errors)
+                end
+            end
+            hashes = lock(compiler_lock) do
+                _discover_and_hash_routes!(app, dev_state, app_root)
+            end
+            _sync_dev_island_entries!(hashes)
+            if app.tailwind
+                rebuild_css!(; broadcast = broadcast, force_push = true)
+            end
+            hmr_ver = round(Int, time() * 1000)
+            for ic in app.interactive
+                _compile_one_island!(
+                    lowercase(ic.name);
+                    broadcast = broadcast,
+                    ssr_changed = true,
+                    wasm_ver = hmr_ver,
+                )
+            end
+            _publish_snapshot!()
+        finally
+            dev_end_rebuild!(dev_state)
+        end
+    end
+
+    # Background HMR event processor with 60ms coalescing window
+    hmr_processor = @async begin
+        while running[] && isopen(hmr_channel)
+            try
+                first_ev = take!(hmr_channel)
+                batch = HMREvent[first_ev]
+                # Coalesce bursts (e.g. atomic save write+rename or multi-file edit)
+                sleep(0.06)
+                while isready(hmr_channel)
+                    push!(batch, take!(hmr_channel))
+                end
+
+                # Deduplicate by (change_type, abspath)
+                seen = Set{Tuple{HMRChangeType, String}}()
+                deduped = HMREvent[]
+                for ev in batch
+                    key = (ev.change_type, abspath(ev.file_path))
+                    if !(key in seen)
+                        push!(seen, key)
+                        push!(deduped, ev)
                     end
                 end
 
-                println("━━━ Ready ━━━\n")
+                # Static file events use their own 350ms trailing-edge quiet window
+                non_static = HMREvent[]
+                for ev in deduped
+                    if ev.change_type == HMR_STATIC
+                        _schedule_static_reload!(ev.file_path)
+                    else
+                        push!(non_static, ev)
+                    end
+                end
+                isempty(non_static) && continue
+
+                ev_summary = Dict{String, Any}(
+                    "type" => string(non_static[1].change_type),
+                    "files" => [_rel_dev_path(app_root, e.file_path) for e in non_static],
+                    "timestamp" => time(),
+                )
+                dev_begin_rebuild!(dev_state; event = ev_summary)
+
+                need_css_check = false
+                need_page_reload = false
+                reload_reason = ""
+                affected_islands = Set{String}()
+
+                try
+                    for ev in non_static
+                        fp = abspath(ev.file_path)
+                        rel_fp = _rel_dev_path(app_root, fp)
+
+                        if ev.change_type == HMR_APP_CONFIG
+                            lock(dev_state.lock) do
+                                dev_state.config_changed = true
+                                rel_fp in dev_state.config_changed_files ||
+                                    push!(dev_state.config_changed_files, rel_fp)
+                            end
+                            broadcast_all(Dict(
+                                "type" => "hmr",
+                                "event" => "config_changed",
+                                "files" => lock(dev_state.lock) do
+                                    copy(dev_state.config_changed_files)
+                                end,
+                            ))
+                            println("  Config changed ($(rel_fp)) — restart recommended for structural changes")
+
+                        elseif ev.change_type == HMR_TOML_CONFIG
+                            if isfile(fp)
+                                prev_tw = app.tailwind
+                                cfg_res = lock(compiler_lock) do
+                                    try
+                                        apply_config_file!(app, fp)
+                                        (ok = true, error = nothing, bt = nothing)
+                                    catch e
+                                        (ok = false, error = e, bt = catch_backtrace())
+                                    end
+                                end
+                                if cfg_res.ok
+                                    lock(dev_state.lock) do
+                                        dev_state.config_error = nothing
+                                    end
+                                    broadcast_all(Dict(
+                                        "type" => "hmr",
+                                        "event" => "clear_error",
+                                        "kind" => "config",
+                                        "target" => "therapy.toml",
+                                    ))
+                                    if app.tailwind != prev_tw && app.tailwind
+                                        need_css_check = true
+                                    end
+                                    need_page_reload = true
+                                    reload_reason = "therapy.toml"
+                                    println("  Hot-reloaded therapy.toml")
+                                else
+                                    err = make_dev_error(
+                                        "config",
+                                        "therapy.toml",
+                                        cfg_res.error,
+                                        cfg_res.bt;
+                                        app_root = app_root,
+                                        file = fp,
+                                    )
+                                    lock(dev_state.lock) do
+                                        dev_state.config_error = err
+                                    end
+                                    broadcast_all(Dict(
+                                        "type" => "hmr",
+                                        "event" => "error",
+                                        "error" => dev_error_to_dict(err),
+                                    ))
+                                end
+                            end
+
+                        elseif ev.change_type == HMR_CSS
+                            need_css_check = true
+
+                        elseif ev.change_type == HMR_ROUTE
+                            abs_routes = abspath(app.routes_dir)
+                            if !isfile(fp)
+                                # Deleted route file — remove from app.routes without restart
+                                route_path = file_to_route_path(abs_routes, fp)
+                                lock(compiler_lock) do
+                                    filter!(r -> r.first != route_path, app.routes)
+                                    _publish_snapshot!()
+                                end
+                                lock(dev_state.lock) do
+                                    delete!(dev_state.reload_errors, fp)
+                                    delete!(dev_state.ssr_errors, route_path)
+                                end
+                                broadcast_all(Dict(
+                                    "type" => "hmr",
+                                    "event" => "clear_error",
+                                    "kind" => "reload",
+                                    "target" => rel_fp,
+                                ))
+                                need_page_reload = true
+                                reload_reason = "route_deleted"
+                                need_css_check = true
+                                println("  Route removed: $(route_path)")
+                            else
+                                res = lock(compiler_lock) do
+                                    reload_file_detailed!(app, fp)
+                                end
+                                if res.ok
+                                    lock(dev_state.lock) do
+                                        delete!(dev_state.reload_errors, fp)
+                                    end
+                                    broadcast_all(Dict(
+                                        "type" => "hmr",
+                                        "event" => "clear_error",
+                                        "kind" => "reload",
+                                        "target" => rel_fp,
+                                    ))
+                                    lock(compiler_lock) do
+                                        _discover_and_hash_routes!(app, dev_state, app_root)
+                                        _publish_snapshot!()
+                                    end
+                                    need_page_reload = true
+                                    reload_reason = "route_updated"
+                                    need_css_check = true
+                                    println("  Route reloaded: $(rel_fp)")
+                                else
+                                    err = make_dev_error(
+                                        "reload",
+                                        rel_fp,
+                                        res.error,
+                                        res.bt;
+                                        app_root = app_root,
+                                        file = fp,
+                                    )
+                                    lock(dev_state.lock) do
+                                        dev_state.reload_errors[fp] = err
+                                    end
+                                    broadcast_all(Dict(
+                                        "type" => "hmr",
+                                        "event" => "error",
+                                        "error" => dev_error_to_dict(err),
+                                    ))
+                                end
+                            end
+
+                        elseif ev.change_type == HMR_COMPONENT
+                            if !isfile(fp)
+                                lock(dev_state.lock) do
+                                    delete!(dev_state.reload_errors, fp)
+                                end
+                                need_page_reload = true
+                                reload_reason = "component_deleted"
+                                continue
+                            end
+
+                            # Find affected islands BEFORE reload (catches renamed/moved helpers too)
+                            pre_affected = islands_for_file(dev_state, fp)
+                            res = lock(compiler_lock) do
+                                reload_file_detailed!(app, fp)
+                            end
+
+                            if !res.ok
+                                err = make_dev_error(
+                                    "reload",
+                                    rel_fp,
+                                    res.error,
+                                    res.bt;
+                                    app_root = app_root,
+                                    file = fp,
+                                )
+                                lock(dev_state.lock) do
+                                    dev_state.reload_errors[fp] = err
+                                end
+                                broadcast_all(Dict(
+                                    "type" => "hmr",
+                                    "event" => "error",
+                                    "error" => dev_error_to_dict(err),
+                                ))
+                                continue
+                            end
+
+                            lock(dev_state.lock) do
+                                delete!(dev_state.reload_errors, fp)
+                            end
+                            broadcast_all(Dict(
+                                "type" => "hmr",
+                                "event" => "clear_error",
+                                "kind" => "reload",
+                                "target" => rel_fp,
+                            ))
+
+                            # Collect islands mapped by IslandDef.source_file (exact, handles mismatched filenames)
+                            file_islands = Set{String}(pre_affected)
+                            fp_key = _norm_path_key(fp)
+                            for (sym, def) in ISLAND_REGISTRY
+                                if !isempty(def.source_file) && _norm_path_key(def.source_file) == fp_key
+                                    push!(file_islands, lowercase(String(sym)))
+                                end
+                            end
+
+                            need_css_check = true
+
+                            if isempty(file_islands)
+                                # Non-island component (e.g. Layout.jl, Header.jl) → reload page
+                                lock(compiler_lock) do
+                                    _publish_snapshot!()
+                                end
+                                need_page_reload = true
+                                reload_reason = "component_updated"
+                                println("  Component reloaded: $(rel_fp) → page_reload")
+                            else
+                                union!(affected_islands, file_islands)
+                            end
+                        end
+                    end
+
+                    # Surgical single-island recompilation for all affected islands
+                    if !isempty(affected_islands)
+                        new_hashes = lock(compiler_lock) do
+                            _discover_and_hash_routes!(app, dev_state, app_root)
+                        end
+                        _sync_dev_island_entries!(new_hashes)
+                        hmr_ver = round(Int, time() * 1000)
+
+                        for cn in sort!(collect(affected_islands))
+                            prev_hash = lock(dev_state.lock) do
+                                ist = get(dev_state.islands, cn, nothing)
+                                ist === nothing ? "" : ist.ssr_hash
+                            end
+                            new_hash = get(new_hashes, cn, "")
+                            ssr_changed = !isempty(prev_hash) && !isempty(new_hash) && (prev_hash != new_hash)
+                            if !isempty(new_hash)
+                                lock(dev_state.lock) do
+                                    if haskey(dev_state.islands, cn)
+                                        dev_state.islands[cn].ssr_hash = new_hash
+                                    end
+                                end
+                            end
+                            _compile_one_island!(
+                                cn;
+                                broadcast = true,
+                                ssr_changed = ssr_changed,
+                                wasm_ver = hmr_ver,
+                            )
+                        end
+                    end
+
+                    # Hash-diffed Tailwind CSS rebuild (on both .css and .jl edits)
+                    if need_css_check && app.tailwind
+                        rebuild_css!(; broadcast = true)
+                    end
+
+                    if need_page_reload
+                        broadcast_all(Dict(
+                            "type" => "hmr",
+                            "event" => "page_reload",
+                            "reason" => reload_reason,
+                        ))
+                    end
+                finally
+                    dev_end_rebuild!(dev_state)
+                end
             catch e
                 e isa InvalidStateException && break
                 e isa InterruptException && break
+                !running[] && break
                 @error "HMR processor error" exception = (e, catch_backtrace())
             end
         end
     end
 
-    # Try to find an available port
-    function find_available_port(start_port, max_attempts = 10)
-        for attempt in 0:max_attempts - 1
-            test_port = start_port + attempt
-            try
-                # Try to bind briefly to check if port is available
-                server = Sockets.listen(Sockets.IPv4(host), test_port)
-                close(server)
-                return test_port
-            catch e
-                if attempt == max_attempts - 1
-                    error(
-                        "Could not find available port (tried $start_port-$(start_port + max_attempts - 1))",
-                    )
+    # WebSocket hooks: replay active errors/banners on connect + ingest browser WASM runtime traps
+    ws_connect_cb = function (conn)
+        errs = active_dev_errors(dev_state)
+        if !isempty(errs)
+            send_ws_message(conn, Dict(
+                "type" => "hmr",
+                "event" => "error",
+                "errors" => errs,
+            ))
+        end
+        cfg_changed, cfg_files, compiling_name = lock(dev_state.lock) do
+            cname = ""
+            for ist in values(dev_state.islands)
+                if ist.status in (:pending, :compiling)
+                    cname = ist.name
+                    break
                 end
             end
+            (dev_state.config_changed, copy(dev_state.config_changed_files), cname)
         end
-        return start_port
+        if cfg_changed
+            send_ws_message(conn, Dict(
+                "type" => "hmr",
+                "event" => "config_changed",
+                "files" => cfg_files,
+            ))
+        end
+        if !isempty(compiling_name)
+            send_ws_message(conn, Dict(
+                "type" => "hmr",
+                "event" => "compiling",
+                "island" => lowercase(compiling_name),
+                "label" => "Compiling $(compiling_name)...",
+            ))
+        end
     end
 
-    actual_port = find_available_port(port)
+    ws_runtime_err_cb = function (_conn, island::String, message::String, stack::String)
+        record_runtime_error!(dev_state, island, message, stack)
+    end
+
+    on_ws_connect(ws_connect_cb)
+    on_dev_runtime_error(ws_runtime_err_cb)
+
+    actual_port = _find_available_port(host, port)
     if actual_port != port
         println("\nNote: Port $port in use, using port $actual_port instead")
     end
 
-    println("\nStarting server on http://$host:$actual_port")
+    println("\nStarting dev server on http://$host:$actual_port")
+    println("  Status:  http://$host:$actual_port/_therapy/status")
+    println("  Wait:    http://$host:$actual_port/_therapy/wait?since=0")
     println("Press Ctrl+C to stop\n")
 
-    # Route handler: HTTP.Request → HTTP.Response (middleware-compatible)
-    # This is the base handler that middleware wraps (Oxygen pattern).
-    function route_handler(req::HTTP.Request)
+    # Route handler: reads immutable `ServerSnapshot` + suppresses prop recording
+    function dev_route_handler(req::HTTP.Request)
         path = HTTP.URI(req.target).path
         path = path == "" ? "/" : path
 
@@ -1245,113 +2604,389 @@ function dev(
             req.headers,
         )
 
-        for (route_path, component_fn) in app.routes
+        snap = current_snapshot(dev_state)
+
+        for (route_path, component_fn) in snap.routes
             route_match = route_path == path ||
                 (endswith(route_path, "/") && path == rstrip(route_path, '/')) ||
                 (path == route_path * "/")
 
             if route_match
                 try
-                    html = Base.invokelatest(
-                        generate_page,
-                        app,
-                        String(path),
-                        component_fn,
-                        compiled_components;
-                        partial = is_partial,
-                    )
+                    html = with_suppressed_prop_recording() do
+                        Base.invokelatest(
+                            generate_page,
+                            app,
+                            String(path),
+                            component_fn,
+                            snap.compiled_components;
+                            partial = is_partial,
+                            dev_mode = true,
+                            css_version = snap.css_version,
+                            tailwind_built = snap.tailwind_built,
+                            registered_island_names = snap.island_names,
+                        )
+                    end
+                    lock(dev_state.lock) do
+                        delete!(dev_state.ssr_errors, route_path)
+                    end
                     return HTTP.Response(
                         200,
-                        ["Content-Type" => "text/html; charset=utf-8"],
+                        [
+                            "Content-Type" => "text/html; charset=utf-8",
+                            "Cache-Control" => "no-store",
+                        ],
                         body = html,
                     )
                 catch e
-                    @error "Error rendering page" exception = (e, catch_backtrace())
-                    return HTTP.Response(500, body = "Error: $e")
+                    bt = catch_backtrace()
+                    @error "Error rendering page $path" exception = (e, bt)
+                    err = make_dev_error("ssr", String(path), e, bt; app_root = app_root)
+                    lock(dev_state.lock) do
+                        dev_state.ssr_errors[route_path] = err
+                    end
+                    return HTTP.Response(
+                        500,
+                        [
+                            "Content-Type" => "text/html; charset=utf-8",
+                            "Cache-Control" => "no-store",
+                        ],
+                        body = _render_dev_error_page(err),
+                    )
                 end
             end
         end
 
-        # Static-file mounts (registered via staticfiles / dynamicfiles).
-        # Matched after page routes so explicit page registrations win
-        # any path collision — same precedence as Oxygen.jl.
+        # Live disk-backed static serving in dev mode (supports edits, deletions,
+        # and newly created files such as Snapshot.jl re-exports with zero restarts).
+        static_resp = resolve_static_dev(app, String(path))
+        if static_resp !== nothing
+            return static_resp
+        end
+
+        # Fallback for any explicitly registered static mount without a root record
         for mount in app.static_mounts
             if mount.mountpath == path
                 try
-                    return serve_mount(mount, req)
+                    resp = file(mount.filepath; loadfile = mount.loadfile, headers = mount.headers)
+                    HTTP.setheader(resp, "Cache-Control" => "no-store")
+                    return resp
                 catch e
-                    @error "Error serving static file" exception = (e, catch_backtrace())
-                    return HTTP.Response(500, body = "Error: $e")
+                    @error "Error serving static file $path" exception = (e, catch_backtrace())
+                    return HTTP.Response(
+                        500,
+                        ["Content-Type" => "text/plain; charset=utf-8"],
+                        body = "Error serving static file",
+                    )
                 end
             end
         end
 
-        return HTTP.Response(404, body = "Not Found: $path")
+        return HTTP.Response(
+            404,
+            ["Content-Type" => "text/plain; charset=utf-8"],
+            body = "Not Found: $path",
+        )
     end
 
-    # Compose middleware around route handler (Oxygen pattern: once at startup)
-    composed_handler = compose_middleware(route_handler, app.middleware)
+    composed_dev = compose_middleware(dev_route_handler, app.middleware)
 
-    # Stream-based handler for WebSocket support
-    function stream_handler(stream::HTTP.Stream)
+    function dev_stream_handler(stream::HTTP.Stream)
         request = stream.message
         path = HTTP.URI(request.target).path
         path = path == "" ? "/" : path
 
-        # HMR change detection is now handled by background FileWatching tasks
-        # (see hmr_processor above) — no per-request polling needed.
-
-        # Handle WebSocket upgrade requests (bypass middleware)
+        # WebSocket upgrade (bypass middleware)
         if handle_ws_upgrade(stream)
             return
         end
 
-        # Serve compiled Tailwind CSS (bypass middleware)
-        if path == "/styles.css" && !isempty(dev_css_bytes)
+        # ── Agent & dev-server introspection endpoints (dev_mode only) ──
+        if path == "/_therapy/health"
+            payload = lock(dev_state.lock) do
+                JSON.json(Dict{String, Any}(
+                    "status" => "ok",
+                    "ready" => dev_state.ready,
+                    "build_id" => dev_state.build_id,
+                ))
+            end
+            resp = HTTP.Response(
+                200,
+                [
+                    "Content-Type" => "application/json; charset=utf-8",
+                    "Cache-Control" => "no-store",
+                ];
+                body = payload,
+            )
+            return HTTP.streamhandler(_ -> resp)(stream)
+        end
+
+        if path == "/_therapy/status"
+            payload = JSON.json(dev_state_to_dict(dev_state))
+            resp = HTTP.Response(
+                200,
+                [
+                    "Content-Type" => "application/json; charset=utf-8",
+                    "Cache-Control" => "no-store",
+                ];
+                body = payload,
+            )
+            return HTTP.streamhandler(_ -> resp)(stream)
+        end
+
+        if path == "/_therapy/wait"
+            qp = _parse_query_params_simple(request.target)
+            since = something(tryparse(Int, get(qp, "since", "0")), 0)
+            timeout_s = something(tryparse(Float64, get(qp, "timeout", "30.0")), 30.0)
+            wait_islands_val = lowercase(get(qp, "wait_islands", "false")) in ("1", "true", "yes")
+            payload = JSON.json(
+                wait_for_dev_build(
+                    dev_state;
+                    since = since,
+                    timeout = timeout_s,
+                    wait_islands = wait_islands_val,
+                ),
+            )
+            resp = HTTP.Response(
+                200,
+                [
+                    "Content-Type" => "application/json; charset=utf-8",
+                    "Cache-Control" => "no-store",
+                ];
+                body = payload,
+            )
+            return HTTP.streamhandler(_ -> resp)(stream)
+        end
+
+        if path == "/_therapy/rebuild" && uppercase(String(request.method)) == "POST"
+            _full_rebuild!(; broadcast = true)
+            payload = JSON.json(dev_state_to_dict(dev_state))
+            resp = HTTP.Response(
+                200,
+                [
+                    "Content-Type" => "application/json; charset=utf-8",
+                    "Cache-Control" => "no-store",
+                ];
+                body = payload,
+            )
+            return HTTP.streamhandler(_ -> resp)(stream)
+        end
+
+        snap = current_snapshot(dev_state)
+
+        # Serve compiled Tailwind CSS (always `no-store` in dev)
+        if path == "/styles.css" && !isempty(snap.css_bytes)
             css = HTTP.Response(
                 200,
-                ["Content-Type" => "text/css; charset=utf-8"];
-                body = dev_css_bytes,
+                [
+                    "Content-Type" => "text/css; charset=utf-8",
+                    "Cache-Control" => "no-store",
+                ];
+                body = snap.css_bytes,
             )
             return HTTP.streamhandler(_ -> css)(stream)
         end
 
-        # Serve compiled island .wasm modules (bypass middleware)
+        # Serve compiled island .wasm modules (with on-demand priority wait while compiling)
         if startswith(path, "/_therapy/islands/") && endswith(path, ".wasm")
-            cn = replace(basename(path), ".wasm" => "")
-            wbytes = get(dev_wasm_bytes, cn, nothing)
+            cn = lowercase(replace(basename(path), ".wasm" => ""))
+            wbytes = get(snap.wasm_bytes, cn, nothing)
+
+            if wbytes === nothing && cn in snap.island_names
+                # Prioritize this island in the background worker and await completion
+                _enqueue_island!(cn; front = true)
+                deadline = time() + 60.0
+                wake = Timer(60.0) do _
+                    lock(dev_state.lock) do
+                        notify(dev_state.island_cond; all = true)
+                    end
+                end
+                try
+                    lock(dev_state.lock) do
+                        while running[] && time() < deadline
+                            ist = get(dev_state.islands, cn, nothing)
+                            (ist === nothing || ist.status in (:ready, :error)) && break
+                            wait(dev_state.island_cond)
+                        end
+                    end
+                finally
+                    close(wake)
+                end
+                snap = current_snapshot(dev_state)
+                wbytes = get(snap.wasm_bytes, cn, nothing)
+            end
+
             if wbytes !== nothing
                 resp = HTTP.Response(
                     200,
-                    ["Content-Type" => "application/wasm", "Cache-Control" => "no-cache"];
+                    [
+                        "Content-Type" => "application/wasm",
+                        "Cache-Control" => "no-store",
+                    ];
                     body = wbytes,
                 )
                 return HTTP.streamhandler(_ -> resp)(stream)
             end
         end
 
-        # Run request through middleware chain → route handler → response.
-        # HTTP.jl 2.x: delegate to HTTP's own stream adapter, which reads the request
-        # body, runs the Response handler, and writes status+headers+body+Content-Length
-        # back correctly. (Hand-rolled stream writes commit Content-Length 0 and drop the
-        # body under 2.x; handlers still see an Oxygen-style req.body/req.context.)
-        HTTP.streamhandler(composed_handler)(stream)
+        HTTP.streamhandler(composed_dev)(stream)
     end
 
-    server = HTTP.listen!(stream_handler, host, actual_port)
+    server = HTTP.listen!(dev_stream_handler, host, actual_port)
+
+    # Background island compiler worker — started AFTER HTTP.listen! so initial
+    # `/_therapy/health` and SSR page requests respond immediately even on 1-thread Julia.
+    island_worker_fn = function ()
+        sleep(0.05)
+        while running[]
+            next_cn = lock(dev_state.lock) do
+                while running[] && isempty(island_queue)
+                    wait(island_queue_cond)
+                end
+                (!running[] || isempty(island_queue)) ? nothing : popfirst!(island_queue)
+            end
+            next_cn === nothing && break
+            yield()
+            try
+                _compile_one_island!(next_cn; broadcast = true, ssr_changed = false)
+            catch e
+                e isa InterruptException && break
+                @error "Background island worker error for $next_cn" exception = (e, catch_backtrace())
+            end
+            yield()
+        end
+    end
+    island_worker = Threads.nthreads() > 1 ?
+        Threads.@spawn(island_worker_fn()) :
+        @async(island_worker_fn())
+
+    closed = Threads.Atomic{Bool}(false)
+    close_dev = function ()
+        Threads.atomic_xchg!(closed, true) && return nothing
+        running[] = false
+
+        # Cancel any pending static debounce timer
+        lock(static_timer_lock) do
+            t = static_debounce_timer[]
+            if t !== nothing
+                try
+                    close(t)
+                catch
+                end
+                static_debounce_timer[] = nothing
+            end
+        end
+
+        # Unregister WebSocket callbacks so repeated dev() runs never leak handlers
+        off_ws_connect(ws_connect_cb)
+        off_dev_runtime_error(ws_runtime_err_cb)
+
+        # Wake all waiting conditions & close HMR channel
+        try
+            close(hmr_channel)
+        catch
+        end
+        lock(dev_state.lock) do
+            notify(island_queue_cond; all = true)
+            notify(dev_state.island_cond; all = true)
+            notify(dev_state.build_cond; all = true)
+        end
+        try
+            close(server)
+        catch
+        end
+
+        # Briefly wait for background tasks to exit cleanly (Aqua-safe shutdown)
+        tasks_to_join = lock(watcher_lock) do
+            vcat(copy(watcher_tasks), Task[hmr_processor, island_worker])
+        end
+        deadline = time() + 1.5
+        for t in tasks_to_join
+            istaskdone(t) && continue
+            while !istaskdone(t) && time() < deadline
+                sleep(0.02)
+            end
+        end
+        return nothing
+    end
+
+    handle = DevServerHandle(server, actual_port, host, dev_state, close_dev)
+    async && return handle
 
     try
         wait(server)
     catch e
         if e isa InterruptException
             println("\nShutting down server...")
-            close(hmr_channel) # Stop HMR watcher tasks
-            close(server)
+            close(handle)
         else
+            close(handle)
             rethrow(e)
         end
     end
+    return handle
 end
+
+"""
+    dev(app::App; port=8080, host="127.0.0.1", optimize_wasm=false, opt_level=:Os, eager=false, async=false, watch_app_file=true)
+
+Start the development server with surgical HMR, instant startup, content-addressed
+WasmGC island caching, hash-diffed Tailwind CSS hot reload, live disk-backed static
+serving, and `/_therapy/status` + `/_therapy/wait` agent endpoints.
+
+Pass `async = true` to return a `DevServerHandle` immediately without blocking.
+"""
+function dev(
+    app::App;
+    port::Int = 8080,
+    host::String = "127.0.0.1",
+    optimize_wasm::Bool = false,
+    opt_level::Symbol = :Os,
+    eager::Bool = false,
+    async::Bool = false,
+    watch_app_file::Bool = true,
+)
+    return _serve(
+        app;
+        port = port,
+        host = host,
+        optimize_wasm = optimize_wasm,
+        opt_level = opt_level,
+        dev_mode = true,
+        eager = eager,
+        async = async,
+        watch_app_file = watch_app_file,
+    )
+end
+
+"""
+    serve(app::App; port=8080, host="127.0.0.1", optimize_wasm=true, opt_level=:Os, async=false)
+
+Start the full-stack production server (SSR + API routes + WebSockets + compiled
+WasmGC islands) with fail-closed island compilation, zero file watchers, no dev
+endpoints, and HMR client code stripped out.
+"""
+function serve(
+    app::App;
+    port::Int = 8080,
+    host::String = "127.0.0.1",
+    optimize_wasm::Bool = true,
+    opt_level::Symbol = :Os,
+    async::Bool = false,
+)
+    return _serve(
+        app;
+        port = port,
+        host = host,
+        optimize_wasm = optimize_wasm,
+        opt_level = opt_level,
+        dev_mode = false,
+        eager = true,
+        async = async,
+        watch_app_file = false,
+    )
+end
+
 
 # =============================================================================
 # Static Site Build
@@ -1793,7 +3428,7 @@ function run(app::App; args::AbstractVector{<:AbstractString} = ARGS)
             optimize_wasm = "--optim" in args,
         )
     elseif args[1] == "run"
-        dev(
+        serve(
             app;
             port = _cli_parse_port(args, 8080),
             host = _cli_parse_host(args, "127.0.0.1"),

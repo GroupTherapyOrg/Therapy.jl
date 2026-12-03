@@ -36,7 +36,7 @@ island boundaries register here.
 """
 function signal_runtime_js()::String
     return """
-window.__therapy=window.__therapy||{_s:{},reg:function(n,v,fn){var s=this._s[n];if(!s){s={v:v,fn:[]};this._s[n]=s}s.fn.push(fn);if(s.v!==v)fn(s.v)},set:function(n,v){var s=this._s[n];if(!s){this._s[n]={v:v,fn:[]};return}s.v=v;for(var i=0;i<s.fn.length;i++)s.fn[i](v)},get:function(n){var s=this._s[n];return s?s.v:void 0}};"""
+window.__therapy=window.__therapy||{_s:{},reg:function(n,v,fn){var s=this._s[n];if(!s){s={v:v,fn:[]};this._s[n]=s}s.fn.push(fn);if(s.v!==v)fn(s.v);return function(){var i=s.fn.indexOf(fn);if(i>=0)s.fn.splice(i,1)}},set:function(n,v){var s=this._s[n];if(!s){this._s[n]={v:v,fn:[]};return}s.v=v;var fns=s.fn.slice();for(var i=0;i<fns.length;i++)fns[i](v)},get:function(n){var s=this._s[n];return s?s.v:void 0}};"""
 end
 
 """

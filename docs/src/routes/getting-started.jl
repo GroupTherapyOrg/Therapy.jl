@@ -60,6 +60,7 @@ Pkg.add("Therapy")""";
                 CodeBlock(
                     """my-app/
   app.jl                 # App configuration and entry point
+  therapy.toml           # Declarative metadata hot-reloaded in dev (optional)
   input.css              # Tailwind CSS v4 entry point (optional)
   src/
     routes/
@@ -86,6 +87,13 @@ Pkg.add("Therapy")""";
                                 ),
                             ),
                             Tr(
+                                Td(c("therapy.toml")),
+                                Td("Dev and build"),
+                                Td(
+                                    "Declarative title, favicon, Prism languages, and UI flags reloaded live without restarting Julia",
+                                ),
+                            ),
+                            Tr(
                                 Td(c("src/routes/*.jl")),
                                 Td("Build or server (SSR)"),
                                 Td(
@@ -96,7 +104,7 @@ Pkg.add("Therapy")""";
                                 Td(c("src/components/*.jl")),
                                 Td("SSR or WasmGC"),
                                 Td(
-                                    "Plain functions stay SSR; ",
+                                    "Plain functions stay SSR and ",
                                     c("@island"),
                                     " functions compile to WebAssembly",
                                 ),
@@ -387,11 +395,13 @@ js("localStorage.setItem('count', \\\$1)", count())""";
                                     "Development server",
                                 )),
                                 Td(
-                                    "Watches ",
-                                    c("src/"),
-                                    " with surgical HMR, recompiling only the edited ",
+                                    "Boots immediately and compiles each ",
                                     c("@island"),
-                                    " while preserving signal state.",
+                                    " lazily through a persistent ",
+                                    c(".therapy/cache/islands/"),
+                                    " cache. Watches routes, components, static mounts, ",
+                                    c("therapy.toml"),
+                                    ", and Tailwind CSS with surgical HMR and live error overlays.",
                                 ),
                             ),
                             Tr(
@@ -401,7 +411,9 @@ js("localStorage.setItem('count', \\\$1)", count())""";
                                     "Full-stack Julia server",
                                 )),
                                 Td(
-                                    "Serves live SSR pages, JSON API routes, middleware, and WebSockets directly from Julia.",
+                                    "Pre-compiles routes and islands at startup, then serves live SSR pages, ",
+                                    c("/styles.css"),
+                                    ", static mounts, JSON API routes, and WebSockets directly from Julia.",
                                 ),
                             ),
                             Tr(
@@ -436,7 +448,7 @@ js("localStorage.setItem('count', \\\$1)", count())""";
                     ),
                 ),
                 CodeBlock(
-                    """# Development server with surgical HMR
+                    """# Development server with instant boot, CSS HMR, and surgical island reloads
 julia --project=. app.jl dev --port 8080
 
 # Full-stack Julia server (SSR + API routes + WebSockets)
@@ -451,6 +463,22 @@ julia --project=. app.jl preview --port 4175
 # Skip wasm-opt for faster local builds
 julia --project=. app.jl build --no-optim""";
                     lang = "bash",
+                ),
+                Details(
+                    :class => "tv-note",
+                    Summary("Zero-restart dev diagnostics and automation endpoints"),
+                    Div(
+                        :class => "tv-note-body text-sm tv-body",
+                        "During ",
+                        c("dev"),
+                        ", query ",
+                        c("/_therapy/status"),
+                        " for JSON health, revision, and active build errors, or long-poll ",
+                        c("/_therapy/wait?since=<rev>&timeout=5000"),
+                        " after saving a file. Send ",
+                        c("POST /_therapy/rebuild"),
+                        " to force a clean recompile without restarting Julia.",
+                    ),
                 ),
                 Div(
                     :class => "pt-4 flex flex-wrap gap-3",

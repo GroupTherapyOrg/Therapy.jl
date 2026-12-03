@@ -37,11 +37,22 @@ Base.:(==)(::WeakRef, ::_ForItemRef) = false
 Base.:(==)(::_ForItemRef, ::Missing) = missing
 Base.:(==)(::Missing, ::_ForItemRef) = missing
 
-# Registry: during For analysis, maps Vector objectid → prop name
-const _FOR_PROP_REGISTRY = Dict{UInt, String}()
+# Task-local registry: during For analysis, maps Vector objectid → prop name
+const _FOR_PROP_REGISTRY_KEY = :_therapy_for_prop_registry
+
+function _for_prop_registry()::Dict{UInt, String}
+    tls = task_local_storage()
+    reg = get(tls, _FOR_PROP_REGISTRY_KEY, nothing)
+    if reg === nothing
+        reg = Dict{UInt, String}()
+        tls[_FOR_PROP_REGISTRY_KEY] = reg
+    end
+    return reg::Dict{UInt, String}
+end
 
 function Base.getindex(v::Vector{String}, ::_ForItemRef)
-    name = get(_FOR_PROP_REGISTRY, objectid(v), nothing)
+    reg = get(task_local_storage(), _FOR_PROP_REGISTRY_KEY, nothing)
+    name = reg === nothing ? nothing : get(reg::Dict{UInt, String}, objectid(v), nothing)
     return name !== nothing ? _ForPropIndexRef(name) : _ForItemRef()
 end
 
@@ -92,32 +103,35 @@ plus any event handlers found on the top-level rendered element.
 function _compile_for_render(render_fn::Function, for_id::Int)::ForRenderResult
     marker = _ForItemRef()
 
-    # Populate prop registry from closure captures so col_names[marker]
+    # Populate task-local prop registry from closure captures so col_names[marker]
     # returns _ForPropIndexRef("col_names") instead of plain _ForItemRef()
-    empty!(_FOR_PROP_REGISTRY)
+    reg = _for_prop_registry()
+    empty!(reg)
     closure_type = typeof(render_fn)
     if fieldcount(closure_type) > 0
         for fname in fieldnames(closure_type)
             isdefined(render_fn, fname) || continue
             val = getfield(render_fn, fname)
             if val isa Vector{String}
-                _FOR_PROP_REGISTRY[objectid(val)] = string(fname)
+                reg[objectid(val)] = string(fname)
             end
         end
     end
 
     # Call render with marker item + sentinel index to detect item-dependent values
-    marker_vnode = if applicable(render_fn, marker, _FOR_INDEX_SENTINEL)
-        Base.invokelatest(render_fn, marker, _FOR_INDEX_SENTINEL)
-    elseif applicable(render_fn, marker)
-        Base.invokelatest(render_fn, marker)
-    else
-        error(
-            "For render function $(typeof(render_fn)) accepts neither (item, index) nor (item)",
-        )
+    marker_vnode = try
+        if applicable(render_fn, marker, _FOR_INDEX_SENTINEL)
+            Base.invokelatest(render_fn, marker, _FOR_INDEX_SENTINEL)
+        elseif applicable(render_fn, marker)
+            Base.invokelatest(render_fn, marker)
+        else
+            error(
+                "For render function $(typeof(render_fn)) accepts neither (item, index) nor (item)",
+            )
+        end
+    finally
+        empty!(reg)
     end
-
-    empty!(_FOR_PROP_REGISTRY) # cleanup
 
     # Extract event handlers from the top-level VNode
     item_handlers = Tuple{Symbol, Function}[]

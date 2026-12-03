@@ -156,9 +156,21 @@ mutable struct StaticMount
 end
 
 """
+Directory-level record of a `staticfiles`/`dynamicfiles` mount, used in `dev`
+mode to serve live disk changes (including newly created files and Snapshot.jl
+notebook re-exports) and attach file watchers without restarting the server.
+"""
+struct StaticMountRoot
+    folder::String
+    mountdir::String # Normalized mount prefix without leading/trailing '/' ("" for root)
+    headers::Vector{Pair{String, String}}
+    loadfile::Union{Function, Nothing}
+end
+
+"""
     serve_mount(mount::StaticMount, req::HTTP.Request) -> HTTP.Response
 
-Used by the dev-server route handler. Returns the cached response if
+Used by the server route handler. Returns the cached response if
 the mount was registered via `staticfiles`; otherwise re-reads the
 file from disk via `file(mount.filepath; ...)` (`dynamicfiles`).
 """
@@ -167,6 +179,91 @@ function serve_mount(mount::StaticMount, ::HTTP.Request)::HTTP.Response
         return mount.cached_response
     end
     return file(mount.filepath; loadfile = mount.loadfile, headers = mount.headers)
+end
+
+"""
+    resolve_static_dev(app, req_path::String) -> Union{HTTP.Response, Nothing}
+
+Live disk-backed static file resolver for `dev_mode = true`. Resolves `req_path`
+against `app.static_mount_roots` directly from disk so edits, deletions, and newly
+created files (e.g. Snapshot.jl notebook re-exports) are served immediately with
+`Cache-Control: no-store` and no server restart.
+"""
+function resolve_static_dev(app, req_path::String)::Union{HTTP.Response, Nothing}
+    isempty(app.static_mount_roots) && return nothing
+
+    decoded = try
+        HTTP.URIs.unescapeuri(req_path)
+    catch
+        req_path
+    end
+    sep = Base.Filesystem.path_separator
+
+    for root in app.static_mount_roots
+        isdir(root.folder) || continue
+        rel = if isempty(root.mountdir)
+            lstrip(decoded, '/')
+        else
+            prefix = "/" * root.mountdir
+            if decoded == prefix || decoded == prefix * "/"
+                ""
+            elseif startswith(decoded, prefix * "/")
+                decoded[(length(prefix) + 2):end]
+            else
+                continue
+            end
+        end
+
+        parts = split(rel, '/'; keepempty = false)
+        if any(
+            p -> p == ".." || p == "." || occursin('\\', p) || occursin('\0', p) ||
+                 (Sys.iswindows() && occursin(':', p)),
+            parts,
+        )
+            return HTTP.Response(
+                403,
+                ["Content-Type" => "text/plain; charset=utf-8"],
+                body = "Forbidden",
+            )
+        end
+
+        root_norm = normpath(abspath(root.folder))
+        while length(root_norm) > 1 && (endswith(root_norm, "/") || endswith(root_norm, "\\"))
+            Sys.iswindows() && length(root_norm) == 3 && root_norm[2] == ':' && break
+            root_norm = root_norm[1:(prevind(root_norm, lastindex(root_norm)))]
+        end
+
+        candidate = isempty(parts) ?
+            joinpath(root_norm, "index.html") :
+            joinpath(root_norm, parts...)
+        resolved = normpath(abspath(candidate))
+        r_cmp = Sys.iswindows() ? lowercase(resolved) : resolved
+        f_cmp = Sys.iswindows() ? lowercase(root_norm) : root_norm
+        f_prefix = endswith(f_cmp, sep) ? f_cmp : f_cmp * sep
+        if !(r_cmp == f_cmp || startswith(r_cmp, f_prefix))
+            return HTTP.Response(
+                403,
+                ["Content-Type" => "text/plain; charset=utf-8"],
+                body = "Forbidden",
+            )
+        end
+
+        target = if isdir(resolved)
+            idx = joinpath(resolved, "index.html")
+            isfile(idx) ? idx : nothing
+        elseif isfile(resolved)
+            resolved
+        else
+            nothing
+        end
+        target === nothing && continue
+
+        resp = file(target; loadfile = root.loadfile, headers = root.headers)
+        HTTP.setheader(resp, "Cache-Control" => "no-store")
+        return resp
+    end
+
+    return nothing
 end
 
 """
@@ -224,10 +321,15 @@ function _mount!(
     if !isempty(mountdir) && first(mountdir) == '/'
         mountdir = mountdir[2:end]
     end
+    clean_mountdir = (mountdir == "/" || all(isspace, mountdir)) ? "" : String(strip(mountdir, '/'))
     hdrs = Pair{String, String}[
         Pair{String, String}(string(p[1]), string(p[2]))
         for p in headers
     ]
+    push!(
+        app.static_mount_roots,
+        StaticMountRoot(abspath(folder), clean_mountdir, hdrs, loadfile),
+    )
     function addroute(currentroute, filepath)
         resp = cached ? file(filepath; loadfile = loadfile, headers = hdrs) : nothing
         push!(

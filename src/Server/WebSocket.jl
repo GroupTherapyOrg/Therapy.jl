@@ -21,25 +21,49 @@ mutable struct WSConnection
     metadata::Dict{String, Any} # Custom data (e.g., user info)
 end
 
-# Global connection registry
+# Global connection registry (guarded by _WS_LOCK)
+const _WS_LOCK = ReentrantLock()
 const WS_CONNECTIONS = Dict{String, WSConnection}()
 
 # Callbacks for connection lifecycle
 const ON_CONNECT_CALLBACKS = Function[]
 const ON_DISCONNECT_CALLBACKS = Function[]
+const ON_DEV_RUNTIME_ERROR_CALLBACKS = Function[]
 
 """
 Register a callback to run when a WebSocket connects.
 """
 function on_ws_connect(fn::Function)
-    push!(ON_CONNECT_CALLBACKS, fn)
+    lock(_WS_LOCK) do
+        push!(ON_CONNECT_CALLBACKS, fn)
+    end
+end
+
+function off_ws_connect(fn::Function)
+    lock(_WS_LOCK) do
+        filter!(cb -> cb !== fn, ON_CONNECT_CALLBACKS)
+    end
 end
 
 """
 Register a callback to run when a WebSocket disconnects.
 """
 function on_ws_disconnect(fn::Function)
-    push!(ON_DISCONNECT_CALLBACKS, fn)
+    lock(_WS_LOCK) do
+        push!(ON_DISCONNECT_CALLBACKS, fn)
+    end
+end
+
+function on_dev_runtime_error(fn::Function)
+    lock(_WS_LOCK) do
+        push!(ON_DEV_RUNTIME_ERROR_CALLBACKS, fn)
+    end
+end
+
+function off_dev_runtime_error(fn::Function)
+    lock(_WS_LOCK) do
+        filter!(cb -> cb !== fn, ON_DEV_RUNTIME_ERROR_CALLBACKS)
+    end
 end
 
 """
@@ -49,20 +73,23 @@ function handle_websocket(stream::HTTP.Stream)
     HTTP.WebSockets.upgrade(stream) do ws
         conn_id = string(uuid4())
         conn = WSConnection(conn_id, ws, Set{String}(), Dict{String, Any}())
-        WS_CONNECTIONS[conn_id] = conn
-
-        # Run connect callbacks
-        for cb in ON_CONNECT_CALLBACKS
-            try
-                cb(conn)
-            catch e
-                @warn "WebSocket on_connect callback error" exception = e
-            end
+        connect_cbs = lock(_WS_LOCK) do
+            WS_CONNECTIONS[conn_id] = conn
+            copy(ON_CONNECT_CALLBACKS)
         end
 
         try
-            # Send initial connection acknowledgment
+            # Send initial connection acknowledgment first so client knows it's connected
             send_ws_message(conn, Dict("type" => "connected", "connection_id" => conn_id))
+
+            # Run connect callbacks (e.g., replay active dev errors to newly connected browser)
+            for cb in connect_cbs
+                try
+                    cb(conn)
+                catch e
+                    @warn "WebSocket on_connect callback error" exception = e
+                end
+            end
 
             # Message loop
             while !HTTP.WebSockets.isclosed(ws)
@@ -90,15 +117,18 @@ function handle_websocket(stream::HTTP.Stream)
                 @warn "WebSocket error" exception = e
             end
         finally
+            disconnect_cbs = lock(_WS_LOCK) do
+                delete!(WS_CONNECTIONS, conn_id)
+                copy(ON_DISCONNECT_CALLBACKS)
+            end
             # Run disconnect callbacks
-            for cb in ON_DISCONNECT_CALLBACKS
+            for cb in disconnect_cbs
                 try
                     cb(conn)
                 catch e
                     @warn "WebSocket on_disconnect callback error" exception = e
                 end
             end
-            delete!(WS_CONNECTIONS, conn_id)
         end
     end
 end
@@ -116,6 +146,18 @@ function handle_ws_message(conn::WSConnection, msg::AbstractDict{String, Any})
     elseif msg_type == "ping"
         # Keepalive ping
         send_ws_message(conn, Dict("type" => "pong"))
+    elseif msg_type == "dev_runtime_error"
+        # Browser-reported WASM or hydration trap in dev mode
+        cbs = lock(_WS_LOCK) do
+            copy(ON_DEV_RUNTIME_ERROR_CALLBACKS)
+        end
+        for cb in cbs
+            try
+                cb(conn, msg)
+            catch e
+                @warn "Dev runtime error callback failed" exception = e
+            end
+        end
     elseif msg_type == "subscribe"
         # Subscribe to a channel
         channel = get(msg, "channel", nothing)
@@ -191,7 +233,10 @@ end
 Broadcast a message to all connected WebSockets.
 """
 function broadcast_all(msg::Dict)
-    for (_, conn) in WS_CONNECTIONS
+    conns = lock(_WS_LOCK) do
+        collect(values(WS_CONNECTIONS))
+    end
+    for conn in conns
         send_ws_message(conn, msg)
     end
 end
@@ -200,14 +245,18 @@ end
 Get the number of active WebSocket connections.
 """
 function ws_connection_count()
-    length(WS_CONNECTIONS)
+    lock(_WS_LOCK) do
+        length(WS_CONNECTIONS)
+    end
 end
 
 """
 Get all active connection IDs.
 """
 function ws_connection_ids()
-    collect(keys(WS_CONNECTIONS))
+    lock(_WS_LOCK) do
+        collect(keys(WS_CONNECTIONS))
+    end
 end
 
 # =============================================================================
@@ -253,7 +302,10 @@ get_subscriptions(conn::WSConnection) = conn.subscriptions
 Broadcast a message to all connections subscribed to the given channel.
 """
 function broadcast_channel(channel::String, msg::Dict)
-    for (_, conn) in WS_CONNECTIONS
+    conns = lock(_WS_LOCK) do
+        collect(values(WS_CONNECTIONS))
+    end
+    for conn in conns
         if channel in conn.subscriptions
             send_ws_message(conn, msg)
         end
@@ -266,7 +318,10 @@ end
 Broadcast to all subscribers of a channel, excluding one connection.
 """
 function broadcast_channel(channel::String, msg::Dict, exclude::WSConnection)
-    for (_, conn) in WS_CONNECTIONS
+    conns = lock(_WS_LOCK) do
+        collect(values(WS_CONNECTIONS))
+    end
+    for conn in conns
         if channel in conn.subscriptions && conn.id != exclude.id
             send_ws_message(conn, msg)
         end
@@ -279,7 +334,9 @@ end
 Get all connections subscribed to a channel.
 """
 function channel_connections(channel::String)
-    [conn for (_, conn) in WS_CONNECTIONS if channel in conn.subscriptions]
+    lock(_WS_LOCK) do
+        [conn for (_, conn) in WS_CONNECTIONS if channel in conn.subscriptions]
+    end
 end
 
 """
@@ -288,7 +345,9 @@ end
 Get the number of connections subscribed to a channel.
 """
 function channel_count(channel::String)
-    count(p -> channel in p.second.subscriptions, WS_CONNECTIONS)
+    lock(_WS_LOCK) do
+        count(p -> channel in p.second.subscriptions, WS_CONNECTIONS)
+    end
 end
 
 """

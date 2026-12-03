@@ -215,6 +215,8 @@ function compile_island(
     hydrate_eager::Bool = false,
     hydrate::Union{Symbol, Nothing} = nothing,
     wasm_opt_o3::Bool = false,
+    use_preanalysis_cache::Bool = false,
+    telemetry::Union{Nothing, Ref{Any}} = nothing,
 )::IslandJSOutput
     island_def = get(ISLAND_REGISTRY, name, nothing)
     if island_def === nothing
@@ -239,7 +241,7 @@ function compile_island(
     # specialization recorded during route discovery, or default kwargs.
     # Multiple distinct prop specializations fail closed because one compiled
     # island artifact cannot safely bake conflicting prop constants.
-    variants = get(ISLAND_PROP_VARIANTS, name, nothing)
+    variants = get_island_prop_variants(name)
     prop_kwargs = if variants === nothing || isempty(variants)
         nothing
     elseif length(variants) == 1
@@ -250,6 +252,42 @@ function compile_island(
                 "a single compiled island artifact cannot safely specialize conflicting props.",
         )
     end
+
+    has_disk_source = !isempty(island_def.source_file) && isfile(island_def.source_file)
+    cp_desc = _canvas_provider_fingerprint(active_canvas_provider())
+    t1_key = ""
+    if has_disk_source
+        t1_key = _compute_tier1_island_key(;
+            component_name = String(name),
+            island_def = island_def,
+            prop_kwargs = prop_kwargs,
+            optimize_wasm = optimize_wasm,
+            opt_level = effective_opt_level,
+            batch_for = batch_for,
+            effective_hydrate = effective_hydrate,
+            streaming_wasm = wasm_url !== nothing,
+            canvas_provider_desc = cp_desc,
+        )
+        if use_preanalysis_cache
+            hit = _read_tier1_island_cache(t1_key, wasm_url)
+            if hit !== nothing
+                if wasm_out_path !== nothing && !isempty(hit.output.wasm_bytes)
+                    mkpath(dirname(wasm_out_path))
+                    write(wasm_out_path, hit.output.wasm_bytes)
+                end
+                if telemetry !== nothing
+                    telemetry[] = (
+                        from_cache = true,
+                        cache_tier = "tier1",
+                        cache_key = hit.cache_key,
+                        dep_files = hit.dep_files,
+                    )
+                end
+                return hit.output
+            end
+        end
+    end
+
     analysis = if prop_kwargs !== nothing && !isempty(prop_kwargs)
         analyze_component(() -> island_def.render_fn(; prop_kwargs...))
     else
@@ -266,6 +304,7 @@ function compile_island(
         show(io, _normalize_expr_for_hash(island_def.body, :__NONE__))
     end
 
+    inner_tel = Ref{Any}(nothing)
     js, wasm_size, wasm_bytes = generate_island_js(
         String(name),
         analysis;
@@ -279,10 +318,12 @@ function compile_island(
         hydrate_eager = effective_hydrate === :eager,
         hydrate = effective_hydrate,
         source_fn = island_def.render_fn,
+        extra_files = has_disk_source ? String[island_def.source_file] : String[],
         extra_cache_salt = extra_salt,
+        telemetry = inner_tel,
     )
 
-    return IslandJSOutput(
+    out = IslandJSOutput(
         js,
         String(name),
         length(analysis.signals),
@@ -290,6 +331,22 @@ function compile_island(
         wasm_size,
         wasm_bytes,
     )
+
+    tel_val = inner_tel[]
+    if has_disk_source && !isempty(t1_key) && tel_val !== nothing
+        _write_tier1_island_cache(
+            t1_key,
+            out,
+            tel_val.cache_key,
+            wasm_url,
+            tel_val.dep_files,
+        )
+    end
+    if telemetry !== nothing && tel_val !== nothing
+        telemetry[] = tel_val
+    end
+
+    return out
 end
 
 # ─── Island Module Synthesis + Compilation + JS Loader Generation ───
@@ -308,7 +365,9 @@ function generate_island_js(
     hydrate::Symbol = hydrate_eager ? :eager : :idle,
     wasm_opt_o3::Bool = false,
     source_fn::Any = nothing,
+    extra_files::Vector{String} = String[],
     extra_cache_salt::String = "",
+    telemetry::Union{Nothing, Ref{Any}} = nothing,
 )::Tuple{String, Int, Vector{UInt8}}
     cn = lowercase(component_name)
 
@@ -1384,29 +1443,35 @@ function generate_island_js(
     effective_opt_level = wasm_opt_o3 ? :O3 : opt_level
     init_fn = Base.invokelatest(getfield, island_mod, :_init)
     cp = active_canvas_provider()
-    cp_desc = if cp === nothing
-        "none"
-    else
-        cp_mod = parentmodule(typeof(cp.import_specs))
-        cp_dir = pkgdir(cp_mod)
-        string(cp.name, ":", _pkg_version_from_dir(cp_dir), ":", cp_dir === nothing ? "none" : _hash_dir_julia_files(joinpath(cp_dir, "src")))
-    end
+    cp_desc = _canvas_provider_fingerprint(cp)
     sig_salt = sprint() do io
         for sig in analysis.signals
             print(io, typeof(sig.initial_value), "=", repr(sig.initial_value), ":", sig.shared_name, ";")
         end
         print(io, "|shows=", active_show_hks, "|batch_for=", batch_for, "|", extra_cache_salt)
     end
-    source_fns = Any[source_fn]
+    source_fns = Any[]
+    source_fn !== nothing && push!(source_fns, source_fn)
     for h in analysis.handlers
-        hasproperty(h, :closure) && push!(source_fns, getproperty(h, :closure))
+        push!(source_fns, h.handler)
     end
     for m in analysis.memos
-        hasproperty(m, :closure) && push!(source_fns, getproperty(m, :closure))
+        push!(source_fns, m.fn)
     end
     for eff in analysis.effects
-        hasproperty(eff, :closure) && push!(source_fns, getproperty(eff, :closure))
+        push!(source_fns, eff.fn)
     end
+    for mt in analysis.mount_effects
+        push!(source_fns, mt.fn)
+    end
+    for sn in analysis.show_nodes
+        sn.condition_fn !== nothing && push!(source_fns, sn.condition_fn)
+    end
+    for f in analysis.for_nodes
+        f.render_fn !== nothing && push!(source_fns, f.render_fn)
+        f.key_fn !== nothing && push!(source_fns, f.key_fn)
+    end
+    dep_files = _collect_source_files(source_fns; extra_files = extra_files)
     cache_key = _compute_island_cache_key(;
         component_name = component_name,
         island_mod_name = nameof(island_mod),
@@ -1417,6 +1482,7 @@ function generate_island_js(
         platform = DEFAULT_WASM_PLATFORM,
         canvas_provider_name = cp_desc,
         source_fns = source_fns,
+        extra_files = dep_files,
         extra_salt = sig_salt,
     )
     compile_result = compile_island_wasm(
@@ -1428,6 +1494,14 @@ function generate_island_js(
         cache_key = cache_key,
     )
     wasm_bytes = compile_result.wasm
+    if telemetry !== nothing
+        telemetry[] = (
+            from_cache = compile_result.from_cache,
+            cache_tier = compile_result.from_cache ? "tier2" : "live",
+            cache_key = compile_result.cache_key,
+            dep_files = dep_files,
+        )
+    end
 
     if wasm_out_path !== nothing
         mkpath(dirname(wasm_out_path))
@@ -1451,6 +1525,16 @@ function generate_island_js(
     push!(parts, "    _list.forEach(function(island) {")
     push!(parts, "      if (island.dataset.hydrated || island.dataset.hydrating) return;")
     push!(parts, "      island.dataset.hydrating = \"true\";")
+    push!(
+        parts,
+        "      var _ac = typeof AbortController !== 'undefined' ? new AbortController() : null;",
+    )
+    push!(parts, "      island._therapyAbort = _ac;")
+    push!(parts, "      island._therapyUnsubs = [];")
+    push!(
+        parts,
+        "      function _repErr(e){console.error('[therapy] WASM runtime error in $cn:',e);if(window.__therapyDev&&window.TherapyWS&&window.TherapyWS.reportRuntimeError){window.TherapyWS.reportRuntimeError(\"$cn\",e);}}",
+    )
 
     if !isempty(prop_names)
         push!(parts, "      var props = JSON.parse(island.dataset.props || '{}');")
@@ -1537,14 +1621,14 @@ function generate_island_js(
         esc_url = _esc_js_str(wasm_url)
         push!(
             parts,
-            "      (WebAssembly.instantiateStreaming ? WebAssembly.instantiateStreaming(fetch(\"$esc_url\"), _io, {builtins:['js-string']}) : fetch(\"$esc_url\").then(function(r){return r.arrayBuffer();}).then(function(b){return WebAssembly.instantiate(b, _io, {builtins:['js-string']});})).then(function(result) {",
+            "      island._hydrationPromise = (WebAssembly.instantiateStreaming ? WebAssembly.instantiateStreaming(fetch(\"$esc_url\"), _io, {builtins:['js-string']}) : fetch(\"$esc_url\").then(function(r){return r.arrayBuffer();}).then(function(b){return WebAssembly.instantiate(b, _io, {builtins:['js-string']});})).then(function(result) {",
         )
     else
         bytes_str = join(string.(wasm_bytes), ",")
         push!(parts, "      var _wb = new Uint8Array([$bytes_str]);")
         push!(
             parts,
-            "      WebAssembly.instantiate(_wb, _io, {builtins:['js-string']}).then(function(result) {",
+            "      island._hydrationPromise = WebAssembly.instantiate(_wb, _io, {builtins:['js-string']}).then(function(result) {",
         )
     end
     push!(parts, "        var ex = result.instance.exports;")
@@ -1604,7 +1688,7 @@ function generate_island_js(
             )
             push!(
                 parts,
-                "        if (_ih_$(hk_h)) _ih_$(hk_h).\$\$$(dom_event) = function(e){ex._hw$(h.id)();_io.present();};",
+                "        if (_ih_$(hk_h)) _ih_$(hk_h).\$\$$(dom_event) = function(e){try{ex._hw$(h.id)();_io.present();}catch(err){_repErr(err);}};",
             )
             push!(delegated_events, dom_event)
         end
@@ -1656,22 +1740,22 @@ function generate_island_js(
                 init_js = _js_initial_value(sig.initial_value)
                 push!(
                     parts,
-                    "        window.__therapy.reg(\"$(sig.shared_name)\",$(init_js),function(v){_io._st.s=(v===null||v===undefined)?'':String(v);ex._set_s$(idx)_ext();_io.present();});",
+                    "        island._therapyUnsubs.push(window.__therapy.reg(\"$(sig.shared_name)\",$(init_js),function(v){_io._st.s=(v===null||v===undefined)?'':String(v);ex._set_s$(idx)_ext();_io.present();}));",
                 )
             elseif kind == :i32
                 push!(
                     parts,
-                    "        window.__therapy.reg(\"$(sig.shared_name)\",ex._get_s$(idx)(),function(v){ex._set_s$(idx)_ext(v?1:0);_io.present();});",
+                    "        island._therapyUnsubs.push(window.__therapy.reg(\"$(sig.shared_name)\",ex._get_s$(idx)(),function(v){ex._set_s$(idx)_ext(v?1:0);_io.present();}));",
                 )
             elseif kind == :f64
                 push!(
                     parts,
-                    "        window.__therapy.reg(\"$(sig.shared_name)\",ex._get_s$(idx)(),function(v){ex._set_s$(idx)_ext(Number(v)||0);_io.present();});",
+                    "        island._therapyUnsubs.push(window.__therapy.reg(\"$(sig.shared_name)\",ex._get_s$(idx)(),function(v){ex._set_s$(idx)_ext(Number(v)||0);_io.present();}));",
                 )
             else
                 push!(
                     parts,
-                    "        window.__therapy.reg(\"$(sig.shared_name)\",Number(ex._get_s$(idx)()),function(v){ex._set_s$(idx)_ext(BigInt(Number(v)||0));_io.present();});",
+                    "        island._therapyUnsubs.push(window.__therapy.reg(\"$(sig.shared_name)\",Number(ex._get_s$(idx)()),function(v){ex._set_s$(idx)_ext(BigInt(Number(v)||0));_io.present();}));",
                 )
             end
         end
@@ -1684,7 +1768,7 @@ function generate_island_js(
         dom_event = event_name_to_dom(h.event)
         push!(
             parts,
-            "        hk_$(h.target_hk).\$\$$(dom_event) = function(e){ex._hw$(h.id)();_io.present();};",
+            "        hk_$(h.target_hk).\$\$$(dom_event) = function(e){try{ex._hw$(h.id)();_io.present();}catch(err){_repErr(err);}};",
         )
         push!(delegated_events, dom_event)
     end
@@ -1692,7 +1776,7 @@ function generate_island_js(
     for dom_event in sort(collect(delegated_events))
         push!(
             parts,
-            "        island.addEventListener(\"$dom_event\", function(e){var el=e.target;while(el&&el!==island){if(el.\$\$$dom_event){el.\$\$$(dom_event)(e);return;}el=el.parentNode;}});",
+            "        island.addEventListener(\"$dom_event\", function(e){var el=e.target;while(el&&el!==island){if(el.\$\$$dom_event){el.\$\$$(dom_event)(e);return;}el=el.parentNode;}}, _ac?{signal:_ac.signal}:false);",
         )
     end
 
@@ -1706,69 +1790,68 @@ function generate_island_js(
             if kind == :f64
                 push!(
                     parts,
-                    "        hk_$(ib.target_hk).addEventListener(\"input\", function(e){var v=Number(e.target.value)||0;ex._set_s$(idx)(v);_io.present();});",
+                    "        hk_$(ib.target_hk).addEventListener(\"input\", function(e){try{var v=Number(e.target.value)||0;ex._set_s$(idx)(v);_io.present();}catch(err){_repErr(err);}}, _ac?{signal:_ac.signal}:false);",
                 )
             elseif kind == :i32
                 push!(
                     parts,
-                    "        hk_$(ib.target_hk).addEventListener(\"input\", function(e){var v=Number(e.target.value)||0;ex._set_s$(idx)(v?1:0);_io.present();});",
+                    "        hk_$(ib.target_hk).addEventListener(\"input\", function(e){try{var v=Number(e.target.value)||0;ex._set_s$(idx)(v?1:0);_io.present();}catch(err){_repErr(err);}}, _ac?{signal:_ac.signal}:false);",
                 )
             else
                 push!(
                     parts,
-                    "        hk_$(ib.target_hk).addEventListener(\"input\", function(e){var v=Number(e.target.value)||0;ex._set_s$(idx)(BigInt(Math.trunc(v)));_io.present();});",
+                    "        hk_$(ib.target_hk).addEventListener(\"input\", function(e){try{var v=Number(e.target.value)||0;ex._set_s$(idx)(BigInt(Math.trunc(v)));_io.present();}catch(err){_repErr(err);}}, _ac?{signal:_ac.signal}:false);",
                 )
             end
         elseif ib.input_type == :checkbox
             if kind == :i32
                 push!(
                     parts,
-                    "        hk_$(ib.target_hk).addEventListener(\"change\", function(e){ex._set_s$(idx)(e.target.checked?1:0);_io.present();});",
+                    "        hk_$(ib.target_hk).addEventListener(\"change\", function(e){try{ex._set_s$(idx)(e.target.checked?1:0);_io.present();}catch(err){_repErr(err);}}, _ac?{signal:_ac.signal}:false);",
                 )
             elseif kind == :f64
                 push!(
                     parts,
-                    "        hk_$(ib.target_hk).addEventListener(\"change\", function(e){ex._set_s$(idx)(e.target.checked?1:0);_io.present();});",
+                    "        hk_$(ib.target_hk).addEventListener(\"change\", function(e){try{ex._set_s$(idx)(e.target.checked?1:0);_io.present();}catch(err){_repErr(err);}}, _ac?{signal:_ac.signal}:false);",
                 )
             else
                 push!(
                     parts,
-                    "        hk_$(ib.target_hk).addEventListener(\"change\", function(e){ex._set_s$(idx)(BigInt(e.target.checked?1:0));_io.present();});",
+                    "        hk_$(ib.target_hk).addEventListener(\"change\", function(e){try{ex._set_s$(idx)(BigInt(e.target.checked?1:0));_io.present();}catch(err){_repErr(err);}}, _ac?{signal:_ac.signal}:false);",
                 )
             end
         elseif kind == :string_ref
             push!(
                 parts,
-                "        hk_$(ib.target_hk).addEventListener(\"input\", function(e){_io._st.s=e.target.value;ex._set_s$(idx)();_io.present();});",
+                "        hk_$(ib.target_hk).addEventListener(\"input\", function(e){try{_io._st.s=e.target.value;ex._set_s$(idx)();_io.present();}catch(err){_repErr(err);}}, _ac?{signal:_ac.signal}:false);",
             )
         else
             push!(
                 parts,
-                "        hk_$(ib.target_hk).addEventListener(\"input\", function(e){var v=Number(e.target.value)||0;ex._set_s$(idx)(BigInt(Math.trunc(v)));_io.present();});",
+                "        hk_$(ib.target_hk).addEventListener(\"input\", function(e){try{var v=Number(e.target.value)||0;ex._set_s$(idx)(BigInt(Math.trunc(v)));_io.present();}catch(err){_repErr(err);}}, _ac?{signal:_ac.signal}:false);",
             )
         end
     end
 
     # Initial flush via _init()
-    push!(parts, "        ex._init();")
-    push!(parts, "        _io.present();")
+    push!(parts, "        try { ex._init(); _io.present(); } catch (err) { _repErr(err); }")
 
     # Mount effects (run once after initial hydration)
     for mt in analysis.mount_effects
         js_code = get(mount_js, mt.id, nothing)
         if js_code !== nothing
-            push!(parts, "        queueMicrotask(function(){$(js_code)_io.present();});")
+            push!(parts, "        queueMicrotask(function(){try{$(js_code)_io.present();}catch(err){_repErr(err);}});")
         else
             push!(
                 parts,
-                "        queueMicrotask(function(){ex._mount_$(mt.id)();_io.present();});",
+                "        queueMicrotask(function(){try{ex._mount_$(mt.id)();_io.present();}catch(err){_repErr(err);}});",
             )
         end
     end
 
     push!(
         parts,
-        "      }).catch(function(e){delete island.dataset.hydrating;console.error('[therapy] WASM instantiation failed for $cn:',e);});",
+        "      }).catch(function(e){delete island.dataset.hydrating;console.error('[therapy] WASM instantiation failed for $cn:',e);if(window.__therapyDev&&window.TherapyWS&&window.TherapyWS.reportRuntimeError){window.TherapyWS.reportRuntimeError(\"$cn\",e);}});",
     )
     push!(parts, "    });")
     push!(parts, "  }")

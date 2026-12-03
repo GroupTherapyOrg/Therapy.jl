@@ -8,6 +8,7 @@
 import SHA
 using SHA: sha256, bytes2hex
 import TOML
+import JSON
 
 """
     WasmPlatformSpec
@@ -77,6 +78,8 @@ end
 
 const _BACKEND_FINGERPRINT_LOCK = ReentrantLock()
 const _BACKEND_FINGERPRINT_CACHE = Ref{String}("")
+const _PROVIDER_FINGERPRINT_LOCK = ReentrantLock()
+const _PROVIDER_FINGERPRINT_CACHE = Dict{Tuple{String, String}, String}()
 
 function _hash_dir_julia_files(root::AbstractString)::String
     isdir(root) || return "missing"
@@ -118,7 +121,7 @@ end
     wasm_backend_fingerprint() -> String
 
 Return a deterministic SHA-256 fingerprint of the active Julia version,
-`WasmTarget.jl` package sources, and `Therapy.jl` compiler sources. Used as the
+`WasmTarget.jl` package sources, and `Therapy.jl` sources. Used as the
 toolchain salt for content-addressed island `.wasm` caching.
 """
 function wasm_backend_fingerprint()::String
@@ -131,12 +134,12 @@ function wasm_backend_fingerprint()::String
         wt_hash = wt_dir === nothing ? "unknown" : _hash_dir_julia_files(joinpath(wt_dir, "src"))
         therapy_dir = dirname(dirname(@__DIR__))
         therapy_ver = _pkg_version_from_dir(therapy_dir)
-        compiler_hash = _hash_dir_julia_files(@__DIR__)
+        therapy_src_hash = _hash_dir_julia_files(joinpath(therapy_dir, "src"))
         raw = join(
             [
-                "therapy-wasm-cache-v1",
+                "therapy-wasm-cache-v2",
                 "julia=$(VERSION)",
-                "therapy=$(therapy_ver):$(compiler_hash)",
+                "therapy=$(therapy_ver):$(therapy_src_hash)",
                 "wasmtarget=$(wt_ver):$(wt_hash)",
             ],
             "\n",
@@ -144,6 +147,44 @@ function wasm_backend_fingerprint()::String
         _BACKEND_FINGERPRINT_CACHE[] = bytes2hex(sha256(raw))
         return _BACKEND_FINGERPRINT_CACHE[]
     end
+end
+
+"""
+Return a cached SHA-256 fingerprint for the active CanvasProvider (e.g. WasmMakie).
+"""
+function _canvas_provider_fingerprint(cp)::String
+    cp === nothing && return "none"
+    cp_mod = parentmodule(typeof(cp.import_specs))
+    cp_dir = pkgdir(cp_mod)
+    key = (String(cp.name), cp_dir === nothing ? "" : String(cp_dir))
+    return lock(_PROVIDER_FINGERPRINT_LOCK) do
+        get!(_PROVIDER_FINGERPRINT_CACHE, key) do
+            ver = _pkg_version_from_dir(cp_dir)
+            src_hash = cp_dir === nothing ? "none" : _hash_dir_julia_files(joinpath(cp_dir, "src"))
+            string(cp.name, ":", ver, ":", src_hash)
+        end
+    end
+end
+
+"""
+Hash active Julia environment Project.toml + Manifest.toml (if present) so
+dependency upgrades invalidate pre-analysis caches.
+"""
+function _active_env_fingerprint()::String
+    proj = Base.active_project()
+    (proj === nothing || !isfile(proj)) && return "none"
+    ctx = SHA.SHA2_256_CTX()
+    for path in (proj, joinpath(dirname(proj), "Manifest.toml"))
+        isfile(path) || continue
+        SHA.update!(ctx, Vector{UInt8}(codeunits(basename(path))))
+        SHA.update!(ctx, UInt8[0x00])
+        try
+            SHA.update!(ctx, read(path))
+        catch
+        end
+        SHA.update!(ctx, UInt8[0x00])
+    end
+    return bytes2hex(SHA.digest!(ctx))
 end
 
 """
@@ -169,8 +210,8 @@ end
 """
     clear_wasm_cache!() -> Int
 
-Delete all cached `.wasm` files in [`wasm_cache_dir`](@ref) and return the
-number of removed entries.
+Delete all cached `.wasm` files (and any pre-analysis island cache metadata) in
+[`wasm_cache_dir`](@ref) and return the number of removed `.wasm` entries.
 """
 function clear_wasm_cache!()::Int
     dir = wasm_cache_dir()
@@ -181,6 +222,13 @@ function clear_wasm_cache!()::Int
         try
             rm(f; force = true)
             removed += 1
+        catch
+        end
+    end
+    tier1_dir = joinpath(dir, "islands")
+    if isdir(tier1_dir)
+        try
+            rm(tier1_dir; recursive = true, force = true)
         catch
         end
     end
@@ -210,21 +258,138 @@ function _normalize_expr_for_hash(ex, island_mod_name::Symbol)
     end
 end
 
-function _collect_source_files_hash(fns)::String
+"""
+Deterministically alpha-rename Julia anonymous closure gensyms (`var"#12#15"`,
+`#12#15`) in first-seen order (`__CLOSURE_1__`, `__CLOSURE_2__`, ...).
+
+This prevents unrelated edits or process restarts (which shift Julia's module-wide
+anonymous closure counter) from busting untouched island caches, while preserving
+distinct closure identities and sensitivity to swapped handlers/effects.
+"""
+function _alpha_rename_closures(s::AbstractString)::String
+    mapping = Dict{String, String}()
+    next_id = Ref(0)
+    pattern = r"(?:var\"#\d+(?:#\d+)*\"|(?<![A-Za-z0-9_])#\d+(?:#\d+)+)"
+    return replace(String(s), pattern => function (tok)
+        get!(mapping, String(tok)) do
+            next_id[] += 1
+            "__CLOSURE_$(next_id[])__"
+        end
+    end)
+end
+
+function _collect_globalrefs!(refs::Set{GlobalRef}, ex)
+    if ex isa GlobalRef
+        push!(refs, ex)
+    elseif ex isa Expr
+        for a in ex.args
+            _collect_globalrefs!(refs, a)
+        end
+    elseif ex isa Core.CodeInfo
+        for stmt in ex.code
+            _collect_globalrefs!(refs, stmt)
+        end
+    end
+    return nothing
+end
+
+"""
+Collect sorted absolute paths of all source files defining `fns` and any
+project-local helper functions in the same application module transitively
+referenced by their lowered IR. Stops at external packages (`Base`, `Core`,
+`Therapy`, `WasmMakie`, etc.) so discovery completes in <1ms.
+"""
+function _collect_source_files(fns; extra_files::AbstractVector{<:AbstractString} = String[])::Vector{String}
     files = Set{String}()
+    for f in extra_files
+        isempty(f) && continue
+        isfile(f) && push!(files, abspath(String(f)))
+    end
+
+    # Identify the user application module (if any) from the primary source function
+    app_mod = nothing
     for f in fns
         f === nothing && continue
         try
-            for m in methods(f)
+            pm = parentmodule(typeof(f))
+            if pm !== Base && pm !== Core && pm !== @__MODULE__
+                app_mod = pm
+                break
+            end
+        catch
+        end
+    end
+
+    queue = Any[f for f in fns if f !== nothing]
+    visited = Set{UInt}()
+    max_walk = 256
+    walked = 0
+
+    while !isempty(queue) && walked < max_walk
+        fn = popfirst!(queue)
+        oid = objectid(fn)
+        oid in visited && continue
+        push!(visited, oid)
+        walked += 1
+
+        # Record defining file(s) of this function's methods
+        try
+            for m in methods(fn)
                 p = String(m.file)
                 !isempty(p) && isfile(p) && push!(files, abspath(p))
             end
         catch
         end
+
+        # Walk lowered IR only for functions living in the user's app module
+        if app_mod !== nothing
+            fn_mod = try
+                parentmodule(typeof(fn))
+            catch
+                nothing
+            end
+            if fn_mod === app_mod
+                # Check captured closure fields for function values
+                try
+                    T = typeof(fn)
+                    for fname in fieldnames(T)
+                        isdefined(fn, fname) || continue
+                        fv = getfield(fn, fname)
+                        if fv isa Function && !(objectid(fv) in visited)
+                            push!(queue, fv)
+                        end
+                    end
+                catch
+                end
+
+                # Walk lowered IR for same-module helper calls
+                try
+                    lowered = Base.code_lowered(fn)
+                    grefs = Set{GlobalRef}()
+                    for ci in lowered
+                        _collect_globalrefs!(grefs, ci)
+                    end
+                    for gr in grefs
+                        gr.mod === app_mod || continue
+                        isdefined(gr.mod, gr.name) || continue
+                        val = getfield(gr.mod, gr.name)
+                        if val isa Function && !(objectid(val) in visited)
+                            push!(queue, val)
+                        end
+                    end
+                catch
+                end
+            end
+        end
     end
+
+    return sort!(collect(files))
+end
+
+function _hash_file_list(files::AbstractVector{<:AbstractString})::String
     isempty(files) && return "none"
     ctx = SHA.SHA2_256_CTX()
-    for p in sort!(collect(files))
+    for p in sort(String[abspath(String(f)) for f in files if isfile(f)])
         SHA.update!(ctx, Vector{UInt8}(codeunits(basename(p))))
         SHA.update!(ctx, UInt8[0x00])
         try
@@ -234,6 +399,10 @@ function _collect_source_files_hash(fns)::String
         SHA.update!(ctx, UInt8[0x00])
     end
     return bytes2hex(SHA.digest!(ctx))
+end
+
+function _collect_source_files_hash(fns; extra_files::AbstractVector{<:AbstractString} = String[])::String
+    return _hash_file_list(_collect_source_files(fns; extra_files = extra_files))
 end
 
 function _compute_island_cache_key(;
@@ -246,12 +415,14 @@ function _compute_island_cache_key(;
     platform::WasmPlatformSpec,
     canvas_provider_name::String,
     source_fns::Vector{Any},
+    extra_files::Vector{String} = String[],
     extra_salt::String = "",
 )::String
     norm_ir = sprint(show, _normalize_expr_for_hash(phase2_exprs, island_mod_name))
     norm_ir = replace(norm_ir, string(island_mod_name) => "__THERAPY_ISLAND_MOD__")
     norm_ir = replace(norm_ir, r"##_TherapyIsland#\d+" => "__THERAPY_ISLAND_MOD__")
-    src_hash = _collect_source_files_hash(source_fns)
+    norm_ir = _alpha_rename_closures(norm_ir)
+    src_hash = _collect_source_files_hash(source_fns; extra_files = extra_files)
     payload = join(
         [
             wasm_backend_fingerprint(),
@@ -269,6 +440,145 @@ function _compute_island_cache_key(;
         "\0",
     )
     return bytes2hex(sha256(payload))
+end
+
+# ─── Tier-1 Pre-Analysis Island Cache (sub-ms cold boot hits) ───
+
+const _TIER1_WASM_URL_PLACEHOLDER = "__THERAPY_TIER1_WASM_URL__"
+
+function _compute_tier1_island_key(;
+    component_name::AbstractString,
+    island_def::IslandDef,
+    prop_kwargs,
+    optimize_wasm::Bool,
+    opt_level::Symbol,
+    batch_for::Bool,
+    effective_hydrate::Symbol,
+    streaming_wasm::Bool,
+    canvas_provider_desc::String,
+    platform::WasmPlatformSpec = DEFAULT_WASM_PLATFORM,
+)::String
+    meta_salt = sprint() do io
+        print(io, "tier1-v1\0")
+        print(io, wasm_backend_fingerprint(), "\0")
+        print(io, _active_env_fingerprint(), "\0")
+        print(io, canvas_provider_desc, "\0")
+        print(io, wasm_platform_triplet(platform), "\0")
+        print(io, join(platform.features, ","), "\0")
+        print(io, component_name, "\0")
+        print(io, island_def.has_children, "\0")
+        show(io, island_def.prop_names)
+        print(io, "\0")
+        show(io, island_def.prop_types)
+        print(io, "\0")
+        show(io, prop_kwargs)
+        print(io, "\0")
+        print(io, optimize_wasm, ":", opt_level, ":", batch_for, ":", effective_hydrate, ":", streaming_wasm, "\0")
+        show(io, _normalize_expr_for_hash(island_def.body, :__NONE__))
+    end
+    return bytes2hex(sha256(meta_salt))
+end
+
+function _read_tier1_island_cache(
+    t1_key::String,
+    wasm_url::Union{String, Nothing},
+)
+    dir = wasm_cache_dir()
+    dir === nothing && return nothing
+    meta_path = joinpath(dir, "islands", "$(t1_key).json")
+    isfile(meta_path) || return nothing
+
+    meta = try
+        JSON.parsefile(meta_path)
+    catch
+        return nothing
+    end
+    meta isa AbstractDict || return nothing
+
+    # Verify every recorded source dependency file still exists and matches its SHA-256
+    dep_hashes = get(meta, "dep_hashes", nothing)
+    (dep_hashes isa AbstractDict && !isempty(dep_hashes)) || return nothing
+    dep_files = String[]
+    for (fpath, expected_sha) in dep_hashes
+        p = String(fpath)
+        isfile(p) || return nothing
+        actual_sha = try
+            bytes2hex(sha256(read(p)))
+        catch
+            return nothing
+        end
+        actual_sha == String(expected_sha) || return nothing
+        push!(dep_files, p)
+    end
+    sort!(dep_files)
+
+    wasm_key = String(get(meta, "wasm_key", ""))
+    isempty(wasm_key) && return nothing
+    wasm_bytes = _read_cached_wasm(wasm_key)
+    wasm_bytes === nothing && return nothing
+
+    js_template = String(get(meta, "js", ""))
+    isempty(js_template) && return nothing
+    js = if wasm_url !== nothing
+        replace(js_template, _TIER1_WASM_URL_PLACEHOLDER => _esc_js_str(wasm_url))
+    else
+        js_template
+    end
+
+    out = IslandJSOutput(
+        js,
+        String(get(meta, "component_name", "")),
+        Int(get(meta, "n_signals", 0)),
+        Int(get(meta, "n_handlers", 0)),
+        length(wasm_bytes),
+        wasm_bytes,
+    )
+    return (output = out, dep_files = dep_files, cache_key = wasm_key)
+end
+
+function _write_tier1_island_cache(
+    t1_key::String,
+    out,
+    wasm_key::String,
+    wasm_url::Union{String, Nothing},
+    dep_files::Vector{String},
+)
+    dir = wasm_cache_dir()
+    (dir === nothing || isempty(dep_files) || isempty(wasm_key)) && return nothing
+    try
+        dep_hashes = Dict{String, String}()
+        for f in dep_files
+            isfile(f) || continue
+            ap = abspath(f)
+            dep_hashes[ap] = bytes2hex(sha256(read(ap)))
+        end
+        isempty(dep_hashes) && return nothing
+
+        js_template = if wasm_url !== nothing
+            replace(out.js, _esc_js_str(wasm_url) => _TIER1_WASM_URL_PLACEHOLDER)
+        else
+            out.js
+        end
+
+        meta_dir = joinpath(dir, "islands")
+        mkpath(meta_dir)
+        dest = joinpath(meta_dir, "$(t1_key).json")
+        tmp = joinpath(meta_dir, ".$(t1_key).$(getpid()).tmp")
+        payload = Dict{String, Any}(
+            "component_name" => out.component_name,
+            "n_signals" => out.n_signals,
+            "n_handlers" => out.n_handlers,
+            "wasm_size" => out.wasm_size,
+            "wasm_key" => wasm_key,
+            "dep_hashes" => dep_hashes,
+            "js" => js_template,
+        )
+        write(tmp, JSON.json(payload))
+        mv(tmp, dest; force = true)
+    catch
+        # Caching is strictly best-effort and must never break a build.
+    end
+    return nothing
 end
 
 function _read_cached_wasm(cache_key::String)::Union{Vector{UInt8}, Nothing}

@@ -1,11 +1,10 @@
 # Memo.jl - Cached computed values
 
-# Global memo ID counter
-const MEMO_ID_COUNTER = Ref{UInt64}(0)
+# Global memo ID counter (thread-safe for concurrent SSR + background compilation)
+const MEMO_ID_COUNTER = Threads.Atomic{UInt64}(0)
 
 function next_memo_id()::UInt64
-    MEMO_ID_COUNTER[] += 1
-    return MEMO_ID_COUNTER[]
+    return Threads.atomic_add!(MEMO_ID_COUNTER, UInt64(1)) + UInt64(1)
 end
 
 # ─── Analysis-mode memo getter ───

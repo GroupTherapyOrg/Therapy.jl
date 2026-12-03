@@ -180,8 +180,8 @@ export ALIGN_START, ALIGN_CENTER, ALIGN_END, VIEWPORT_PAD
 export SiteConfig, PageRoute, BuildResult, build_static_site
 
 # Exports - App Framework
-export App, InteractiveComponent
-export dev, build, preview, run
+export App, InteractiveComponent, DevServerHandle
+export dev, serve, build, preview, run, apply_config_file!
 
 # Module initialization
 function __init__() end

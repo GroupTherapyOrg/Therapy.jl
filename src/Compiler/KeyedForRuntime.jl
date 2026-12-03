@@ -1955,7 +1955,7 @@ function _emit_keyed_for_js(plans::Vector{KeyedForPlan})::Tuple{
             end
             push!(
                 post_hydrate_parts,
-                "        if(hk_$(hk))hk_$(hk).addEventListener('$(dom_ev)',function(e){var t=e.target,row=t;while(row&&row!==hk_$(hk)&&row.tagName!=='$(root_tag_upper)'){row=row.parentNode;}if(!row||row===hk_$(hk)||row._k===undefined)return;$(join(checks, ""))});",
+                "        if(hk_$(hk))hk_$(hk).addEventListener('$(dom_ev)',function(e){var t=e.target,row=t;while(row&&row!==hk_$(hk)&&row.tagName!=='$(root_tag_upper)'){row=row.parentNode;}if(!row||row===hk_$(hk)||row._k===undefined)return;$(join(checks, ""))},_ac?{signal:_ac.signal}:false);",
             )
         end
     end

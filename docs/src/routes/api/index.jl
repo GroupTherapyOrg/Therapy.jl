@@ -378,10 +378,10 @@ end""",
 end""",
                     ),
                     api_entry(
-                        "App(...; favicon, head_extra, prism_languages) & preview(app)",
+                        "App(...; favicon, head_extra, prism_languages, config_file) & preview(app)",
                         "app",
                         (
-                            "Configure first-class ",
+                            "Configure ",
                             c("<head>"),
                             " metadata identically across ",
                             c("dev"),
@@ -391,7 +391,11 @@ end""",
                             c("build"),
                             ", and ",
                             c("preview"),
-                            ". Use ",
+                            ". Pass ",
+                            c("config_file = \"therapy.toml\""),
+                            " to reload declarative fields live during ",
+                            c("dev"),
+                            " without restarting Julia. Use ",
                             c("julia app.jl preview --port 4175"),
                             " to inspect a built ",
                             c("dist/"),
@@ -404,8 +408,35 @@ end""",
     favicon = "/favicon.svg",
     head_extra = "<meta name=\\"theme-color\\" content=\\"#1c7322\\">",
     prism_languages = ["julia", "bash"],
+    config_file = "therapy.toml",
 )
 Therapy.run(app)""",
+                    ),
+                    api_entry(
+                        "dev(app; port, host, async) & serve(app)",
+                        "app",
+                        (
+                            "Start the instant-boot dev server with lazy on-demand WasmGC compilation, a persistent two-tier ",
+                            c(".therapy/cache/islands/"),
+                            " cache, live Tailwind CSS HMR, disk-backed static mounts, and structured error overlays. Pass ",
+                            c("async = true"),
+                            " from the REPL or tests to get a ",
+                            c("DevServerHandle"),
+                            " you can shut down with ",
+                            c("close(handle)"),
+                            ". Query ",
+                            c("/_therapy/status"),
+                            " or ",
+                            c("/_therapy/wait?since=<rev>"),
+                            " from scripts and editors to check build health.",
+                        ),
+                        """# Interactive REPL / programmatic dev server
+handle = dev(app; port = 8080, async = true)
+# ... edit routes, islands, CSS, static files, or therapy.toml ...
+close(handle)
+
+# Production full-stack Julia server (SSR + API + WebSockets)
+serve(app; port = 8080, host = "0.0.0.0")""",
                     ),
                     api_entry(
                         "js(code::String, args...)",

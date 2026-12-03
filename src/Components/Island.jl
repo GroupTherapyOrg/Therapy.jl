@@ -32,6 +32,7 @@ struct IslandDef
     prop_names::Vector{Symbol} # keyword argument names (for JS prop hydration)
     prop_types::Vector{Type}   # declared types, in the same order as prop_names
     hydrate::Symbol            # :eager, :idle, or :visible
+    source_file::String        # absolute source path captured via __source__.file ("" if eval/REPL)
 end
 
 # Backward-compatible constructors
@@ -43,6 +44,7 @@ IslandDef(name::Symbol, render_fn::Function) = IslandDef(
     Symbol[],
     Type[],
     :idle,
+    "",
 )
 IslandDef(name::Symbol, render_fn::Function, has_children::Bool) = IslandDef(
     name,
@@ -52,13 +54,14 @@ IslandDef(name::Symbol, render_fn::Function, has_children::Bool) = IslandDef(
     Symbol[],
     Type[],
     :idle,
+    "",
 )
 IslandDef(
     name::Symbol,
     render_fn::Function,
     has_children::Bool,
     body::Union{Expr, Nothing},
-) = IslandDef(name, render_fn, has_children, body, Symbol[], Type[], :idle)
+) = IslandDef(name, render_fn, has_children, body, Symbol[], Type[], :idle, "")
 IslandDef(
     name::Symbol,
     render_fn::Function,
@@ -66,7 +69,16 @@ IslandDef(
     body::Union{Expr, Nothing},
     prop_names::Vector{Symbol},
     prop_types::Vector{Type},
-) = IslandDef(name, render_fn, has_children, body, prop_names, prop_types, :idle)
+) = IslandDef(name, render_fn, has_children, body, prop_names, prop_types, :idle, "")
+IslandDef(
+    name::Symbol,
+    render_fn::Function,
+    has_children::Bool,
+    body::Union{Expr, Nothing},
+    prop_names::Vector{Symbol},
+    prop_types::Vector{Type},
+    hydrate::Symbol,
+) = IslandDef(name, render_fn, has_children, body, prop_names, prop_types, hydrate, "")
 
 """
 Marker wrapping children content for SSR rendering as `<therapy-children>`.
@@ -109,14 +121,42 @@ const ISLAND_REGISTRY = Dict{Symbol, IslandDef}()
 # Keep all observed variants so compilation can fail closed instead of silently
 # selecting whichever instance happened to render last.
 const ISLAND_PROP_VARIANTS = Dict{Symbol, Vector{Dict{Symbol, Any}}}()
+const _ISLAND_PROP_VARIANTS_LOCK = ReentrantLock()
+const _SUPPRESS_PROP_RECORDING_KEY = :_therapy_suppress_prop_recording
+
+function with_suppressed_prop_recording(f::Function)
+    tls = task_local_storage()
+    prev = get(tls, _SUPPRESS_PROP_RECORDING_KEY, false)
+    tls[_SUPPRESS_PROP_RECORDING_KEY] = true
+    try
+        return f()
+    finally
+        tls[_SUPPRESS_PROP_RECORDING_KEY] = prev
+    end
+end
 
 function record_island_props!(name::Symbol, props::Dict{Symbol, Any})
-    variants = get!(ISLAND_PROP_VARIANTS, name, Dict{Symbol, Any}[])
-    any(existing -> isequal(existing, props), variants) || push!(variants, deepcopy(props))
+    get(task_local_storage(), _SUPPRESS_PROP_RECORDING_KEY, false) === true && return props
+    lock(_ISLAND_PROP_VARIANTS_LOCK) do
+        variants = get!(ISLAND_PROP_VARIANTS, name, Dict{Symbol, Any}[])
+        any(existing -> isequal(existing, props), variants) || push!(variants, deepcopy(props))
+    end
     return props
 end
 
-clear_island_prop_variants!() = empty!(ISLAND_PROP_VARIANTS)
+function clear_island_prop_variants!()
+    lock(_ISLAND_PROP_VARIANTS_LOCK) do
+        empty!(ISLAND_PROP_VARIANTS)
+    end
+    return nothing
+end
+
+function get_island_prop_variants(name::Symbol)
+    lock(_ISLAND_PROP_VARIANTS_LOCK) do
+        variants = get(ISLAND_PROP_VARIANTS, name, nothing)
+        return variants === nothing ? nothing : deepcopy(variants)
+    end
+end
 
 # Registry for prop transforms — compute extra props for hydration (e.g., mode flags)
 # Transform functions mutate the props dict in-place, adding computed keys.
@@ -152,7 +192,19 @@ function _parse_island_hydrate_opt(opt)::Symbol
     )
 end
 
-function _build_island_macro_expr(mod::Module, expr, hydrate::Symbol)
+function _normalize_source_file(src)::String
+    src === nothing && return ""
+    f = src isa LineNumberNode ? string(src.file) : string(src)
+    (isempty(f) || f == "none" || startswith(f, "REPL[")) && return ""
+    return isfile(f) ? abspath(f) : ""
+end
+
+function _build_island_macro_expr(
+    mod::Module,
+    expr,
+    hydrate::Symbol,
+    source::Union{LineNumberNode, Nothing} = nothing,
+)
     # Validate: must be a function definition
     if !_is_function_def(expr)
         error(
@@ -189,6 +241,7 @@ function _build_island_macro_expr(mod::Module, expr, hydrate::Symbol)
     prop_names_val = _extract_kwarg_names(expr)
     prop_types_val = _extract_kwarg_types(expr)
     hydrate_sym = QuoteNode(hydrate)
+    source_file_val = _normalize_source_file(source)
 
     # Use GlobalRef to bind module-internal names at macro expansion time
     _IslandDef = GlobalRef(mod, :IslandDef)
@@ -208,6 +261,7 @@ function _build_island_macro_expr(mod::Module, expr, hydrate::Symbol)
                 $prop_names_val,
                 Type[$(prop_types_val...)],
                 $hydrate_sym,
+                $source_file_val,
             )
             $_REGISTRY[$name_sym] = $fname
         end,
@@ -231,12 +285,12 @@ Optional hydration strategy (`hydrate = :eager | :idle | :visible`, default `:id
 - `:visible`: defer hydration until the island scrolls near the viewport (`IntersectionObserver`)
 """
 macro island(expr)
-    return _build_island_macro_expr(@__MODULE__, expr, :idle)
+    return _build_island_macro_expr(@__MODULE__, expr, :idle, __source__)
 end
 
 macro island(opt, expr)
     hydrate = _parse_island_hydrate_opt(opt)
-    return _build_island_macro_expr(@__MODULE__, expr, hydrate)
+    return _build_island_macro_expr(@__MODULE__, expr, hydrate, __source__)
 end
 
 # Helper: check if an expression is a function definition

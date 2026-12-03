@@ -1,11 +1,10 @@
 # Signal.jl - Core reactive primitive
 
-# Global signal ID counter
-const SIGNAL_ID_COUNTER = Ref{UInt64}(0)
+# Global signal ID counter (thread-safe for concurrent SSR + background compilation)
+const SIGNAL_ID_COUNTER = Threads.Atomic{UInt64}(0)
 
 function next_signal_id()::UInt64
-    SIGNAL_ID_COUNTER[] += 1
-    return SIGNAL_ID_COUNTER[]
+    return Threads.atomic_add!(SIGNAL_ID_COUNTER, UInt64(1)) + UInt64(1)
 end
 
 # Analysis mode globals are in Context.jl (must be available before Effect.jl/Memo.jl)

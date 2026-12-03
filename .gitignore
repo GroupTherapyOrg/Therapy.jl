@@ -10,6 +10,7 @@ deps/build.log
 dist/
 docs/dist/
 benchmarks/dist/
+.therapy/
 
 # IDE
 .vscode/

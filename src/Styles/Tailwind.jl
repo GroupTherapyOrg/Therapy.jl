@@ -350,6 +350,104 @@ end
 
 export TW
 
+const _TAILWIND_CLI_LOCK = ReentrantLock()
+const _TAILWIND_CLI_CACHE = Ref{Union{Nothing, Cmd}}(nothing)
+
+function _resolve_tailwind_cli_cmd()::Union{Nothing, Cmd}
+    lock(_TAILWIND_CLI_LOCK) do
+        if _TAILWIND_CLI_CACHE[] !== nothing
+            return _TAILWIND_CLI_CACHE[]
+        end
+
+        # 1. Auto-provisioned binary (downloads on first use, cached thereafter)
+        try
+            cli_path = ensure_tailwind_cli()
+            cmd = `$cli_path`
+            _TAILWIND_CLI_CACHE[] = cmd
+            return cmd
+        catch e
+            @debug "Auto-provisioned Tailwind CLI unavailable: $e"
+        end
+
+        # 2. Standalone CLI in PATH
+        if Sys.which("tailwindcss") !== nothing
+            cmd = `tailwindcss`
+            _TAILWIND_CLI_CACHE[] = cmd
+            return cmd
+        end
+
+        # 3. npx tailwindcss
+        if Sys.which("npx") !== nothing
+            cmd = `npx tailwindcss`
+            _TAILWIND_CLI_CACHE[] = cmd
+            return cmd
+        end
+
+        return nothing
+    end
+end
+
+"""
+    build_tailwind_css_detailed(;
+        input_css::String,
+        output_file::String,
+        minify::Bool = true,
+        cwd::String = ".",
+    ) -> NamedTuple{(:ok, :error, :duration_ms), Tuple{Bool, String, Float64}}
+
+Run the Tailwind CLI and return structured status, captured stderr on error, and
+wall-clock build duration in milliseconds.
+"""
+function build_tailwind_css_detailed(;
+    input_css::String,
+    output_file::String,
+    minify::Bool = true,
+    cwd::String = ".",
+)::NamedTuple{(:ok, :error, :duration_ms), Tuple{Bool, String, Float64}}
+    t0 = time()
+    mkpath(dirname(abspath(output_file)))
+
+    cli_base = _resolve_tailwind_cli_cmd()
+    if cli_base === nothing
+        return (
+            ok = false,
+            error = "Tailwind CLI not available (auto-download failed and no tailwindcss/npx found in PATH)",
+            duration_ms = (time() - t0) * 1000.0,
+        )
+    end
+
+    abs_input = abspath(input_css)
+    abs_output = abspath(output_file)
+    abs_cwd = abspath(cwd)
+
+    minify_flag = minify ? `--minify` : ``
+    cmd = `$cli_base -i $abs_input -o $abs_output $minify_flag --cwd $abs_cwd`
+
+    err_buf = IOBuffer()
+    out_buf = IOBuffer()
+    try
+        proc = Base.run(
+            pipeline(ignorestatus(cmd); stdout = out_buf, stderr = err_buf);
+            wait = true,
+        )
+        dur = (time() - t0) * 1000.0
+        if proc.exitcode == 0 && isfile(abs_output)
+            return (ok = true, error = "", duration_ms = dur)
+        end
+        err_text = strip(String(take!(err_buf)))
+        if isempty(err_text)
+            err_text = strip(String(take!(out_buf)))
+        end
+        if isempty(err_text)
+            err_text = "Tailwind CLI exited with code $(proc.exitcode)"
+        end
+        return (ok = false, error = err_text, duration_ms = dur)
+    catch e
+        dur = (time() - t0) * 1000.0
+        return (ok = false, error = sprint(showerror, e), duration_ms = dur)
+    end
+end
+
 """
     build_tailwind_css(;
         input_css::String,
@@ -369,16 +467,7 @@ Tailwind v4 auto-detects config from:
 - `@config` directive in input CSS
 - `tailwind.config.js` in the same directory as input CSS
 
-Returns `true` if build succeeded, `false` if no CLI available.
-
-# Example
-```julia
-success = build_tailwind_css(
-    input_css = "docs/input.css",
-    output_file = "docs/dist/styles.css",
-    cwd = "docs"
-)
-```
+Returns `true` if build succeeded, `false` if no CLI available or build failed.
 """
 function build_tailwind_css(;
     input_css::String,
@@ -386,47 +475,16 @@ function build_tailwind_css(;
     minify::Bool = true,
     cwd::String = ".",
 )
-    # Ensure output directory exists
-    mkpath(dirname(output_file))
-
-    # Convert all paths to absolute to avoid issues with --cwd
-    abs_input = abspath(input_css)
-    abs_output = abspath(output_file)
-    abs_cwd = abspath(cwd)
-
-    minify_flag = minify ? `--minify` : ``
-    cwd_flag = `--cwd $abs_cwd`
-
-    # 1. Try auto-provisioned binary (downloads on first use, cached thereafter)
-    try
-        cli_path = ensure_tailwind_cli()
-        cmd = `$cli_path -i $abs_input -o $abs_output $minify_flag $cwd_flag`
-        Base.run(cmd, wait = true)
-        return true
-    catch e
-        @debug "Auto-provisioned Tailwind CLI failed: $e"
+    res = build_tailwind_css_detailed(;
+        input_css = input_css,
+        output_file = output_file,
+        minify = minify,
+        cwd = cwd,
+    )
+    if !res.ok
+        @warn "Tailwind CSS build failed: $(res.error)"
     end
-
-    # 2. Try standalone CLI in PATH
-    try
-        cmd = `tailwindcss -i $abs_input -o $abs_output $minify_flag $cwd_flag`
-        Base.run(cmd, wait = true)
-        return true
-    catch
-        # Standalone CLI not found, try npx
-    end
-
-    # 3. Try npx (requires Node.js + tailwindcss installed)
-    try
-        cmd = `npx tailwindcss -i $abs_input -o $abs_output $minify_flag $cwd_flag`
-        Base.run(cmd, wait = true)
-        return true
-    catch
-        # npx also failed
-    end
-
-    @warn "Tailwind CLI not available. Auto-download failed and no CLI found in PATH. Using CDN fallback."
-    return false
+    return res.ok
 end
 
 """
@@ -443,8 +501,11 @@ function ensure_tailwind_input(
     input_path = joinpath(dir, "input.css")
 
     if !isfile(input_path)
-        # Generate @source directives for each content path
-        source_directives = join(["@source \"$path\";" for path in source_paths], "\n")
+        # Generate @source directives for each content path (always POSIX '/' for CSS strings)
+        source_directives = join(
+            ["@source \"$(replace(path, "\\" => "/"))\";" for path in source_paths],
+            "\n",
+        )
 
         input_content = """
 @import "tailwindcss";

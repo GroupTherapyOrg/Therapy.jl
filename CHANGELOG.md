@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.5.0](https://github.com/GroupTherapyOrg/Therapy.jl/compare/v0.4.0...v0.5.0) (2026-12-03)
+
+### Features
+
+* **Instant-Boot Near-Zero-Restart `dev(app)` Server:** `dev(app)` now binds HTTP immediately without blocking on upfront WasmGC compilation, compiling `@island` modules lazily on first request through a two-tier memory and disk cache (`.therapy/cache/islands/`) keyed by island source, transitive helper files, and `Therapy` / `WasmTarget` versions.
+* **Live CSS HMR & Stylesheet Serving:** Added a long-lived `tailwindcss --watch` sidecar with atomic CSS updates, zero-reload `<link>` cache-busting swaps in the browser, and reliable `/styles.css` serving in both `dev` and `run` modes.
+* **Live Routes, Components, Static Mounts, and `therapy.toml` Hot-Reload:** Adding, editing, or deleting files under `src/routes/`, `src/components/`, mounted static directories (`staticfiles` / `dynamicfiles`), or declarative `therapy.toml` (`config_file`) updates the running server live with no Julia restart.
+* **Structured Error Overlay & Dev Diagnostics:** Compilation and reload errors render in a dismissible browser overlay and clear automatically on the next green save. Added `/_therapy/status`, `/_therapy/wait?since=<rev>&timeout=<ms>`, and `POST /_therapy/rebuild` endpoints plus `DevServerHandle` (`dev(app; async = true)` / `close(handle)`).
+* **Hardened Production `serve(app)` Server:** Pre-compiles routes and islands at startup, serves mounted static assets, `/styles.css`, and external `/_therapy/islands/*.wasm` bundles cleanly, and exposes health and graceful shutdown behavior.
+
+### Bug Fixes
+
+* **Cross-Platform & Windows Path Safety:** Normalized watcher keys, island source dependency lookups, Tailwind `@source` globs, and static file containment checks across POSIX and Windows path separators, case-insensitive drives, and drive-letter traversal edge cases.
+* **Compiler & Reactivity Isolation:** Preserved clean per-island compilation state and isolated `ISLAND_REGISTRY` mutations so incremental island reloads never leak state across rebuilds.
+
+### Verification & Documentation
+
+* Added `test/dev_server_tests.jl` (113 assertions) covering instant boot, lazy WasmGC compilation, persistent disk cache reuse, route add/edit/delete, helper-to-island invalidation, Tailwind CSS HMR, live static mounts, `therapy.toml` reload, `/_therapy/status`, `/_therapy/wait`, and `serve(app)` parity.
+* Updated the `Therapy.jl` documentation site (`docs/app.jl` + `docs/therapy.toml`) to dogfood declarative `therapy.toml` hot-reload and document the `dev` / `serve` workflow.
+
 ## [0.4.0](https://github.com/GroupTherapyOrg/Therapy.jl/compare/v0.3.0...v0.4.0) (2026-12-02)
 
 ### ⚠ BREAKING CHANGES
