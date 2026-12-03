@@ -7,9 +7,17 @@
 
 const _SHOWCASE_NOTEBOOKS = [
     (
+        key = :surface3d_explorer,
+        slug = "surface3d_explorer",
+        href = "/notebooks/",
+        label = "3D Surfaces & Chaos",
+        badge = "WasmMakie Axis3 + Scoped ToC · WasmGC",
+        summary = "Interactive 3D WasmMakie Axis3 wave interference surface and Lorenz strange attractor compiled from Pluto to WebAssembly, complete with a scoped sticky PlutoUI TableOfContents running inside Therapy's page shell.",
+    ),
+    (
         key = :svd_geometry,
         slug = "svd_geometry",
-        href = "/notebooks/",
+        href = "/notebooks/svd/",
         label = "Matrix Geometry & SVD",
         badge = "Linear Algebra · WasmGC",
         summary = "Interactive 2x2 matrix transformation and exact singular value decomposition rendered as live theme-reactive SVG in WebAssembly.",
@@ -21,6 +29,14 @@ const _SHOWCASE_NOTEBOOKS = [
         label = "Monte Carlo & CLT Lab",
         badge = "Random.Xoshiro + Statistics · WasmGC",
         summary = "Live Julia Random.Xoshiro Monte Carlo sampler and Statistics mean/std converging onto the Central Limit Theorem Gaussian curve.",
+    ),
+    (
+        key = :fractals,
+        slug = "fractals",
+        href = "/notebooks/fractals/",
+        label = "Fractals & Julia Sets",
+        badge = "PlutoUI + Scoped ToC · WasmGC",
+        summary = "Interactive complex sequences, PlutoImageCoordinatePicker, TwoColumn controls, live WasmMakie Julia sets, and an embedded sticky PlutoUI table of contents.",
     ),
 ]
 
@@ -129,7 +145,7 @@ function NotebookShowcase(active_key::Symbol)
                 ),
                 P(:class => "tv-body text-[15px] max-w-3xl", active.summary),
                 Div(
-                    :class => "tv-stage p-5 sm:p-8",
+                    :class => "tv-stage p-5 sm:p-8 overflow-x-clip",
                     SnapshotNotebook(frag_path; assets_base = assets_base),
                 ),
                 P(

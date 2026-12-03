@@ -1,1 +1,1 @@
-() -> NotebookShowcase(:svd_geometry)
+() -> NotebookShowcase(:surface3d_explorer)
