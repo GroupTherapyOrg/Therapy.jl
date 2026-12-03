@@ -17,7 +17,7 @@ Full-stack Julia web framework: SSR pages plus fine-grained SolidJS/Leptos-style
 
 ## Installation
 
-Requires **Julia 1.12 or 1.13**.
+Install from the Julia General registry:
 
 ```julia
 using Pkg

@@ -8,7 +8,7 @@ let PILLARS = [
     (
         index = "02",
         title = "WasmTarget.jl (WasmGC)",
-        summary = "Compile @island handlers, memos, and effects directly from Julia 1.12 or 1.13 into compact WebAssembly (WasmGC) modules supporting Int64, Bool, Float64, String, and Vector values.",
+        summary = "Compile @island handlers, memos, and effects directly from pure Julia into compact WebAssembly (WasmGC) modules supporting Int64, Bool, Float64, String, and Vector values.",
         href = "/getting-started/#interactivity",
     ),
     (
@@ -135,7 +135,7 @@ end"""
                     H2(:class => "tv-title text-2xl sm:text-3xl", "Architecture"),
                     P(
                         :class => "tv-body text-base",
-                        "Pre-rendered HTML by default, compiled WasmGC islands for client interactivity, and full-stack Julia 1.12 or 1.13 end to end.",
+                        "Pre-rendered HTML by default, compiled WasmGC islands for client interactivity, and full-stack Julia end to end.",
                     ),
                 ),
                 Div(

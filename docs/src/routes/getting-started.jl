@@ -22,7 +22,7 @@
             # Header
             Div(
                 :class => "space-y-4",
-                P(:class => "tv-eyebrow", "Guide · Julia 1.12 or 1.13"),
+                P(:class => "tv-eyebrow", "Guide · Pure Julia + WasmGC"),
                 H1(:class => "tv-display text-4xl sm:text-5xl", "Getting Started"),
                 P(
                     :class => "tv-lede",
@@ -36,9 +36,9 @@
                 :class => sec_cls,
                 H2(:id => "installation", :class => h2_cls, "Installation"),
                 p(
-                    "Therapy.jl supports ",
-                    Strong(:class => "text-[var(--text)]", "Julia 1.12 or 1.13"),
-                    " with WasmTarget.jl (WasmGC). Install it from the General registry:",
+                    "Therapy.jl compiles interactive islands with ",
+                    Strong(:class => "text-[var(--text)]", "WasmTarget.jl (WasmGC)"),
+                    ". Install it from the Julia General registry:",
                 ),
                 CodeBlock(
                     """using Pkg
@@ -372,7 +372,7 @@ js("localStorage.setItem('count', \\\$1)", count())""";
                 :class => sec_cls,
                 H2(:id => "running", :class => h2_cls, "Running Your App"),
                 p(
-                    "Run with Julia 1.12 or 1.13. Choose between live HMR development, a full-stack Julia server, or a standalone interactive web app bundle:",
+                    "Choose between live HMR development, a full-stack Julia server, or a standalone interactive web app bundle:",
                 ),
                 Div(
                     :class => "tv-table-wrap mt-2",
