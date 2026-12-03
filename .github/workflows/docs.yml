@@ -64,11 +64,12 @@ jobs:
           julia --startup-file=no --project=docs -e '
             using Pkg
             try
+              any(r -> r.name == "General", Pkg.Registry.reachable_registries()) || Pkg.Registry.add("General")
               Pkg.resolve()
               Pkg.instantiate()
             catch
               withenv("JULIA_PKG_SERVER" => "") do
-                Pkg.Registry.update()
+                any(r -> r.name == "General", Pkg.Registry.reachable_registries()) ? Pkg.Registry.update() : Pkg.Registry.add("General")
                 Pkg.resolve()
                 Pkg.instantiate()
               end
