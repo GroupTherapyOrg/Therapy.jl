@@ -128,6 +128,15 @@ jobs:
           - macos-latest
           - windows-latest
     steps:
+      # Binaryen_jll on Windows ships libbinaryen.dll (MinGW); its static
+      # ThreadPool destructor calls std::thread::join() during DLL_PROCESS_DETACH
+      # under the OS loader lock, deadlocking wasm-opt.exe on exit whenever >1
+      # worker thread is spawned. BINARYEN_CORES=1 keeps wasm-opt single-threaded.
+      - name: Avoid Binaryen_jll Windows DLL ThreadPool exit deadlock
+        if: runner.os == 'Windows'
+        shell: bash
+        run: echo "BINARYEN_CORES=1" >> "$GITHUB_ENV"
+
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
           path: Therapy.jl
