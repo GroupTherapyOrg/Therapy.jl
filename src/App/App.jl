@@ -940,9 +940,10 @@ $(all_js)
     # Build HTML document
     # No <base href> tag — it breaks #hash anchor links (same issue as Astro/Vue/Next.js).
     # Instead, all URLs are prefixed with base_path at build time.
+    effective_base_path = for_build ? app.base_path : ""
     html = """
 <!DOCTYPE html>
-<html lang="en" data-base-path="$(app.base_path)">
+<html lang="en" data-base-path="$(effective_base_path)">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">

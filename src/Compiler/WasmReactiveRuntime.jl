@@ -27,6 +27,10 @@ function _signal_wasm_kind(sig::AnalyzedSignal)::Symbol
         return :f64
     elseif sig.type !== nothing && sig.type <: AbstractVector
         return :vec_ref
+    elseif sig.type !== nothing && sig.type <: Integer
+        return :i64
+    elseif sig.type !== nothing && isconcretetype(sig.type) && isstructtype(sig.type) && !(sig.type <: Number)
+        return :struct_ref
     else
         return :i64
     end

@@ -94,6 +94,13 @@ end
 function _kfor_field_kind(fname::Symbol, ft::Type, key_field::Symbol)::Symbol
     if fname === key_field && ft <: Integer
         return :key_i64
+    elseif Nothing <: ft
+        inner = Base.nonnothingtype(ft)
+        if inner === Bool
+            return :opt_bool
+        else
+            return :opt_str
+        end
     elseif ft <: AbstractString
         return :str
     elseif ft === Bool
@@ -108,15 +115,27 @@ function _kfor_field_kind(fname::Symbol, ft::Type, key_field::Symbol)::Symbol
 end
 
 function _kfor_slot_julia_type(kind::Symbol)::DataType
-    kind === :str && return String
+    (kind === :str || kind === :opt_str) && return String
     kind === :f64 && return Float64
-    kind === :bool && return Bool
+    (kind === :bool || kind === :opt_bool) && return Bool
     return Int64
 end
 
 function _kfor_slot_extract_expr(slot::_KeyedForSlot)
     f = QuoteNode(slot.field)
-    if slot.kind === :str
+    if slot.kind === :opt_str
+        return :(
+            let _v = getfield(item, $f)
+                _v === nothing ? "" : String(_v)
+            end
+        )
+    elseif slot.kind === :opt_bool
+        return :(
+            let _v = getfield(item, $f)
+                _v === nothing ? false : Bool(_v)
+            end
+        )
+    elseif slot.kind === :str
         return :(String(getfield(item, $f)))
     elseif slot.kind === :f64
         return :(Float64(getfield(item, $f)))
@@ -129,7 +148,7 @@ end
 
 function _kfor_slot_setter_expr(fid::Int, dom_expr, slot::_KeyedForSlot, val_expr, str_fn)
     si = Int32(slot.slot_idx)
-    if slot.kind === :str
+    if slot.kind === :str || slot.kind === :opt_str
         return :(
             _Therapy._wasm_kfor_set_slot_str(
                 Int32($fid),
@@ -147,7 +166,7 @@ function _kfor_slot_setter_expr(fid::Int, dom_expr, slot::_KeyedForSlot, val_exp
                 Float64($val_expr),
             )
         )
-    elseif slot.kind === :bool
+    elseif slot.kind === :bool || slot.kind === :opt_bool
         return :(
             _Therapy._wasm_kfor_set_slot_bool(
                 Int32($fid),
@@ -260,7 +279,13 @@ function _walk_keyed_template!(
                 )
             ft = fieldtype(elem_type, fname)
             kind = _kfor_field_kind(fname, ft, key_field)
-            target = attr_name == "class" ? :class : :attr
+            target = if attr_name == "class"
+                :class
+            elseif attr_name in ("checked", "disabled", "selected")
+                :prop
+            else
+                :attr
+            end
             if kind === :key_i64
                 slot = _KeyedForSlot(-1, fname, kind, path_js, target, attr_name)
                 push!(key_slots, slot)
@@ -451,6 +476,22 @@ and LIS helper shared across all keyed `For` nodes in an island.
 """
 function _emit_keyed_for_shared_helpers_expr()::Expr
     return quote
+        # Key-to-Int64 projector: exact identity for Integer keys, deterministic 64-bit FNV-1a
+        # over UTF-8 codeunits for String / Id{T} keys (enables String/ULID keyed For in WasmGC).
+        @inline _kfor_key_i64(k::Integer)::Int64 = Int64(k)
+        function _kfor_key_i64(s::String)::Int64
+            h = UInt64(0xcbf29ce484222325)
+            n = _WT.wasm_string_length(s)
+            i = 0
+            while i < n
+                h = xor(h, UInt64(_WT.wasm_string_codeunit(s, i))) * UInt64(0x100000001b3)
+                i += 1
+            end
+            # Mask to 48 bits so JS Number(kb) and create_batch 48-bit packing are 100% lossless
+            return reinterpret(Int64, h & UInt64(0x0000ffffffffffff))
+        end
+        @inline _kfor_key_i64(x)::Int64 = _kfor_key_i64(String(x))
+
         mutable struct _KeyDomMap
             keys::Vector{Int64}
             vals::Vector{Int32}
@@ -759,7 +800,7 @@ function _emit_fast_keyed_for_reconciler_expr(
                 i = from_idx
                 while i <= to_idx
                     item = items[i]
-                    k = Int64(getfield(item, $(QuoteNode(kf))))
+                    k = _kfor_key_i64(getfield(item, $(QuoteNode(kf))))
                     dom_id = st.next_dom
                     st.next_dom = dom_id + Int32(1)
                     s = $str_expr
@@ -816,7 +857,7 @@ function _emit_fast_keyed_for_reconciler_expr(
             i = from_idx
             while i <= to_idx
                 item = items[i]
-                k = Int64(getfield(item, $(QuoteNode(kf))))
+                k = _kfor_key_i64(getfield(item, $(QuoteNode(kf))))
                 dom_id = st.next_dom
                 st.next_dom = dom_id + Int32(1)
                 s = $str_expr
@@ -841,7 +882,7 @@ function _emit_fast_keyed_for_reconciler_expr(
             i = from_idx
             while i <= to_idx
                 item = items[i]
-                k = Int64(getfield(item, $(QuoteNode(kf))))
+                k = _kfor_key_i64(getfield(item, $(QuoteNode(kf))))
                 dom_id = st.next_dom
                 st.next_dom = dom_id + Int32(1)
                 s = $str_expr
@@ -948,7 +989,7 @@ function _emit_fast_keyed_for_reconciler_expr(
                 # 1. Common prefix
                 while start <= old_end && start <= new_end
                     item = items[start]
-                    k = Int64(getfield(item, $(QuoteNode(kf))))
+                    k = _kfor_key_i64(getfield(item, $(QuoteNode(kf))))
                     if old_keys[start] != k
                         break
                     end
@@ -968,7 +1009,7 @@ function _emit_fast_keyed_for_reconciler_expr(
                 # 2. Common suffix
                 while old_end >= start && new_end >= start
                     item = items[new_end]
-                    k = Int64(getfield(item, $(QuoteNode(kf))))
+                    k = _kfor_key_i64(getfield(item, $(QuoteNode(kf))))
                     if old_keys[old_end] != k
                         break
                     end
@@ -993,8 +1034,8 @@ function _emit_fast_keyed_for_reconciler_expr(
 
                 # 4. Cross-swap endpoints
                 if start < old_end && start < new_end
-                    k_new_start = Int64(getfield(items[start], $(QuoteNode(kf))))
-                    k_new_end = Int64(getfield(items[new_end], $(QuoteNode(kf))))
+                    k_new_start = _kfor_key_i64(getfield(items[start], $(QuoteNode(kf))))
+                    k_new_end = _kfor_key_i64(getfield(items[new_end], $(QuoteNode(kf))))
                     if old_keys[start] == k_new_end && old_keys[old_end] == k_new_start
                         dom_a = old_doms[start]
                         dom_b = old_doms[old_end]
@@ -1149,7 +1190,7 @@ function _emit_fast_keyed_for_reconciler_expr(
             matched = 0
             i = 1
             while i <= mid_new_len
-                k = Int64(getfield(items[start + i - 1], $(QuoteNode(kf))))
+                k = _kfor_key_i64(getfield(items[start + i - 1], $(QuoteNode(kf))))
                 oi = _kmap_get(tmap, k)
                 if oi >= Int32(0)
                     new_to_old[i] = oi
@@ -1214,7 +1255,7 @@ function _emit_fast_keyed_for_reconciler_expr(
             while m >= 1
                 ni = start + m - 1
                 item = items[ni]
-                k = Int64(getfield(item, $(QuoteNode(kf))))
+                k = _kfor_key_i64(getfield(item, $(QuoteNode(kf))))
                 s = $str_expr
                 oi = Int(new_to_old[m])
                 if oi == 0
@@ -1473,7 +1514,7 @@ function _emit_general_keyed_for_reconciler_expr(
                 i = 1
                 while i <= new_len
                     item = items[i]
-                    k = Int64(getfield(item, $(QuoteNode(kf))))
+                    k = _kfor_key_i64(getfield(item, $(QuoteNode(kf))))
                     dom_id = st.next_dom
                     st.next_dom = dom_id + Int32(1)
                     nkeys[i] = k
@@ -1504,7 +1545,7 @@ function _emit_general_keyed_for_reconciler_expr(
             while true
                 while start <= old_end && start <= new_end
                     item = items[start]
-                    k = Int64(getfield(item, $(QuoteNode(kf))))
+                    k = _kfor_key_i64(getfield(item, $(QuoteNode(kf))))
                     old_keys[start] != k && break
                     $(emit_update_slots(:start, :(old_doms[start])))
                     start += 1
@@ -1512,7 +1553,7 @@ function _emit_general_keyed_for_reconciler_expr(
 
                 while old_end >= start && new_end >= start
                     item = items[new_end]
-                    k = Int64(getfield(item, $(QuoteNode(kf))))
+                    k = _kfor_key_i64(getfield(item, $(QuoteNode(kf))))
                     old_keys[old_end] != k && break
                     $(emit_update_slots(:old_end, :(old_doms[old_end])))
                     old_end -= 1
@@ -1524,8 +1565,8 @@ function _emit_general_keyed_for_reconciler_expr(
                 end
 
                 if start < old_end && start < new_end
-                    k_new_start = Int64(getfield(items[start], $(QuoteNode(kf))))
-                    k_new_end = Int64(getfield(items[new_end], $(QuoteNode(kf))))
+                    k_new_start = _kfor_key_i64(getfield(items[start], $(QuoteNode(kf))))
+                    k_new_end = _kfor_key_i64(getfield(items[new_end], $(QuoteNode(kf))))
                     if old_keys[start] == k_new_end && old_keys[old_end] == k_new_start
                         dom_a = old_doms[start]
                         dom_b = old_doms[old_end]
@@ -1586,7 +1627,7 @@ function _emit_general_keyed_for_reconciler_expr(
                 i = start
                 while i <= new_end
                     item = items[i]
-                    k = Int64(getfield(item, $(QuoteNode(kf))))
+                    k = _kfor_key_i64(getfield(item, $(QuoteNode(kf))))
                     dom_id = st.next_dom
                     st.next_dom = dom_id + Int32(1)
                     nkeys[i] = k
@@ -1669,7 +1710,7 @@ function _emit_general_keyed_for_reconciler_expr(
             matched = 0
             i = 1
             while i <= mid_new_len
-                k = Int64(getfield(items[start + i - 1], $(QuoteNode(kf))))
+                k = _kfor_key_i64(getfield(items[start + i - 1], $(QuoteNode(kf))))
                 oi = _kmap_get(tmap, k)
                 if oi >= Int32(0)
                     new_to_old[i] = oi
@@ -1691,7 +1732,7 @@ function _emit_general_keyed_for_reconciler_expr(
                 i = 1
                 while i <= new_len
                     item = items[i]
-                    k = Int64(getfield(item, $(QuoteNode(kf))))
+                    k = _kfor_key_i64(getfield(item, $(QuoteNode(kf))))
                     dom_id = st.next_dom
                     st.next_dom = dom_id + Int32(1)
                     nkeys[i] = k
@@ -1749,7 +1790,7 @@ function _emit_general_keyed_for_reconciler_expr(
             while m >= 1
                 ni = start + m - 1
                 item = items[ni]
-                k = Int64(getfield(item, $(QuoteNode(kf))))
+                k = _kfor_key_i64(getfield(item, $(QuoteNode(kf))))
                 oi = Int(new_to_old[m])
                 if oi == 0
                     dom_id = st.next_dom
@@ -1870,6 +1911,9 @@ function _emit_keyed_for_js(plans::Vector{KeyedForPlan})::Tuple{
                     push!(upd_cases, "if(si===$(si))s[$(si)].nodeValue=v;")
                 elseif ds.target === :class
                     push!(upd_cases, "if(si===$(si))s[$(si)].className=v;")
+                elseif ds.target === :prop
+                    aname = _esc_js_str(ds.attr_name)
+                    push!(upd_cases, "if(si===$(si))s[$(si)]['$(aname)']=(v===true||v==='true');")
                 else
                     aname = _esc_js_str(ds.attr_name)
                     push!(upd_cases, "if(si===$(si))s[$(si)].setAttribute('$(aname)',v);")

@@ -25,6 +25,7 @@ import WasmTarget
 const WT = WasmTarget
 
 include("CanvasProvider.jl")
+include("HostExtension.jl")
 include("Floating.jl")
 include("Analysis.jl")
 include("SignalRuntime.jl")
@@ -1052,12 +1053,17 @@ function generate_island_js(
                     for (fi, fn) in kh.field_captures
                 )
                 needs_item = !isempty(kh.item_capture_indices) ||
-                    !isempty(kh.field_captures)
+                    !isempty(kh.field_captures) ||
+                    !(key_ft <: Integer)
                 cap_exprs = Any[]
                 new_field_types = Type[]
                 for (fi, fname) in enumerate(fnames)
                     if fi in kh.key_field_indices
-                        push!(cap_exprs, key_ft === Int64 ? :key : :(convert($key_ft, key)))
+                        if key_ft <: Integer
+                            push!(cap_exprs, key_ft === Int64 ? :key : :(convert($key_ft, key)))
+                        else
+                            push!(cap_exprs, :(getfield(item, $(QuoteNode(plan.key_field)))))
+                        end
                         push!(new_field_types, key_ft)
                     elseif fi in kh.item_capture_indices
                         push!(cap_exprs, :item)
@@ -1431,6 +1437,14 @@ function generate_island_js(
 
     Core.eval(island_mod, Expr(:block, phase2_exprs...))
 
+    # 2k. Active HostExtension Phase-2 expressions (e.g. RecallTherapyExt pull-cursor decoders)
+    host_exts = active_host_extensions()
+    for ext in host_exts
+        ext_p2, ext_keep = ext.phase2_exprs(analysis, sig_idx, island_mod)
+        append!(phase2_exprs, ext_p2)
+        append!(keep_export_calls, ext_keep)
+    end
+
     # ─── Compile island module with WasmTarget v2 ───
     host_mods = String["dom"]
     has_active_for && push!(host_mods, "for_fns")
@@ -1439,6 +1453,11 @@ function generate_island_js(
     !isempty(effect_js_plans) && push!(host_mods, "eff_js")
     has_shared_signals && push!(host_mods, "signals")
     active_canvas_provider() !== nothing && push!(host_mods, "canvas2d")
+    for ext in host_exts
+        for hm in ext.host_modules
+            hm in host_mods || push!(host_mods, hm)
+        end
+    end
 
     effective_opt_level = wasm_opt_o3 ? :O3 : opt_level
     init_fn = Base.invokelatest(getfield, island_mod, :_init)
@@ -1758,6 +1777,13 @@ function generate_island_js(
                     "        island._therapyUnsubs.push(window.__therapy.reg(\"$(sig.shared_name)\",Number(ex._get_s$(idx)()),function(v){ex._set_s$(idx)_ext(BigInt(Number(v)||0));_io.present();}));",
                 )
             end
+        end
+    end
+
+    # HostExtension post-hydration hooks (e.g., Recall WebSocket subscriptions pushed onto _therapyUnsubs)
+    for ext in host_exts
+        for hline in ext.hydrate_js(analysis, sig_idx, component_name)
+            push!(parts, "        " * hline)
         end
     end
 

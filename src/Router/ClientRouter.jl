@@ -262,6 +262,21 @@ function client_router_script(;
                 const swapDetail = { path, container };
                 window.dispatchEvent(new CustomEvent('therapy:router:before-swap', { detail: swapDetail }));
                 window.dispatchEvent(new CustomEvent('therapy:before-swap', { detail: swapDetail }));
+                // Clean up hydrated islands (event listeners, WS/Recall subscriptions) before replacing DOM
+                container.querySelectorAll('therapy-island[data-hydrated]').forEach(function(isl) {
+                    if (isl._therapyAbort) {
+                        try { isl._therapyAbort.abort(); } catch (e) {}
+                        isl._therapyAbort = null;
+                    }
+                    if (Array.isArray(isl._therapyUnsubs)) {
+                        isl._therapyUnsubs.forEach(function(unsub) {
+                            if (typeof unsub === 'function') {
+                                try { unsub(); } catch (e) {}
+                            }
+                        });
+                        isl._therapyUnsubs = [];
+                    }
+                });
                 container.innerHTML = newHTML;
 
                 // Navigation-safe prerequisites run in their emitted document

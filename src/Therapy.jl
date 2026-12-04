@@ -62,6 +62,7 @@ export create_signal,
     js,
     set_shared!
 export register_canvas_provider!, active_canvas_provider, CanvasProvider
+export HostExtension, register_host_extension!, unregister_host_extension!, active_host_extensions
 export create_compilable_signal, CompilableSignal, CompilableSetter
 export BindBool, BindClass, BindModal, ShowDescendants
 
