@@ -46,7 +46,7 @@ jobs:
               docs/*)
                 run_docs="true"
                 ;;
-              README.md|CHANGELOG.md|LICENSE*)
+              README.md|CHANGELOG.md|LICENSE*|.github/workflows/docs.yml)
                 ;;
               *)
                 run_full="true"
@@ -66,24 +66,24 @@ jobs:
     if: ${{ needs.scope.outputs.run_docs_check == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    env:
+      JULIA_CPU_TARGET: generic
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
           path: Therapy.jl
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
-        with:
-          repository: GroupTherapyOrg/WasmMakie.jl
-          path: WasmMakie.jl
       - uses: julia-actions/setup-julia@4c0cb0fce8556fdb04a90347310e5db8b1f98fb9 # v2
         with:
           version: '1.12'
       - uses: julia-actions/cache@d10a6fd8f31b12404a54613ebad242900567f2b9 # v2
+        with:
+          cache-name: julia-cache-generic;workflow=${{ github.workflow }};job=${{ github.job }}
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: Therapy.jl/.therapy-cache
-          key: therapy-wasm-linux-1.12-${{ hashFiles('Therapy.jl/Project.toml', 'Therapy.jl/src/Compiler/**/*.jl', 'Therapy.jl/docs/src/**/*.jl') }}
+          key: therapy-wasm-v2-linux-1.12-${{ hashFiles('Therapy.jl/Project.toml', 'Therapy.jl/src/Compiler/**/*.jl', 'Therapy.jl/docs/src/**/*.jl') }}
           restore-keys: |
-            therapy-wasm-linux-1.12-
+            therapy-wasm-v2-linux-1.12-
       - name: Instantiate docs environment (fast PkgServer with self-healing fallback)
         working-directory: Therapy.jl
         run: |
@@ -104,9 +104,9 @@ jobs:
       - name: Build docs site
         working-directory: Therapy.jl
         env:
-          THERAPY_CACHE_DIR: .therapy-cache
+          THERAPY_CACHE_DIR: ${{ github.workspace }}/Therapy.jl/.therapy-cache
         run: |
-          julia --startup-file=no --project=docs --optimize=3 docs/app.jl build
+          julia --startup-file=no --project=docs --optimize=2 docs/app.jl build
           test -f docs/dist/index.html
           test -f docs/dist/notebooks/index.html
 
@@ -137,20 +137,22 @@ jobs:
         shell: bash
         run: echo "BINARYEN_CORES=1" >> "$GITHUB_ENV"
 
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
-        with:
-          path: Therapy.jl
+      - name: Pin portable CPU target on x86-64 runners
+        if: runner.os != 'macOS'
+        shell: bash
+        run: echo "JULIA_CPU_TARGET=generic" >> "$GITHUB_ENV"
 
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
-          repository: GroupTherapyOrg/WasmMakie.jl
-          path: WasmMakie.jl
+          path: Therapy.jl
 
       - uses: julia-actions/setup-julia@4c0cb0fce8556fdb04a90347310e5db8b1f98fb9 # v2
         with:
           version: ${{ matrix.version }}
 
       - uses: julia-actions/cache@d10a6fd8f31b12404a54613ebad242900567f2b9 # v2
+        with:
+          cache-name: julia-cache-generic;workflow=${{ github.workflow }};job=${{ github.job }}
 
       - name: Setup Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -171,9 +173,9 @@ jobs:
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: Therapy.jl/.therapy-cache
-          key: therapy-wasm-${{ runner.os }}-${{ matrix.version }}-${{ hashFiles('Therapy.jl/Project.toml', 'Therapy.jl/src/Compiler/**/*.jl', 'Therapy.jl/docs/src/**/*.jl') }}
+          key: therapy-wasm-v2-${{ runner.os }}-${{ matrix.version }}-${{ hashFiles('Therapy.jl/Project.toml', 'Therapy.jl/src/Compiler/**/*.jl', 'Therapy.jl/docs/src/**/*.jl', 'Therapy.jl/test/**/*.jl') }}
           restore-keys: |
-            therapy-wasm-${{ runner.os }}-${{ matrix.version }}-
+            therapy-wasm-v2-${{ runner.os }}-${{ matrix.version }}-
 
       - name: Install Playwright
         working-directory: Therapy.jl
@@ -211,13 +213,13 @@ jobs:
       - name: Build docs site (required for E2E tests)
         working-directory: Therapy.jl
         env:
-          THERAPY_CACHE_DIR: .therapy-cache
+          THERAPY_CACHE_DIR: ${{ github.workspace }}/Therapy.jl/.therapy-cache
         run: |
-          julia --startup-file=no --project=docs --optimize=3 docs/app.jl build
+          julia --startup-file=no --project=docs --optimize=2 docs/app.jl build
 
       - name: Run tests (Julia + Playwright E2E)
         working-directory: Therapy.jl
         env:
-          THERAPY_CACHE_DIR: .therapy-cache
+          THERAPY_CACHE_DIR: ${{ github.workspace }}/Therapy.jl/.therapy-cache
         run: |
           julia --startup-file=no --project=. -e 'using Pkg; Pkg.test()'

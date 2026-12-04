@@ -30,6 +30,12 @@ Therapy.register_canvas_provider!(
     js_glue = WasmMakie.js_glue,
 )
 
+# Resolve relative THERAPY_CACHE_DIR against the caller's cwd (e.g. repo root in CI)
+# before switching into docs/, so actions/cache finds .therapy-cache at repo root.
+if haskey(ENV, "THERAPY_CACHE_DIR") && !isempty(strip(ENV["THERAPY_CACHE_DIR"]))
+    ENV["THERAPY_CACHE_DIR"] = abspath(ENV["THERAPY_CACHE_DIR"])
+end
+
 cd(@__DIR__)
 
 const IS_BUILD = !isempty(ARGS) && ARGS[1] == "build"
