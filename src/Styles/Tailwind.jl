@@ -19,7 +19,8 @@ const TAILWIND_BINARIES = Dict{Tuple{Symbol, Symbol}, String}(
     (:Darwin, :x86_64) => "tailwindcss-macos-x64",
     (:Linux, :x86_64) => "tailwindcss-linux-x64",
     (:Linux, :aarch64) => "tailwindcss-linux-arm64",
-    (:Windows, :x86_64) => "tailwindcss-windows-x64.exe",
+    (:NT, :x86_64) => "tailwindcss-windows-x64.exe",
+    (:NT, :aarch64) => "tailwindcss-windows-x64.exe",
 )
 
 # SHA256 checksums for v4.1.18 binaries
@@ -41,15 +42,16 @@ const TAILWIND_CHECKSUMS = Dict{String, String}(
 
 Return the Tailwind CLI binary name for the current platform.
 """
-function _tailwind_binary_name()
-    key = (Sys.KERNEL, Sys.ARCH)
+function _tailwind_binary_name(kernel::Symbol = Sys.KERNEL, arch::Symbol = Sys.ARCH)
+    norm_kernel = kernel === :Windows ? :NT : kernel
+    key = (norm_kernel, arch)
     if haskey(TAILWIND_BINARIES, key)
         return TAILWIND_BINARIES[key]
     end
     error(
         """
-        Unsupported platform: $(Sys.KERNEL)-$(Sys.ARCH)
-        Supported platforms: $(join(["$k[1]-$k[2]" for k in keys(TAILWIND_BINARIES)], ", "))
+        Unsupported platform: $(kernel)-$(arch)
+        Supported platforms: $(join(["$(k[1])-$(k[2])" for k in keys(TAILWIND_BINARIES)], ", "))
         You can manually download the Tailwind CLI from:
         https://github.com/tailwindlabs/tailwindcss/releases/tag/$(TAILWIND_VERSION)
         """,
@@ -142,10 +144,11 @@ function ensure_tailwind_cli()::String
     )
     println("  URL: $(url)")
 
+    tmp_path = joinpath(cache_dir, ".$(binary_name).$(getpid()).tmp")
     try
-        Downloads.download(url, cached_path)
+        Downloads.download(url, tmp_path)
     catch e
-        rm(cached_path, force = true)
+        rm(tmp_path, force = true)
         error(
             """
             Failed to download Tailwind CSS CLI: $(e)
@@ -159,13 +162,14 @@ function ensure_tailwind_cli()::String
         )
     end
 
-    # 3. Make executable (Unix only)
-    if !Sys.iswindows()
-        chmod(cached_path, 0o755)
-    end
+    # 3. Verify checksum before installing into cache path
+    _verify_tailwind_checksum(tmp_path, binary_name)
 
-    # 4. Verify checksum before any platform-local ad-hoc codesign
-    _verify_tailwind_checksum(cached_path, binary_name)
+    # 4. Make executable (Unix only) and atomically move into place
+    if !Sys.iswindows()
+        chmod(tmp_path, 0o755)
+    end
+    mv(tmp_path, cached_path; force = true)
     _ensure_macos_codesign(cached_path)
 
     println("  Cached at: $(cached_path)")
@@ -370,15 +374,17 @@ function _resolve_tailwind_cli_cmd()::Union{Nothing, Cmd}
         end
 
         # 2. Standalone CLI in PATH
-        if Sys.which("tailwindcss") !== nothing
-            cmd = `tailwindcss`
+        tw_path = Sys.which("tailwindcss")
+        if tw_path !== nothing
+            cmd = `$tw_path`
             _TAILWIND_CLI_CACHE[] = cmd
             return cmd
         end
 
-        # 3. npx tailwindcss
-        if Sys.which("npx") !== nothing
-            cmd = `npx tailwindcss`
+        # 3. npx tailwindcss (on Windows, npx is npx.cmd and needs cmd /c)
+        npx_path = Sys.iswindows() ? (Sys.which("npx.cmd") !== nothing ? Sys.which("npx.cmd") : Sys.which("npx")) : Sys.which("npx")
+        if npx_path !== nothing
+            cmd = Sys.iswindows() ? `cmd /c $npx_path tailwindcss` : `$npx_path tailwindcss`
             _TAILWIND_CLI_CACHE[] = cmd
             return cmd
         end

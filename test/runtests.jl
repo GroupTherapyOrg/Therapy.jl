@@ -2530,9 +2530,24 @@ end
 
 # ── E2E Browser Tests (Playwright) ──────────────────────────────────────────
 # Run Playwright island tests if npx is available and docs/dist exists
+@testset "Tailwind CLI Platform Mapping" begin
+    @test Therapy._tailwind_binary_name(:Darwin, :aarch64) == "tailwindcss-macos-arm64"
+    @test Therapy._tailwind_binary_name(:Darwin, :x86_64) == "tailwindcss-macos-x64"
+    @test Therapy._tailwind_binary_name(:Linux, :x86_64) == "tailwindcss-linux-x64"
+    @test Therapy._tailwind_binary_name(:Linux, :aarch64) == "tailwindcss-linux-arm64"
+    # Windows reports Sys.KERNEL == :NT in Julia
+    @test Therapy._tailwind_binary_name(:NT, :x86_64) == "tailwindcss-windows-x64.exe"
+    @test Therapy._tailwind_binary_name(:NT, :aarch64) == "tailwindcss-windows-x64.exe"
+    for bin in values(Therapy.TAILWIND_BINARIES)
+        @test haskey(Therapy.TAILWIND_CHECKSUMS, bin)
+    end
+    @test_throws ErrorException Therapy._tailwind_binary_name(:FreeBSD, :x86_64)
+end
+
 @testset "E2E Browser Tests (Playwright)" begin
+    npx_cmd = Sys.iswindows() ? `cmd /c npx` : `npx`
     has_npx = try
-        success(`npx --version`)
+        success(`$npx_cmd --version`)
     catch
         false
     end
@@ -2544,7 +2559,7 @@ end
             # Playwright exits non-zero if any test fails → ProcessFailedException
             try
                 result = cd(joinpath(@__DIR__, "..")) do
-                    read(`npx playwright test --config=$playwright_config`, String)
+                    read(`$npx_cmd playwright test --config=$playwright_config`, String)
                 end
                 m_passed = match(r"(\d+) passed", result)
                 m_failed = match(r"(\d+) failed", result)
