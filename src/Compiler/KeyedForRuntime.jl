@@ -1535,16 +1535,6 @@ function _emit_general_keyed_for_reconciler_expr(
                 while i <= new_len
                     item = items[i]
                     k = _kfor_key_i64(getfield(item, $(QuoteNode(kf))))
-                    if k < Int64(0) || k > Int64(0x0000ffffffffffff)
-                        ok = false
-                        st.next_dom -= Int32(i - from_idx)
-                        rb = from_idx
-                        while rb < i
-                            _kmap_delete!(st.key_to_dom, out_keys[rb])
-                            rb += 1
-                        end
-                        break
-                    end
                     dom_id = st.next_dom
                     st.next_dom = dom_id + Int32(1)
                     nkeys[i] = k
@@ -1658,16 +1648,6 @@ function _emit_general_keyed_for_reconciler_expr(
                 while i <= new_end
                     item = items[i]
                     k = _kfor_key_i64(getfield(item, $(QuoteNode(kf))))
-                    if k < Int64(0) || k > Int64(0x0000ffffffffffff)
-                        ok = false
-                        st.next_dom -= Int32(i - from_idx)
-                        rb = from_idx
-                        while rb < i
-                            _kmap_delete!(st.key_to_dom, out_keys[rb])
-                            rb += 1
-                        end
-                        break
-                    end
                     dom_id = st.next_dom
                     st.next_dom = dom_id + Int32(1)
                     nkeys[i] = k
@@ -1773,16 +1753,6 @@ function _emit_general_keyed_for_reconciler_expr(
                 while i <= new_len
                     item = items[i]
                     k = _kfor_key_i64(getfield(item, $(QuoteNode(kf))))
-                    if k < Int64(0) || k > Int64(0x0000ffffffffffff)
-                        ok = false
-                        st.next_dom -= Int32(i - from_idx)
-                        rb = from_idx
-                        while rb < i
-                            _kmap_delete!(st.key_to_dom, out_keys[rb])
-                            rb += 1
-                        end
-                        break
-                    end
                     dom_id = st.next_dom
                     st.next_dom = dom_id + Int32(1)
                     nkeys[i] = k
