@@ -210,6 +210,7 @@ function compile_island(
     name::Symbol;
     optimize_wasm::Bool = true,
     opt_level::Symbol = :Os,
+    exception_mode::Symbol = :values,
     batch_for::Bool = true,
     wasm_out_path::Union{String, Nothing} = nothing,
     wasm_url::Union{String, Nothing} = nothing,
@@ -264,6 +265,7 @@ function compile_island(
             prop_kwargs = prop_kwargs,
             optimize_wasm = optimize_wasm,
             opt_level = effective_opt_level,
+            exception_mode = exception_mode,
             batch_for = batch_for,
             effective_hydrate = effective_hydrate,
             streaming_wasm = wasm_url !== nothing,
@@ -313,6 +315,7 @@ function compile_island(
         prop_types = island_def.prop_types,
         optimize_wasm = optimize_wasm,
         opt_level = effective_opt_level,
+        exception_mode = exception_mode,
         batch_for = batch_for,
         wasm_out_path = wasm_out_path,
         wasm_url = wasm_url,
@@ -359,6 +362,7 @@ function generate_island_js(
     prop_types::Vector{Type} = Type[],
     optimize_wasm::Bool = true,
     opt_level::Symbol = :Os,
+    exception_mode::Symbol = :values,
     batch_for::Bool = true,
     wasm_out_path::Union{String, Nothing} = nothing,
     wasm_url::Union{String, Nothing} = nothing,
@@ -1526,6 +1530,7 @@ function generate_island_js(
         host_modules = host_mods,
         optimize = optimize_wasm,
         opt_level = effective_opt_level,
+        exception_mode = exception_mode,
         platform = DEFAULT_WASM_PLATFORM,
         canvas_provider_name = cp_desc,
         source_fns = source_fns,
@@ -1539,6 +1544,7 @@ function generate_island_js(
         host_modules = host_mods,
         platform = DEFAULT_WASM_PLATFORM,
         cache_key = cache_key,
+        exception_mode = exception_mode,
     )
     wasm_bytes = compile_result.wasm
     if telemetry !== nothing

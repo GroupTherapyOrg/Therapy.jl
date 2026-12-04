@@ -412,6 +412,7 @@ function _compute_island_cache_key(;
     host_modules::Vector{String},
     optimize::Bool,
     opt_level::Symbol,
+    exception_mode::Symbol = :values,
     platform::WasmPlatformSpec,
     canvas_provider_name::String,
     source_fns::Vector{Any},
@@ -432,6 +433,7 @@ function _compute_island_cache_key(;
             join(host_modules, ","),
             string(optimize),
             string(opt_level),
+            string(exception_mode),
             canvas_provider_name,
             src_hash,
             extra_salt,
@@ -452,6 +454,7 @@ function _compute_tier1_island_key(;
     prop_kwargs,
     optimize_wasm::Bool,
     opt_level::Symbol,
+    exception_mode::Symbol = :values,
     batch_for::Bool,
     effective_hydrate::Symbol,
     streaming_wasm::Bool,
@@ -473,7 +476,7 @@ function _compute_tier1_island_key(;
         print(io, "\0")
         show(io, prop_kwargs)
         print(io, "\0")
-        print(io, optimize_wasm, ":", opt_level, ":", batch_for, ":", effective_hydrate, ":", streaming_wasm, "\0")
+        print(io, optimize_wasm, ":", opt_level, ":", exception_mode, ":", batch_for, ":", effective_hydrate, ":", streaming_wasm, "\0")
         show(io, _normalize_expr_for_hash(island_def.body, :__NONE__))
     end
     return bytes2hex(sha256(meta_salt))
@@ -630,6 +633,8 @@ function compile_island_wasm(
     host_modules::Vector{String} = String["dom"],
     platform::WasmPlatformSpec = DEFAULT_WASM_PLATFORM,
     cache_key::String = "",
+    exception_mode::Symbol = :values,
+    ir_cache::Bool = true,
 )::WasmCompileResult
     if !isempty(cache_key)
         cached = _read_cached_wasm(cache_key)
@@ -644,15 +649,30 @@ function compile_island_wasm(
         end
     end
 
+    supports_config = isdefined(WT, :Config) && isdefined(WT, :Entry)
     supports_opt_level = any(methods(WT.compile)) do m
         :opt_level in Base.kwarg_decl(m)
     end
     wasm_bytes = Base.invokelatest() do
         world = Base.get_world_counter()
-        kw = supports_opt_level ?
-            (; optimize = optimize, opt_level = opt_level, world = world, host_modules = host_modules) :
-            (; optimize = optimize, world = world, host_modules = host_modules)
-        WT.compile(init_fn, (); kw...)
+        if supports_config
+            cfg = WT.Config(;
+                optimize = optimize,
+                opt_level = opt_level,
+                host_modules = host_modules,
+                world = world,
+                exception_mode = exception_mode,
+                ir_cache = ir_cache,
+            )
+            args = (WT.Entry[WT.Entry(init_fn, ())],)
+            kw = (; config = cfg)
+        else
+            args = (init_fn, ())
+            kw = supports_opt_level ?
+                (; optimize = optimize, opt_level = opt_level, world = world, host_modules = host_modules) :
+                (; optimize = optimize, world = world, host_modules = host_modules)
+        end
+        WT.compile(args...; kw...)
     end
 
     if !isempty(cache_key)
