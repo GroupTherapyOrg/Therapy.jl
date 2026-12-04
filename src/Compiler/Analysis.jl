@@ -457,10 +457,10 @@ function analyze_vnode!(
     hk_counter[] += 1
     hk = hk_counter[]
 
-    # Track if this is an input element with a value binding
-    is_input = node.tag == :input
+    # Track if this is a form control element with a value binding
+    is_input = node.tag in (:input, :textarea, :select)
     value_signal_id = nothing
-    input_type = :text
+    input_type = node.tag == :select ? :select : :text
 
     # Check props for event handlers and signal bindings
     for (key, value) in node.props
@@ -477,7 +477,7 @@ function analyze_vnode!(
             if value isa Function || is_signal_setter(value) || is_signal_getter(value)
                 # Check if this is a direct setter (for input binding)
                 setter_signal_id = get(setter_map, value, nothing)
-                if is_input && key == :on_input && setter_signal_id !== nothing
+                if is_input && (key == :on_input || key == :on_change) && setter_signal_id !== nothing
                     # This is a two-way input binding with direct setter
                     value_signal_id = setter_signal_id
                     handler_counter[] += 1

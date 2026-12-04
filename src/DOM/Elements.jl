@@ -75,6 +75,7 @@ const Article = make_element(:article)
 const Aside = make_element(:aside)
 const Details = make_element(:details)
 const Summary = make_element(:summary)
+const Dialog = make_element(:dialog)
 const Figure = make_element(:figure)
 const Figcaption = make_element(:figcaption)
 

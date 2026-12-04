@@ -368,6 +368,7 @@ struct BindModal
     getter::Any # Signal getter (SignalGetter or Function)
     mode::Int32 # 0=dialog (Escape+outside dismiss), 1=alert_dialog (no dismiss)
 end
+BindModal(getter) = BindModal(getter, Int32(0))
 
 # For SSR: renders as empty string (marker prop, no visible value)
 Base.string(b::BindModal) = ""

@@ -45,8 +45,17 @@ const DOM_IMPORTS = DOMImport[
     DOMImport("set_class_f64", "hk,v", "if(_n[hk])_n[hk].className=String(v)"),
     DOMImport("set_class_bool", "hk,v", "if(_n[hk])_n[hk].className=v?'true':'false'"),
     DOMImport("set_class_str", "hk,s", "if(_n[hk])_n[hk].className=s"),
-    # ─── Attributes (e.g. BindBool) ───
-    DOMImport("set_attr_str", "hk,a,v", "if(_n[hk])_n[hk].setAttribute(a,v)"),
+    # ─── Attributes (e.g. BindBool) & Modal Dialogs (BindModal) ───
+    DOMImport(
+        "set_attr_str",
+        "hk,a,v",
+        "var el=_n[hk];if(el){if(a==='disabled'||a==='checked'||a==='selected'||a==='open'||a==='readonly'||a==='required'){var on=(v!==''&&v!=='false');if(on){el.setAttribute(a,v==='true'?'':v);if(a in el)el[a]=true;}else{el.removeAttribute(a);if(a in el)el[a]=false;}}else{el.setAttribute(a,v);}}",
+    ),
+    DOMImport(
+        "set_dialog_open",
+        "hk,v",
+        "var d=_n[hk];if(d){if(v){if(!d.open&&d.showModal)d.showModal();}else{if(d.open&&d.close)d.close();}}",
+    ),
     # ─── innerHTML ───
     DOMImport("set_inner_html", "hk,h", "if(_n[hk])_n[hk].innerHTML=h"),
     # ─── Show swap: move children between container and DocumentFragment ───
@@ -164,6 +173,14 @@ const DOM_IMPORTS = DOMImport[
     hk,
     attr,
     val,
+)
+
+@noinline _wasm_dom_set_dialog_open(hk::Int32, open_flag::Int32)::Nothing = ccall(
+    (:set_dialog_open, "dom"),
+    Cvoid,
+    (Int32, Int32),
+    hk,
+    open_flag,
 )
 
 @noinline _wasm_dom_set_inner_html(hk::Int32, html::_WT.WasmExternRef)::Nothing = ccall(

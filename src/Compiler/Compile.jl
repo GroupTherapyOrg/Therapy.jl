@@ -402,6 +402,9 @@ function generate_island_js(
     for bb in analysis.bool_bindings
         haskey(sig_idx, bb.signal_id) && push!(needed_hks, bb.target_hk)
     end
+    for mb in analysis.modal_bindings
+        haskey(sig_idx, mb.signal_id) && push!(needed_hks, mb.target_hk)
+    end
     for sn in analysis.show_nodes
         if haskey(sig_idx, sn.signal_id) || sn.condition_fn !== nothing
             push!(needed_hks, sn.target_hk)
@@ -571,6 +574,9 @@ function generate_island_js(
     end
     for bb in analysis.bool_bindings
         haskey(sig_idx, bb.signal_id) && (expected_n_effects += 1)
+    end
+    for mb in analysis.modal_bindings
+        haskey(sig_idx, mb.signal_id) && (expected_n_effects += 1)
     end
     for plan in values(keyed_for_plans)
         expected_n_effects += 1
@@ -783,6 +789,27 @@ function generate_island_js(
                         Int32($(bb.target_hk)),
                         _WT.to_js_string($attr_str),
                         _WT.to_js_string(v),
+                    )
+                    return nothing
+                end
+            end,
+        )
+        push!(effect_fn_names, eff_sym)
+    end
+
+    # 2d-b. BindModal native <dialog> effects
+    for (k, mb) in enumerate(analysis.modal_bindings)
+        idx = get(sig_idx, mb.signal_id, nothing)
+        idx === nothing && continue
+        eff_sym = Symbol("_eff_mb_$(k)")
+        g_type = Symbol("_G$(idx)")
+        push!(
+            phase2_exprs,
+            quote
+                @noinline function $eff_sym()::Nothing
+                    _Therapy._wasm_dom_set_dialog_open(
+                        Int32($(mb.target_hk)),
+                        _to_vis($g_type()()),
                     )
                     return nothing
                 end
@@ -1416,6 +1443,15 @@ function generate_island_js(
             _rt_flush(init_bits)
         end
     end
+    # 2k. Active HostExtension Phase-2 expressions (e.g. RecallTherapyExt pull-cursor decoders)
+    # MUST run before keep_block / _init() assembly and Core.eval(island_mod, ...)!
+    host_exts = active_host_extensions()
+    for ext in host_exts
+        ext_p2, ext_keep = ext.phase2_exprs(analysis, sig_idx, island_mod)
+        append!(phase2_exprs, ext_p2)
+        append!(keep_export_calls, ext_keep)
+    end
+
     keep_block = isempty(keep_export_calls) ?
         :(nothing) :
         quote
@@ -1436,14 +1472,6 @@ function generate_island_js(
     )
 
     Core.eval(island_mod, Expr(:block, phase2_exprs...))
-
-    # 2k. Active HostExtension Phase-2 expressions (e.g. RecallTherapyExt pull-cursor decoders)
-    host_exts = active_host_extensions()
-    for ext in host_exts
-        ext_p2, ext_keep = ext.phase2_exprs(analysis, sig_idx, island_mod)
-        append!(phase2_exprs, ext_p2)
-        append!(keep_export_calls, ext_keep)
-    end
 
     # ─── Compile island module with WasmTarget v2 ───
     host_mods = String["dom"]
@@ -1467,7 +1495,7 @@ function generate_island_js(
         for sig in analysis.signals
             print(io, typeof(sig.initial_value), "=", repr(sig.initial_value), ":", sig.shared_name, ";")
         end
-        print(io, "|shows=", active_show_hks, "|batch_for=", batch_for, "|", extra_cache_salt)
+        print(io, "|shows=", active_show_hks, "|batch_for=", batch_for, "|exts=", join([e.name for e in host_exts], ","), "|", extra_cache_salt)
     end
     source_fns = Any[]
     source_fn !== nothing && push!(source_fns, source_fn)
@@ -1792,9 +1820,10 @@ function generate_island_js(
         in_show = any(r -> h.target_hk >= r[1] && h.target_hk <= r[2], show_hk_ranges)
         in_show && continue
         dom_event = event_name_to_dom(h.event)
+        prevent = dom_event == "submit" ? "e.preventDefault();" : ""
         push!(
             parts,
-            "        hk_$(h.target_hk).\$\$$(dom_event) = function(e){try{ex._hw$(h.id)();_io.present();}catch(err){_repErr(err);}};",
+            "        hk_$(h.target_hk).\$\$$(dom_event) = function(e){try{$(prevent)ex._hw$(h.id)();_io.present();}catch(err){_repErr(err);}};",
         )
         push!(delegated_events, dom_event)
     end
@@ -1847,9 +1876,10 @@ function generate_island_js(
                 )
             end
         elseif kind == :string_ref
+            ev_name = ib.input_type == :select ? "change" : "input"
             push!(
                 parts,
-                "        hk_$(ib.target_hk).addEventListener(\"input\", function(e){try{_io._st.s=e.target.value;ex._set_s$(idx)();_io.present();}catch(err){_repErr(err);}}, _ac?{signal:_ac.signal}:false);",
+                "        hk_$(ib.target_hk).addEventListener(\"$ev_name\", function(e){try{_io._st.s=e.target.value;ex._set_s$(idx)();_io.present();}catch(err){_repErr(err);}}, _ac?{signal:_ac.signal}:false);",
             )
         else
             push!(

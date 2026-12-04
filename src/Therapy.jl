@@ -93,7 +93,7 @@ export Ul, Ol, Li, Dl, Dt, Dd
 export Table, Thead, Tbody, Tfoot, Tr, Th, Td, Caption
 export Img, Video, Audio, Source, Iframe
 export Header, Footer, Nav, MainEl, Section, Article, Aside
-export Details, Summary, Figure, Figcaption
+export Details, Summary, Dialog, Figure, Figcaption
 export Textarea, Select, Option, Fieldset, Legend
 export Script, Style, Meta
 export Svg, Path, Circle, Rect, Line, Polygon, Polyline, Text, G, Defs, Use
