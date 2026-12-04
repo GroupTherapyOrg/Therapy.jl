@@ -504,17 +504,33 @@ function generate_island_js(
     end
     has_keyed_for = !isempty(keyed_for_plans)
 
-    # Pre-scan handlers for js() calls
-    handler_js = Dict{Int, Vector{String}}()
+    # Pre-scan handlers for js() calls (using typed WasmGC boundary params, matching effects)
+    handler_js = Dict{Int, Vector{NamedTuple}}()
     for h in analysis.handlers
-        _, js_strings, _, _ = _extract_js_calls(
+        _, _, _, call_plans = _extract_js_calls(
             h.handler,
             analysis,
             sig_idx,
-            memo_ret_types,
+            memo_ret_types;
+            use_params = true,
         )
-        if !isempty(js_strings)
-            handler_js[h.id] = js_strings
+        if !isempty(call_plans)
+            calls = NamedTuple[]
+            p_offset = 0
+            for (cno, plan) in enumerate(call_plans)
+                param_names = ["_p$(p_offset + j - 1)" for j in eachindex(plan.arg_refs)]
+                p_offset += length(plan.arg_refs)
+                push!(
+                    calls,
+                    (
+                        name = "js_h$(h.id)_$(cno)",
+                        params_str = join(param_names, ","),
+                        js_code = plan.js_code,
+                        arg_refs = plan.arg_refs,
+                    ),
+                )
+            end
+            handler_js[h.id] = calls
         end
     end
 
@@ -1046,11 +1062,32 @@ function generate_island_js(
         h_const = Symbol("_H_FN_$(h.id)")
         hw_sym = Symbol("_hw$(h.id)")
         hw_name = "_hw$(h.id)"
-        js_call_stmt = if haskey(handler_js, h.id)
-            js_fn_sym = Symbol("js_h$(h.id)")
-            :(ccall(($(QuoteNode(js_fn_sym)), "js"), Cvoid, ()))
-        else
-            :(nothing)
+        js_call_stmts = Expr[]
+        if haskey(handler_js, h.id)
+            for call in handler_js[h.id]
+                arg_types = Any[]
+                arg_exprs = Any[]
+                for (ref_kind, ref_idx, wasm_kind) in call.arg_refs
+                    push!(arg_types, _ccall_boundary_type(wasm_kind))
+                    val_expr = if ref_kind == :signal
+                        :($(Symbol("_G$(ref_idx)"))()())
+                    else
+                        :($(Symbol("_memo_$(ref_idx)"))())
+                    end
+                    push!(arg_exprs, _dom_arg_expr(val_expr, wasm_kind))
+                end
+                push!(
+                    js_call_stmts,
+                    Expr(
+                        :call,
+                        :ccall,
+                        Expr(:tuple, QuoteNode(Symbol(call.name)), "js"),
+                        :Cvoid,
+                        Expr(:tuple, arg_types...),
+                        arg_exprs...,
+                    ),
+                )
+            end
         end
         push!(
             phase2_exprs,
@@ -1060,7 +1097,7 @@ function generate_island_js(
                     @noinline
                     _batch_start()
                     $h_const()
-                    $js_call_stmt
+                    $(js_call_stmts...)
                     _batch_end()
                     return nothing
                 end
@@ -1596,14 +1633,18 @@ function generate_island_js(
     # Import object from __tw.io(island)
     push!(parts, "      var _io = __tw.io(island);")
 
-    # Handler js() host imports
+    # Handler js() host imports (typed WasmGC params, matching eff_js)
     if !isempty(handler_js)
         js_imports = String[]
         for h in analysis.handlers
-            strs = get(handler_js, h.id, nothing)
-            strs === nothing && continue
-            combined = join(strs, ";")
-            push!(js_imports, "js_h$(h.id):function(){$combined}")
+            calls = get(handler_js, h.id, nothing)
+            calls === nothing && continue
+            for call in calls
+                push!(
+                    js_imports,
+                    "$(call.name):function($(call.params_str)){$(call.js_code);}",
+                )
+            end
         end
         push!(parts, "      _io.js={$(join(js_imports, ","))};")
     end
