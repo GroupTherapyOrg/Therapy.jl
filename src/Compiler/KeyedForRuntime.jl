@@ -967,8 +967,9 @@ function _emit_fast_keyed_for_reconciler_expr(
                 return nothing
             end
 
-            # Fast-path 1: Mount from empty
+            # Fast-path 1: Mount from empty (clear any SSR-rendered children first to prevent doubling)
             if old_len == 0
+                _Therapy._wasm_kfor_clear(Int32($fid), Int32($hk))
                 nkeys = Vector{Int64}(undef, new_len)
                 ndoms = Vector{Int32}(undef, new_len)
                 nstrs = Vector{String}(undef, new_len)
@@ -1506,8 +1507,9 @@ function _emit_general_keyed_for_reconciler_expr(
                 return nothing
             end
 
-            # Fast-path 1: Mount from empty
+            # Fast-path 1: Mount from empty (clear any SSR-rendered children first to prevent doubling)
             if old_len == 0
+                _Therapy._wasm_kfor_clear(Int32($fid), Int32($hk))
                 nkeys = Vector{Int64}(undef, new_len)
                 ndoms = Vector{Int32}(undef, new_len)
                 $(slot_alloc_stmts...)

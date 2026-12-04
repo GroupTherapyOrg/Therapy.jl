@@ -507,30 +507,21 @@ function generate_island_js(
     # Pre-scan handlers for js() calls (using typed WasmGC boundary params, matching effects)
     handler_js = Dict{Int, Vector{NamedTuple}}()
     for h in analysis.handlers
-        _, _, _, call_plans = _extract_js_calls(
+        _, js_strings, all_arg_refs, _ = _extract_js_calls(
             h.handler,
             analysis,
             sig_idx,
             memo_ret_types;
             use_params = true,
         )
-        if !isempty(call_plans)
-            calls = NamedTuple[]
-            p_offset = 0
-            for (cno, plan) in enumerate(call_plans)
-                param_names = ["_p$(p_offset + j - 1)" for j in eachindex(plan.arg_refs)]
-                p_offset += length(plan.arg_refs)
-                push!(
-                    calls,
-                    (
-                        name = "js_h$(h.id)_$(cno)",
-                        params_str = join(param_names, ","),
-                        js_code = plan.js_code,
-                        arg_refs = plan.arg_refs,
-                    ),
-                )
-            end
-            handler_js[h.id] = calls
+        if !isempty(js_strings)
+            param_names = ["_p$(j - 1)" for j in eachindex(all_arg_refs)]
+            handler_js[h.id] = NamedTuple[(
+                name = "js_h$(h.id)",
+                params_str = join(param_names, ","),
+                js_code = join(js_strings, ";"),
+                arg_refs = all_arg_refs,
+            )]
         end
     end
 
@@ -1559,6 +1550,10 @@ function generate_island_js(
         f.render_fn !== nothing && push!(source_fns, f.render_fn)
         f.key_fn !== nothing && push!(source_fns, f.key_fn)
     end
+    for ext in host_exts
+        push!(source_fns, ext.phase2_exprs)
+        push!(source_fns, ext.hydrate_js)
+    end
     dep_files = _collect_source_files(source_fns; extra_files = extra_files)
     cache_key = _compute_island_cache_key(;
         component_name = component_name,
@@ -1776,13 +1771,14 @@ function generate_island_js(
         for h in inner_handlers
             hk_h = h.target_hk
             dom_event = event_name_to_dom(h.event)
+            prevent = dom_event == "submit" ? "e.preventDefault();" : ""
             push!(
                 parts,
                 "        var _ih_$(hk_h) = _show_$(shk)_frag.querySelector('[data-hk=\"$(hk_h)\"]');",
             )
             push!(
                 parts,
-                "        if (_ih_$(hk_h)) _ih_$(hk_h).\$\$$(dom_event) = function(e){try{ex._hw$(h.id)();_io.present();}catch(err){_repErr(err);}};",
+                "        if (_ih_$(hk_h)) _ih_$(hk_h).\$\$$(dom_event) = function(e){try{$(prevent)ex._hw$(h.id)();_io.present();}catch(err){_repErr(err);}};",
             )
             push!(delegated_events, dom_event)
         end
