@@ -801,6 +801,16 @@ function _emit_fast_keyed_for_reconciler_expr(
                 while i <= to_idx
                     item = items[i]
                     k = _kfor_key_i64(getfield(item, $(QuoteNode(kf))))
+                    if k < Int64(0) || k > Int64(0x0000ffffffffffff)
+                        ok = false
+                        st.next_dom -= Int32(i - from_idx)
+                        rb = from_idx
+                        while rb < i
+                            _kmap_delete!(st.key_to_dom, out_keys[rb])
+                            rb += 1
+                        end
+                        break
+                    end
                     dom_id = st.next_dom
                     st.next_dom = dom_id + Int32(1)
                     s = $str_expr
@@ -917,6 +927,7 @@ function _emit_fast_keyed_for_reconciler_expr(
             next_dom::Int32
             sel_prev::Int64
             sel_has_prev::Bool
+            mounted::Bool
         end
 
         const $state_sym = $state_type(
@@ -928,6 +939,7 @@ function _emit_fast_keyed_for_reconciler_expr(
             _kmap_new(16),
             Int32(0),
             Int64(0),
+            false,
             false,
         )
 
@@ -954,15 +966,16 @@ function _emit_fast_keyed_for_reconciler_expr(
             old_len = length(old_keys)
             new_len = length(items)
 
-            # Fast-path 0: Clear all rows
+            # Fast-path 0: Clear all rows (also clear SSR children on initial empty mount)
             if new_len == 0
-                if old_len > 0
+                if old_len > 0 || !st.mounted
                     _Therapy._wasm_kfor_clear(Int32($fid), Int32($hk))
                     st.keys = Int64[]
                     st.doms = Int32[]
                     st.strs = String[]
                     _kmap_clear!(st.key_to_dom)
                     st.next_dom = Int32(0)
+                    st.mounted = true
                 end
                 return nothing
             end
@@ -970,6 +983,7 @@ function _emit_fast_keyed_for_reconciler_expr(
             # Fast-path 1: Mount from empty (clear any SSR-rendered children first to prevent doubling)
             if old_len == 0
                 _Therapy._wasm_kfor_clear(Int32($fid), Int32($hk))
+                st.mounted = true
                 nkeys = Vector{Int64}(undef, new_len)
                 ndoms = Vector{Int32}(undef, new_len)
                 nstrs = Vector{String}(undef, new_len)
@@ -1462,6 +1476,7 @@ function _emit_general_keyed_for_reconciler_expr(
             :(next_dom::Int32),
             :(sel_prev::Int64),
             :(sel_has_prev::Bool),
+            :(mounted::Bool),
             slot_fields...,
         ),
     )
@@ -1476,6 +1491,7 @@ function _emit_general_keyed_for_reconciler_expr(
         :(_kmap_new(16)),
         :(Int32(0)),
         :(Int64(0)),
+        false,
         false,
         slot_inits...,
     )
@@ -1494,15 +1510,16 @@ function _emit_general_keyed_for_reconciler_expr(
             old_len = length(old_keys)
             new_len = length(items)
 
-            # Fast-path 0: Clear all rows
+            # Fast-path 0: Clear all rows (also clear SSR children on initial empty mount)
             if new_len == 0
-                if old_len > 0
+                if old_len > 0 || !st.mounted
                     _Therapy._wasm_kfor_clear(Int32($fid), Int32($hk))
                     st.keys = Int64[]
                     st.doms = Int32[]
                     $(slot_clear_stmts...)
                     _kmap_clear!(st.key_to_dom)
                     st.next_dom = Int32(0)
+                    st.mounted = true
                 end
                 return nothing
             end
@@ -1510,6 +1527,7 @@ function _emit_general_keyed_for_reconciler_expr(
             # Fast-path 1: Mount from empty (clear any SSR-rendered children first to prevent doubling)
             if old_len == 0
                 _Therapy._wasm_kfor_clear(Int32($fid), Int32($hk))
+                st.mounted = true
                 nkeys = Vector{Int64}(undef, new_len)
                 ndoms = Vector{Int32}(undef, new_len)
                 $(slot_alloc_stmts...)
@@ -1517,6 +1535,16 @@ function _emit_general_keyed_for_reconciler_expr(
                 while i <= new_len
                     item = items[i]
                     k = _kfor_key_i64(getfield(item, $(QuoteNode(kf))))
+                    if k < Int64(0) || k > Int64(0x0000ffffffffffff)
+                        ok = false
+                        st.next_dom -= Int32(i - from_idx)
+                        rb = from_idx
+                        while rb < i
+                            _kmap_delete!(st.key_to_dom, out_keys[rb])
+                            rb += 1
+                        end
+                        break
+                    end
                     dom_id = st.next_dom
                     st.next_dom = dom_id + Int32(1)
                     nkeys[i] = k
@@ -1630,6 +1658,16 @@ function _emit_general_keyed_for_reconciler_expr(
                 while i <= new_end
                     item = items[i]
                     k = _kfor_key_i64(getfield(item, $(QuoteNode(kf))))
+                    if k < Int64(0) || k > Int64(0x0000ffffffffffff)
+                        ok = false
+                        st.next_dom -= Int32(i - from_idx)
+                        rb = from_idx
+                        while rb < i
+                            _kmap_delete!(st.key_to_dom, out_keys[rb])
+                            rb += 1
+                        end
+                        break
+                    end
                     dom_id = st.next_dom
                     st.next_dom = dom_id + Int32(1)
                     nkeys[i] = k
@@ -1735,6 +1773,16 @@ function _emit_general_keyed_for_reconciler_expr(
                 while i <= new_len
                     item = items[i]
                     k = _kfor_key_i64(getfield(item, $(QuoteNode(kf))))
+                    if k < Int64(0) || k > Int64(0x0000ffffffffffff)
+                        ok = false
+                        st.next_dom -= Int32(i - from_idx)
+                        rb = from_idx
+                        while rb < i
+                            _kmap_delete!(st.key_to_dom, out_keys[rb])
+                            rb += 1
+                        end
+                        break
+                    end
                     dom_id = st.next_dom
                     st.next_dom = dom_id + Int32(1)
                     nkeys[i] = k
@@ -1996,7 +2044,7 @@ function _emit_keyed_for_js(plans::Vector{KeyedForPlan})::Tuple{
                 target_expr = "row" * h.dom_path
                 push!(
                     checks,
-                    "if($(target_expr)&&($(target_expr)===t||$(target_expr).contains(t))){ex._kfh_$(fid)_$(h.handler_idx)(BigInt(row._k));_io.present();return;}",
+                    "if($(target_expr)&&($(target_expr)===t||$(target_expr).contains(t))){try{ex._kfh_$(fid)_$(h.handler_idx)(BigInt(row._k));_io.present();}catch(err){_repErr(err);}return;}",
                 )
             end
             push!(

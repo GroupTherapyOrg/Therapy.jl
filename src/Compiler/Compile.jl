@@ -257,6 +257,19 @@ function compile_island(
 
     has_disk_source = !isempty(island_def.source_file) && isfile(island_def.source_file)
     cp_desc = _canvas_provider_fingerprint(active_canvas_provider())
+    ext_desc = sprint() do io
+        for ext in active_host_extensions()
+            print(io, ext.name, ":", join(ext.host_modules, ","), ";")
+            for fn in (ext.runtime_js, ext.phase2_exprs, ext.hydrate_js)
+                for m in methods(fn)
+                    f = string(m.file)
+                    if isfile(f)
+                        print(io, f, ":", bytes2hex(sha256(read(f))), ";")
+                    end
+                end
+            end
+        end
+    end
     t1_key = ""
     if has_disk_source
         t1_key = _compute_tier1_island_key(;
@@ -270,6 +283,7 @@ function compile_island(
             effective_hydrate = effective_hydrate,
             streaming_wasm = wasm_url !== nothing,
             canvas_provider_desc = cp_desc,
+            host_extensions_desc = ext_desc,
         )
         if use_preanalysis_cache
             hit = _read_tier1_island_cache(t1_key, wasm_url)
@@ -456,6 +470,10 @@ function generate_island_js(
     end
     for ib in analysis.input_bindings
         idx = get(sig_idx, ib.signal_id, nothing)
+        idx !== nothing && push!(set_signal_indices, idx)
+    end
+    for mb in analysis.modal_bindings
+        idx = get(sig_idx, mb.signal_id, nothing)
         idx !== nothing && push!(set_signal_indices, idx)
     end
     has_shared_signals = !isempty(shared_signal_indices)
@@ -740,47 +758,81 @@ function generate_island_js(
         idx === nothing && continue
         kind = _signal_wasm_kind(analysis.signals[idx + 1])
         setter_sym = _dom_setter_symbol(b.attribute, kind)
-        setter_sym === nothing &&
-            error(
-                "unsupported DOM binding at hk=$(b.target_hk): signal $(idx), attribute $(b.attribute)",
-            )
         eff_sym = Symbol("_eff_bind_$(k)")
         g_type = Symbol("_G$(idx)")
         arg_expr = _dom_arg_expr(:($g_type()()), kind)
-        push!(
-            phase2_exprs,
-            quote
-                @noinline function $eff_sym()::Nothing
-                    _Therapy.$setter_sym(Int32($(b.target_hk)), $arg_expr)
-                    return nothing
-                end
-            end,
-        )
+        if setter_sym !== nothing
+            push!(
+                phase2_exprs,
+                quote
+                    @noinline function $eff_sym()::Nothing
+                        _Therapy.$setter_sym(Int32($(b.target_hk)), $arg_expr)
+                        return nothing
+                    end
+                end,
+            )
+        elseif b.attribute !== nothing && kind == :string_ref
+            attr_str = replace(string(b.attribute), "_" => "-")
+            push!(
+                phase2_exprs,
+                quote
+                    @noinline function $eff_sym()::Nothing
+                        _Therapy._wasm_dom_set_attr_str(
+                            Int32($(b.target_hk)),
+                            _WT.to_js_string($attr_str),
+                            $arg_expr,
+                        )
+                        return nothing
+                    end
+                end,
+            )
+        else
+            error(
+                "unsupported DOM binding at hk=$(b.target_hk): signal $(idx), attribute $(b.attribute)",
+            )
+        end
         push!(effect_fn_names, eff_sym)
     end
 
-    # 2c. Memo DOM text binding effects
+    # 2c. Memo DOM text & attribute binding effects
     for (k, mb) in enumerate(analysis.memo_bindings)
         haskey(memo_by_idx, mb.memo_idx) || continue
         ret_t = get(memo_ret_types, mb.memo_idx, Int64)
         kind = _type_wasm_kind(ret_t)
-        setter_sym = _dom_setter_symbol(nothing, kind)
-        setter_sym === nothing &&
-            error(
-                "unsupported memo DOM binding at hk=$(mb.target_hk): memo $(mb.memo_idx) returning $(ret_t)",
-            )
+        setter_sym = _dom_setter_symbol(mb.attribute, kind)
         eff_sym = Symbol("_eff_mb_$(k)")
         memo_fn = Symbol("_memo_$(mb.memo_idx)")
         arg_expr = _dom_arg_expr(:($memo_fn()), kind)
-        push!(
-            phase2_exprs,
-            quote
-                @noinline function $eff_sym()::Nothing
-                    _Therapy.$setter_sym(Int32($(mb.target_hk)), $arg_expr)
-                    return nothing
-                end
-            end,
-        )
+        if setter_sym !== nothing
+            push!(
+                phase2_exprs,
+                quote
+                    @noinline function $eff_sym()::Nothing
+                        _Therapy.$setter_sym(Int32($(mb.target_hk)), $arg_expr)
+                        return nothing
+                    end
+                end,
+            )
+        elseif mb.attribute !== nothing && kind == :string_ref
+            attr_str = replace(string(mb.attribute), "_" => "-")
+            push!(
+                phase2_exprs,
+                quote
+                    @noinline function $eff_sym()::Nothing
+                        _Therapy._wasm_dom_set_attr_str(
+                            Int32($(mb.target_hk)),
+                            _WT.to_js_string($attr_str),
+                            $arg_expr,
+                        )
+                        return nothing
+                    end
+                end,
+            )
+        else
+            error(
+                "unsupported memo DOM binding at hk=$(mb.target_hk): memo $(mb.memo_idx) returning $(ret_t), attribute $(mb.attribute)",
+            )
+        end
         push!(effect_fn_names, eff_sym)
     end
 
@@ -812,7 +864,7 @@ function generate_island_js(
     for (k, mb) in enumerate(analysis.modal_bindings)
         idx = get(sig_idx, mb.signal_id, nothing)
         idx === nothing && continue
-        eff_sym = Symbol("_eff_mb_$(k)")
+        eff_sym = Symbol("_eff_modal_$(k)")
         g_type = Symbol("_G$(idx)")
         push!(
             phase2_exprs,
@@ -1080,20 +1132,39 @@ function generate_island_js(
                 )
             end
         end
-        push!(
-            phase2_exprs,
-            quote
-                const $h_const = $rebound_h
-                Base.@ccallable $hw_name function $hw_sym()::Nothing
-                    @noinline
-                    _batch_start()
-                    $h_const()
-                    $(js_call_stmts...)
-                    _batch_end()
-                    return nothing
-                end
-            end,
-        )
+        if isempty(js_call_stmts)
+            push!(
+                phase2_exprs,
+                quote
+                    const $h_const = $rebound_h
+                    Base.@ccallable $hw_name function $hw_sym()::Nothing
+                        @noinline
+                        _batch_start()
+                        $h_const()
+                        _batch_end()
+                        return nothing
+                    end
+                end,
+            )
+        else
+            push!(
+                phase2_exprs,
+                quote
+                    const $h_const = $rebound_h
+                    Base.@ccallable $hw_name function $hw_sym()::Nothing
+                        @noinline
+                        _batch_start()
+                        _Therapy._JS_INTEROP_SINK[] = 0
+                        $h_const()
+                        if _Therapy._JS_INTEROP_SINK[] != 0
+                            $(js_call_stmts...)
+                        end
+                        _batch_end()
+                        return nothing
+                    end
+                end,
+            )
+        end
         push!(keep_export_calls, :($hw_sym()))
     end
 
@@ -1813,9 +1884,10 @@ function generate_island_js(
             end
         end
         if sig.shared_name !== nothing && occursin("dark", string(sig.shared_name))
+            one_val = kind == :i32 ? "1" : kind == :f64 ? "1.0" : "BigInt(1)"
             push!(
                 parts,
-                "        if(document.documentElement.classList.contains('dark'))ex._init_s$(idx)(BigInt(1));",
+                "        if(document.documentElement.classList.contains('dark'))ex._init_s$(idx)($(one_val));",
             )
         end
     end
@@ -1930,6 +2002,21 @@ function generate_island_js(
                 "        hk_$(ib.target_hk).addEventListener(\"input\", function(e){try{var v=Number(e.target.value)||0;ex._set_s$(idx)(BigInt(Math.trunc(v)));_io.present();}catch(err){_repErr(err);}}, _ac?{signal:_ac.signal}:false);",
             )
         end
+    end
+
+    # Modal dialog close / backdrop dismiss / alert_dialog cancel sync
+    for mb in analysis.modal_bindings
+        idx = get(sig_idx, mb.signal_id, nothing)
+        idx === nothing && continue
+        kind = _signal_wasm_kind(analysis.signals[idx + 1])
+        zero_val = kind == :i32 ? "0" : kind == :f64 ? "0" : "BigInt(0)"
+        extra_listener = mb.mode == Int32(0) ?
+            "hk_$(mb.target_hk).addEventListener(\"click\",function(e){if(e.target===hk_$(mb.target_hk)&&hk_$(mb.target_hk).open){hk_$(mb.target_hk).close();}},_ac?{signal:_ac.signal}:false);" :
+            "hk_$(mb.target_hk).addEventListener(\"cancel\",function(e){e.preventDefault();},_ac?{signal:_ac.signal}:false);"
+        push!(
+            parts,
+            "        if(hk_$(mb.target_hk)){hk_$(mb.target_hk).addEventListener(\"close\",function(){try{ex._set_s$(idx)($(zero_val));_io.present();}catch(err){_repErr(err);}},_ac?{signal:_ac.signal}:false);$(extra_listener)}",
+        )
     end
 
     # Initial flush via _init()
@@ -2248,7 +2335,11 @@ function _extract_js_calls(
                     else
                         string(str_arg)
                     end
-                    for n in 1:(length(stmt.args) - 3)
+                    # Resolve placeholders in ascending order to keep _p0.._pN deterministic,
+                    # then substitute in descending order so $1 never clobbers $10+.
+                    n_args = length(stmt.args) - 3
+                    repls = Vector{Tuple{Int, String}}(undef, n_args)
+                    for n in 1:n_args
                         arg = stmt.args[3 + n]
                         js_expr = if arg isa Core.SSAValue
                             ref = get(ssa_ref, arg.id, nothing)
@@ -2261,10 +2352,17 @@ function _extract_js_calls(
                             else
                                 get(ssa_js, arg.id, "undefined")
                             end
+                        elseif arg isa AbstractString
+                            "\"" * _esc_js_str(String(arg)) * "\""
+                        elseif arg isa Bool
+                            arg ? "true" : "false"
                         else
                             string(arg)
                         end
-                        js_str = replace(js_str, "\$$n" => js_expr)
+                        repls[n] = (n, js_expr)
+                    end
+                    for n in n_args:-1:1
+                        js_str = replace(js_str, "\$$(repls[n][1])" => repls[n][2])
                     end
                     push!(js_strings, js_str)
                     push!(

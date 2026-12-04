@@ -470,7 +470,15 @@ function render_props!(io::IO, props::Dict{Symbol, Any}, ctx::SSRContext)
 
         # Handle special cases
         if key == :class
-            print(io, " class=\"", escape_html(string(value)), "\"")
+            cls_val = if value isa Function ||
+                    value isa SignalGetter ||
+                    value isa MemoAnalysisGetter ||
+                    value isa MemoGetter
+                value()
+            else
+                value
+            end
+            print(io, " class=\"", escape_html(string(cls_val)), "\"")
         elseif key == :style && value isa Dict
             print(io, " style=\"", render_style(value), "\"")
         elseif key == :dangerously_set_inner_html

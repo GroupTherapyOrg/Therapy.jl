@@ -357,7 +357,8 @@ function analyze_component(component_fn::Function; kwargs...)
         hk_counter,
         handler_counter,
         for_nodes,
-        for_counter,
+        for_counter;
+        memos = memos,
     )
 
     # ─── Detect external (module-level) signals captured by closures ───
@@ -452,24 +453,29 @@ function analyze_vnode!(
     hk_counter,
     handler_counter,
     for_nodes,
-    for_counter,
+    for_counter;
+    memos = nothing,
 )
     hk_counter[] += 1
     hk = hk_counter[]
 
-    # Track if this is a form control element with a value binding
+    # Track if this is a form control element with a value binding.
+    # Resolve :type BEFORE iterating unordered Dict node.props so :on_input/:on_change
+    # always see the true input_type regardless of hash order.
     is_input = node.tag in (:input, :textarea, :select)
     value_signal_id = nothing
-    input_type = node.tag == :select ? :select : :text
+    raw_input_type = get(node.props, :type, nothing)
+    input_type = if node.tag == :select
+        :select
+    elseif raw_input_type isa AbstractString
+        Symbol(raw_input_type)
+    else
+        :text
+    end
 
     # Check props for event handlers and signal bindings
     for (key, value) in node.props
         key_str = string(key)
-
-        # Get input type if present
-        if key == :type && value isa String
-            input_type = Symbol(value)
-        end
 
         if startswith(key_str, "on_")
             # Event handler - store as tuple for later tracing
@@ -526,6 +532,11 @@ function analyze_vnode!(
                     push!(theme_bindings, AnalyzedThemeBinding(signal_id))
                 end
             end
+        elseif value isa MemoAnalysisGetter
+            memo_idx = get(memo_getter_map, value, nothing)
+            if memo_idx !== nothing
+                push!(memo_bindings, AnalyzedMemoBinding(memo_idx, hk, key))
+            end
         elseif is_signal_getter(value)
             # Check if it's a signal getter (use local getter_map, not global)
             signal_id = get(getter_map, value, nothing)
@@ -534,6 +545,34 @@ function analyze_vnode!(
                 # Track value binding for input elements
                 if is_input && key == :value
                     value_signal_id = signal_id
+                end
+            elseif value isa Function && memos !== nothing && key !== :dangerously_set_inner_html
+                # Reactive prop closure (e.g. `:class => () -> active() == "a" ? "..." : "..."`)
+                primary_sig_id, dep_memos = _find_closure_signal_deps(
+                    value,
+                    getter_map,
+                    memo_getter_map,
+                )
+                has_ext_sig = false
+                if primary_sig_id === nothing && isempty(dep_memos)
+                    for fname in fieldnames(typeof(value))
+                        fv = getfield(value, fname)
+                        if fv isa SignalGetter
+                            has_ext_sig = true
+                            break
+                        end
+                    end
+                end
+                if primary_sig_id !== nothing || !isempty(dep_memos) || has_ext_sig
+                    new_idx = isempty(memos) ? 0 : maximum(m.idx for m in memos) + 1
+                    init_val = try
+                        value()
+                    catch
+                        nothing
+                    end
+                    dep_sigs = primary_sig_id !== nothing ? UInt64[primary_sig_id] : UInt64[]
+                    push!(memos, AnalyzedMemo(new_idx, value, dep_sigs, init_val))
+                    push!(memo_bindings, AnalyzedMemoBinding(new_idx, hk, key))
                 end
             end
         end
@@ -559,7 +598,8 @@ function analyze_vnode!(
                 hk_counter,
                 handler_counter,
                 for_nodes,
-                for_counter,
+                for_counter;
+                memos = memos,
             )
         elseif child isa ShowNode
             analyze_vnode!(
@@ -578,7 +618,8 @@ function analyze_vnode!(
                 hk_counter,
                 handler_counter,
                 for_nodes,
-                for_counter,
+                for_counter;
+                memos = memos,
             )
         elseif child isa Fragment
             analyze_vnode!(
@@ -597,7 +638,8 @@ function analyze_vnode!(
                 hk_counter,
                 handler_counter,
                 for_nodes,
-                for_counter,
+                for_counter;
+                memos = memos,
             )
         elseif child isa ForNode
             analyze_vnode!(
@@ -645,7 +687,7 @@ function analyze_vnode!(
             end
         elseif child isa ComponentInstance
             rendered = render_component(child)
-            if rendered isa VNode
+            if rendered isa VNode || rendered isa ShowNode || rendered isa Fragment
                 analyze_vnode!(
                     rendered,
                     handlers,
@@ -661,6 +703,9 @@ function analyze_vnode!(
                     memo_getter_map,
                     hk_counter,
                     handler_counter,
+                    for_nodes,
+                    for_counter;
+                    memos = memos,
                 )
             end
         end
@@ -683,7 +728,8 @@ function analyze_vnode!(
     hk_counter,
     handler_counter,
     for_nodes,
-    for_counter,
+    for_counter;
+    memos = nothing,
 )
     # Show wrapper gets its own hydration key
     hk_counter[] += 1
@@ -694,7 +740,27 @@ function analyze_vnode!(
 
     # Analyze the content inside the Show
     if node.content !== nothing
-        if node.content isa VNode
+        if node.content isa VNode || node.content isa Fragment || node.content isa ShowNode
+            analyze_vnode!(
+                node.content,
+                handlers,
+                bindings,
+                memo_bindings,
+                input_bindings,
+                show_nodes,
+                theme_bindings,
+                bool_bindings,
+                modal_bindings,
+                getter_map,
+                setter_map,
+                memo_getter_map,
+                hk_counter,
+                handler_counter,
+                for_nodes,
+                for_counter;
+                memos = memos,
+            )
+        elseif node.content isa ForNode
             analyze_vnode!(
                 node.content,
                 handlers,
@@ -712,26 +778,41 @@ function analyze_vnode!(
                 handler_counter,
                 for_nodes,
                 for_counter,
+                hk,
             )
-        elseif node.content isa Fragment
-            analyze_vnode!(
-                node.content,
-                handlers,
-                bindings,
-                memo_bindings,
-                input_bindings,
-                show_nodes,
-                theme_bindings,
-                bool_bindings,
-                modal_bindings,
-                getter_map,
-                setter_map,
-                memo_getter_map,
-                hk_counter,
-                handler_counter,
-                for_nodes,
-                for_counter,
-            )
+        elseif node.content isa ComponentInstance
+            rendered = render_component(node.content)
+            if rendered isa VNode || rendered isa Fragment || rendered isa ShowNode
+                analyze_vnode!(
+                    rendered,
+                    handlers,
+                    bindings,
+                    memo_bindings,
+                    input_bindings,
+                    show_nodes,
+                    theme_bindings,
+                    bool_bindings,
+                    modal_bindings,
+                    getter_map,
+                    setter_map,
+                    memo_getter_map,
+                    hk_counter,
+                    handler_counter,
+                    for_nodes,
+                    for_counter;
+                    memos = memos,
+                )
+            end
+        elseif node.content isa MemoAnalysisGetter
+            memo_idx = get(memo_getter_map, node.content, nothing)
+            if memo_idx !== nothing
+                push!(memo_bindings, AnalyzedMemoBinding(memo_idx, hk, nothing))
+            end
+        elseif is_signal_getter(node.content)
+            signal_id = get(getter_map, node.content, nothing)
+            if signal_id !== nothing
+                push!(bindings, AnalyzedBinding(signal_id, hk, nothing))
+            end
         end
     end
 
@@ -742,7 +823,27 @@ function analyze_vnode!(
     if node.fallback !== nothing
         hk_counter[] += 1 # fallback wrapper span
         fallback_hk = hk_counter[]
-        if node.fallback isa VNode
+        if node.fallback isa VNode || node.fallback isa Fragment || node.fallback isa ShowNode
+            analyze_vnode!(
+                node.fallback,
+                handlers,
+                bindings,
+                memo_bindings,
+                input_bindings,
+                show_nodes,
+                theme_bindings,
+                bool_bindings,
+                modal_bindings,
+                getter_map,
+                setter_map,
+                memo_getter_map,
+                hk_counter,
+                handler_counter,
+                for_nodes,
+                for_counter;
+                memos = memos,
+            )
+        elseif node.fallback isa ForNode
             analyze_vnode!(
                 node.fallback,
                 handlers,
@@ -760,26 +861,41 @@ function analyze_vnode!(
                 handler_counter,
                 for_nodes,
                 for_counter,
+                fallback_hk,
             )
-        elseif node.fallback isa Fragment
-            analyze_vnode!(
-                node.fallback,
-                handlers,
-                bindings,
-                memo_bindings,
-                input_bindings,
-                show_nodes,
-                theme_bindings,
-                bool_bindings,
-                modal_bindings,
-                getter_map,
-                setter_map,
-                memo_getter_map,
-                hk_counter,
-                handler_counter,
-                for_nodes,
-                for_counter,
-            )
+        elseif node.fallback isa ComponentInstance
+            rendered = render_component(node.fallback)
+            if rendered isa VNode || rendered isa Fragment || rendered isa ShowNode
+                analyze_vnode!(
+                    rendered,
+                    handlers,
+                    bindings,
+                    memo_bindings,
+                    input_bindings,
+                    show_nodes,
+                    theme_bindings,
+                    bool_bindings,
+                    modal_bindings,
+                    getter_map,
+                    setter_map,
+                    memo_getter_map,
+                    hk_counter,
+                    handler_counter,
+                    for_nodes,
+                    for_counter;
+                    memos = memos,
+                )
+            end
+        elseif node.fallback isa MemoAnalysisGetter
+            memo_idx = get(memo_getter_map, node.fallback, nothing)
+            if memo_idx !== nothing
+                push!(memo_bindings, AnalyzedMemoBinding(memo_idx, fallback_hk, nothing))
+            end
+        elseif is_signal_getter(node.fallback)
+            signal_id = get(getter_map, node.fallback, nothing)
+            if signal_id !== nothing
+                push!(bindings, AnalyzedBinding(signal_id, fallback_hk, nothing))
+            end
         end
     end
 
@@ -845,10 +961,11 @@ function analyze_vnode!(
     hk_counter,
     handler_counter,
     for_nodes,
-    for_counter,
+    for_counter;
+    memos = nothing,
 )
     for child in node.children
-        if child isa VNode
+        if child isa VNode || child isa ShowNode || child isa Fragment
             analyze_vnode!(
                 child,
                 handlers,
@@ -865,26 +982,8 @@ function analyze_vnode!(
                 hk_counter,
                 handler_counter,
                 for_nodes,
-                for_counter,
-            )
-        elseif child isa ShowNode
-            analyze_vnode!(
-                child,
-                handlers,
-                bindings,
-                memo_bindings,
-                input_bindings,
-                show_nodes,
-                theme_bindings,
-                bool_bindings,
-                modal_bindings,
-                getter_map,
-                setter_map,
-                memo_getter_map,
-                hk_counter,
-                handler_counter,
-                for_nodes,
-                for_counter,
+                for_counter;
+                memos = memos,
             )
         elseif child isa ForNode
             # ForNode in Fragment — no parent hk, use 0 as container
@@ -907,6 +1006,41 @@ function analyze_vnode!(
                 for_counter,
                 0,
             )
+        elseif child isa ComponentInstance
+            rendered = render_component(child)
+            if rendered isa VNode || rendered isa ShowNode || rendered isa Fragment
+                analyze_vnode!(
+                    rendered,
+                    handlers,
+                    bindings,
+                    memo_bindings,
+                    input_bindings,
+                    show_nodes,
+                    theme_bindings,
+                    bool_bindings,
+                    modal_bindings,
+                    getter_map,
+                    setter_map,
+                    memo_getter_map,
+                    hk_counter,
+                    handler_counter,
+                    for_nodes,
+                    for_counter;
+                    memos = memos,
+                )
+            end
+        elseif child isa MemoAnalysisGetter
+            hk_counter[] += 1
+            memo_idx = get(memo_getter_map, child, nothing)
+            if memo_idx !== nothing
+                push!(memo_bindings, AnalyzedMemoBinding(memo_idx, hk_counter[], nothing))
+            end
+        elseif child isa SignalGetter
+            hk_counter[] += 1
+            signal_id = get(getter_map, child, nothing)
+            if signal_id !== nothing
+                push!(bindings, AnalyzedBinding(signal_id, hk_counter[], nothing))
+            end
         end
     end
 end
@@ -1165,7 +1299,7 @@ nanostores' atom store in the JS islands world.
 function _preregister_module_setters!(node, setter_map::Dict{Any, UInt64})
     if node isa VNode
         for (key, val) in node.props
-            if key === :on_input && val isa SignalSetter && !haskey(setter_map, val)
+            if (key === :on_input || key === :on_change) && val isa SignalSetter && !haskey(setter_map, val)
                 setter_map[val] = val.signal.id
             end
         end

@@ -459,13 +459,15 @@ function _compute_tier1_island_key(;
     effective_hydrate::Symbol,
     streaming_wasm::Bool,
     canvas_provider_desc::String,
+    host_extensions_desc::String = "",
     platform::WasmPlatformSpec = DEFAULT_WASM_PLATFORM,
 )::String
     meta_salt = sprint() do io
-        print(io, "tier1-v1\0")
+        print(io, "tier1-v2\0")
         print(io, wasm_backend_fingerprint(), "\0")
         print(io, _active_env_fingerprint(), "\0")
         print(io, canvas_provider_desc, "\0")
+        print(io, host_extensions_desc, "\0")
         print(io, wasm_platform_triplet(platform), "\0")
         print(io, join(platform.features, ","), "\0")
         print(io, component_name, "\0")

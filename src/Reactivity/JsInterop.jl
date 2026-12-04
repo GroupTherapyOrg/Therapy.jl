@@ -29,12 +29,12 @@ end)
 ```
 """
 @noinline function js(code::String)::Nothing
-    _JS_INTEROP_SINK[] = ncodeunits(code)
+    _JS_INTEROP_SINK[] = ncodeunits(code) + 1
     return nothing
 end
 
 @noinline function js(code::String, args::Vararg{Any, N})::Nothing where {N}
-    _JS_INTEROP_SINK[] = ncodeunits(code) + N
+    _JS_INTEROP_SINK[] = ncodeunits(code) + N + 1
     return nothing
 end
 
