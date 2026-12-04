@@ -566,7 +566,7 @@ function analyze_vnode!(
                 if primary_sig_id !== nothing || !isempty(dep_memos) || has_ext_sig
                     new_idx = isempty(memos) ? 0 : maximum(m.idx for m in memos) + 1
                     init_val = try
-                        value()
+                        Base.invokelatest(value)
                     catch
                         nothing
                     end

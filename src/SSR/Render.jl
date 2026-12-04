@@ -474,7 +474,7 @@ function render_props!(io::IO, props::Dict{Symbol, Any}, ctx::SSRContext)
                     value isa SignalGetter ||
                     value isa MemoAnalysisGetter ||
                     value isa MemoGetter
-                value()
+                Base.invokelatest(value)
             else
                 value
             end
@@ -495,7 +495,7 @@ function render_props!(io::IO, props::Dict{Symbol, Any}, ctx::SSRContext)
                     value isa MemoAnalysisGetter ||
                     value isa MemoGetter
                 # Call signal/memo getters to render their current value
-                print(io, " ", attr_name, "=\"", escape_html(string(value())), "\"")
+                print(io, " ", attr_name, "=\"", escape_html(string(Base.invokelatest(value))), "\"")
             else
                 print(io, " ", attr_name, "=\"", escape_html(string(value)), "\"")
             end
