@@ -289,8 +289,13 @@ include("task_local_context_tests.jl")
         end
 
         @testset "hydration keys" begin
-            html = render_to_string(Div("Hello"))
-            @test occursin("data-hk=", html)
+            plain_html = render_to_string(Div("Hello"))
+            @test !occursin("data-hk=", plain_html)
+            @island function HKTestIsland()
+                Div("Hello")
+            end
+            island_html = render_to_string(HKTestIsland())
+            @test occursin("data-hk=", island_html)
         end
 
         @testset "void elements" begin
@@ -803,8 +808,8 @@ include("task_local_context_tests.jl")
 
             html = render_to_string(node)
 
-            # Should have hydration key
-            @test occursin("data-hk=", html)
+            # Plain SSR Suspense outside @island skips Wasm hydration keys
+            @test !occursin("data-hk=", html)
 
             # Should have suspense marker
             @test occursin("data-suspense=\"true\"", html)
@@ -2504,11 +2509,14 @@ include("server/channel_tests.jl")
 include("server/integration_tests.jl")
 include("canvas_provider_tests.jl")
 include("backend_and_snapshot_tests.jl")
+include("test_wave1_hardening.jl")
+include("test_wave2b_hardening.jl")
 
 println("\nAll Julia tests passed!")
 
 # ── Build Integrity: no s0[0]() signal mirror reads in compiled output ───────
 @testset "Build Integrity: zero s0[0]() in compiled output" begin
+    skip_e2e = lowercase(strip(get(ENV, "THERAPY_SKIP_E2E", "0"))) in ("1", "true", "yes")
     dist_html = joinpath(@__DIR__, "..", "docs", "dist", "examples", "index.html")
     if isfile(dist_html)
         content = read(dist_html, String)
@@ -2522,14 +2530,16 @@ println("\nAll Julia tests passed!")
         else
             println("  Build integrity: zero signal mirror reads ✓")
         end
+    elseif skip_e2e
+        @info "docs/dist/examples/index.html not found: skipping build integrity test (THERAPY_SKIP_E2E=1)"
     else
-        @info "docs/dist/examples/index.html not found — skipping build integrity test"
-        @test_broken false
+        @error "docs/dist/examples/index.html missing (build docs or set THERAPY_SKIP_E2E=1)"
+        @test isfile(dist_html)
     end
 end
 
 # ── E2E Browser Tests (Playwright) ──────────────────────────────────────────
-# Run Playwright island tests if npx is available and docs/dist exists
+# Opt-out ONLY via ENV["THERAPY_SKIP_E2E"] == "1"; never silently mask failures.
 @testset "Tailwind CLI Platform Mapping" begin
     @test Therapy._tailwind_binary_name(:Darwin, :aarch64) == "tailwindcss-macos-arm64"
     @test Therapy._tailwind_binary_name(:Darwin, :x86_64) == "tailwindcss-macos-x64"
@@ -2545,47 +2555,50 @@ end
 end
 
 @testset "E2E Browser Tests (Playwright)" begin
-    npx_cmd = Sys.iswindows() ? `cmd /c npx` : `npx`
-    has_npx = try
-        success(`$npx_cmd --version`)
-    catch
-        false
-    end
-    has_dist = isdir(joinpath(@__DIR__, "..", "docs", "dist"))
-
-    if has_npx && has_dist
-        playwright_config = joinpath(@__DIR__, "e2e", "playwright.islands.config.ts")
-        if isfile(playwright_config)
-            # Playwright exits non-zero if any test fails → ProcessFailedException
-            try
-                result = cd(joinpath(@__DIR__, "..")) do
-                    read(`$npx_cmd playwright test --config=$playwright_config`, String)
-                end
-                m_passed = match(r"(\d+) passed", result)
-                m_failed = match(r"(\d+) failed", result)
-                n_passed = m_passed !== nothing ? parse(Int, m_passed[1]) : 0
-                n_failed = m_failed !== nothing ? parse(Int, m_failed[1]) : 0
-                @test n_passed > 0
-                @test n_failed == 0
-                println("  Playwright: $n_passed passed, $n_failed failed")
-            catch e
-                if e isa ProcessFailedException
-                    @warn "Playwright test run failed" exception = e
-                    @test_broken false
-                else
-                    rethrow(e)
-                end
-            end
-        else
-            @info "Playwright config not found — skipping E2E"
-            @test_broken false
-        end
+    skip_e2e = lowercase(strip(get(ENV, "THERAPY_SKIP_E2E", "0"))) in ("1", "true", "yes")
+    if skip_e2e
+        @info "Skipping Playwright E2E tests (THERAPY_SKIP_E2E=1)"
     else
-        reasons = String[]
-        has_npx || push!(reasons, "npx not available")
-        has_dist || push!(reasons, "docs/dist not built")
-        @info "Skipping E2E tests: $(join(reasons, ", "))"
-        @test_broken false
+        npx_cmd = Sys.iswindows() ? `cmd /c npx` : `npx`
+        has_npx = try
+            success(`$npx_cmd --version`)
+        catch
+            false
+        end
+        has_dist = isdir(joinpath(@__DIR__, "..", "docs", "dist"))
+        playwright_config = joinpath(@__DIR__, "e2e", "playwright.islands.config.ts")
+
+        @test has_npx
+        @test has_dist
+        @test isfile(playwright_config)
+
+        if has_npx && has_dist && isfile(playwright_config)
+            out_buf = IOBuffer()
+            err_buf = IOBuffer()
+            proc = cd(joinpath(@__DIR__, "..")) do
+                Base.run(
+                    pipeline(
+                        ignorestatus(`$npx_cmd playwright test --config=$playwright_config`);
+                        stdout = out_buf,
+                        stderr = err_buf,
+                    ),
+                )
+            end
+            out_str = String(take!(out_buf))
+            err_str = String(take!(err_buf))
+            if proc.exitcode != 0
+                println("--- Playwright stdout ---\n", out_str)
+                !isempty(err_str) && println("--- Playwright stderr ---\n", err_str)
+            end
+            m_passed = match(r"(\d+) passed", out_str)
+            m_failed = match(r"(\d+) failed", out_str)
+            n_passed = m_passed !== nothing ? parse(Int, m_passed[1]) : 0
+            n_failed = m_failed !== nothing ? parse(Int, m_failed[1]) : 0
+            @test proc.exitcode == 0
+            @test n_passed > 0
+            @test n_failed == 0
+            println("  Playwright: $n_passed passed, $n_failed failed")
+        end
     end
 end
 

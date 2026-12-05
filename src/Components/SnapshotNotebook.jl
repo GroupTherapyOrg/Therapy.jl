@@ -7,6 +7,9 @@
 
 import JSON
 
+const _SNAPSHOT_CACHE_LOCK = ReentrantLock()
+const _SNAPSHOT_HTML_CACHE = Dict{Tuple{String, Float64, String, String}, String}()
+
 """
     SnapshotNotebook(fragment_path::AbstractString;
                      assets_base::AbstractString = "/notebooks-static",
@@ -64,9 +67,25 @@ function SnapshotNotebook(
         )
     end
 
-    raw_html = read(fragment_path, String)
-    clean_base = rstrip(String(assets_base), '/')
-    rewritten = replace(raw_html, placeholder => clean_base)
+    abs_path = abspath(String(fragment_path))
+    file_mtime = Float64(mtime(abs_path))
+    clean_base = String(rstrip(String(assets_base), '/'))
+    ph_str = String(placeholder)
+    cache_key = (abs_path, file_mtime, clean_base, ph_str)
+    rewritten = lock(_SNAPSHOT_CACHE_LOCK) do
+        cached = get(_SNAPSHOT_HTML_CACHE, cache_key, nothing)
+        cached !== nothing && return cached
+        # Evict stale entries for the same file before storing new mtime version
+        for k in collect(keys(_SNAPSHOT_HTML_CACHE))
+            if k[1] == abs_path && k != cache_key
+                delete!(_SNAPSHOT_HTML_CACHE, k)
+            end
+        end
+        raw_html = read(abs_path, String)
+        res = replace(raw_html, ph_str => clean_base)
+        _SNAPSHOT_HTML_CACHE[cache_key] = res
+        return res
+    end
 
     return Div(
         :class => wrapper_class,

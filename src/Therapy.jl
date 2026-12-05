@@ -56,8 +56,8 @@ export create_signal,
     create_effect,
     create_memo,
     create_selector,
-    on_mount,
     batch,
+    untrack,
     dispose!,
     js,
     set_shared!
@@ -182,7 +182,7 @@ export SiteConfig, PageRoute, BuildResult, build_static_site
 
 # Exports - App Framework
 export App, InteractiveComponent, DevServerHandle
-export dev, serve, build, preview, run, apply_config_file!
+export dev, serve, build, preview, run_app, apply_config_file!
 
 # Module initialization
 function __init__() end

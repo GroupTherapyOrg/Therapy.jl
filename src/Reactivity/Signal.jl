@@ -60,12 +60,32 @@ Write the signal value with notification.
 """
 @noinline function (s::SignalSetter{T})(new_value)::T where {T}
     old_value = s.signal.value
-    if old_value != new_value
-        s.signal.value = new_value
+    typed_new = convert(T, new_value)
+    if !isequal(old_value, typed_new)
+        s.signal.value = typed_new
         notify_subscribers!(s.signal)
     end
-    return new_value
+    return typed_new
 end
+
+function _create_typed_signal(::Type{T}, initial) where {T}
+    typed_init = convert(T, initial)
+    signal = Signal{T}(next_signal_id(), typed_init, Set{Any}())
+    getter = SignalGetter{T}(signal)
+    setter = SignalSetter{T}(signal)
+    if is_signal_analysis_mode()
+        state = _analysis_state()
+        push!(
+            state.signals,
+            (id = signal.id, initial = typed_init, type = T, getter = getter, setter = setter),
+        )
+        state.getter_map[getter] = signal.id
+    end
+    return (getter, setter)
+end
+
+create_signal(::Type{T}, initial) where {T} = _create_typed_signal(T, initial)
+create_signal(::Type{T}, initial::Function) where {T} = _create_typed_signal(T, initial)
 
 """
     create_signal(initial::T) -> (getter, setter)
@@ -151,7 +171,7 @@ end
 
 @noinline function (s::TransformSignalSetter{T})(new_value)::T where {T}
     transformed = convert(T, s.transform(new_value))
-    if s.signal.value != transformed
+    if !isequal(s.signal.value, transformed)
         s.signal.value = transformed
         notify_subscribers!(s.signal)
     end
@@ -185,6 +205,16 @@ function notify_subscribers!(signal::Signal)
         end
     end
 end
+
+"""
+Compilable marker handle returned for `batch` during `@island` analysis so
+explicit `batch(() -> ...)` calls rebind to the island's Wasm `_batch_start` /
+`_batch_end` runtime while falling back to `Therapy.batch` in Julia SSR.
+"""
+struct _WasmBatchHandle end
+(::_WasmBatchHandle)(fn::Function) = batch(fn)
+
+@inline _active_batch_fn() = is_signal_analysis_mode() ? _WasmBatchHandle() : batch
 
 """
     batch(fn::Function)

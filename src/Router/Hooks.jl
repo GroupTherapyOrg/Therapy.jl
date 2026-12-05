@@ -26,26 +26,17 @@ struct RouteQuery
     query::Dict{Symbol, String}
 end
 
-# Global signals for route state (reactive on client-side)
-# These are updated by the router during navigation
-const ROUTE_PARAMS = Ref{Dict{Symbol, String}}(Dict{Symbol, String}())
-const ROUTE_QUERY = Ref{Dict{Symbol, String}}(Dict{Symbol, String}())
-const ROUTE_PATH = Ref{String}("/")
-
-# Subscribers that get notified when route changes
-const ROUTE_PARAMS_SUBSCRIBERS = Set{Any}()
-const ROUTE_QUERY_SUBSCRIBERS = Set{Any}()
-
 """
     set_route_params!(params::Dict{Symbol, String})
 
-Internal function to set the current route parameters.
+Internal function to set the current route parameters (task-local).
 Called by the router during request handling.
 """
 function set_route_params!(params::Dict{Symbol, String})
-    ROUTE_PARAMS[] = params
-    # Notify all subscribers
-    for effect in ROUTE_PARAMS_SUBSCRIBERS
+    state = _reactive_task_state()
+    state.route_params = params
+    # Notify all task-local subscribers
+    for effect in copy(state.route_params_subscribers)
         try
             run_effect!(effect)
         catch e
@@ -57,13 +48,14 @@ end
 """
     set_route_query!(query::Dict{Symbol, String})
 
-Internal function to set the current query parameters.
+Internal function to set the current query parameters (task-local).
 Called by the router during request handling.
 """
 function set_route_query!(query::Dict{Symbol, String})
-    ROUTE_QUERY[] = query
-    # Notify all subscribers
-    for effect in ROUTE_QUERY_SUBSCRIBERS
+    state = _reactive_task_state()
+    state.route_query = query
+    # Notify all task-local subscribers
+    for effect in copy(state.route_query_subscribers)
         try
             run_effect!(effect)
         catch e
@@ -75,11 +67,11 @@ end
 """
     set_route_path!(path::String)
 
-Internal function to set the current route path.
+Internal function to set the current route path (task-local).
 Called by the router during request handling.
 """
 function set_route_path!(path::String)
-    ROUTE_PATH[] = path
+    _reactive_task_state().route_path = path
 end
 
 """
@@ -132,12 +124,12 @@ For SSR, the params are set by the router before rendering.
 For client-side navigation, params update reactively via JavaScript.
 """
 function use_params()::Dict{Symbol, String}
-    # Register with current effect for reactivity
+    state = _reactive_task_state()
     effect = current_effect()
-    if effect !== nothing
-        push!(ROUTE_PARAMS_SUBSCRIBERS, effect)
+    if effect !== nothing && !(effect in state.route_params_subscribers)
+        push!(state.route_params_subscribers, effect)
     end
-    return ROUTE_PARAMS[]
+    return state.route_params
 end
 
 function use_params(key::Symbol)::Union{String, Nothing}
@@ -191,12 +183,12 @@ For SSR, the query params are parsed from the URL before rendering.
 For client-side navigation, query updates reactively via JavaScript.
 """
 function use_query()::Dict{Symbol, String}
-    # Register with current effect for reactivity
+    state = _reactive_task_state()
     effect = current_effect()
-    if effect !== nothing
-        push!(ROUTE_QUERY_SUBSCRIBERS, effect)
+    if effect !== nothing && !(effect in state.route_query_subscribers)
+        push!(state.route_query_subscribers, effect)
     end
-    return ROUTE_QUERY[]
+    return state.route_query
 end
 
 function use_query(key::Symbol)::Union{String, Nothing}
@@ -226,7 +218,7 @@ end
 ```
 """
 function use_location()::String
-    return ROUTE_PATH[]
+    return _reactive_task_state().route_path
 end
 
 """
@@ -324,10 +316,9 @@ end
 
 # Cleanup function to remove disposed effects from subscribers
 function cleanup_route_subscribers!()
-    # This would be called by the effect disposal system
-    # to remove dead subscribers
-    filter!(e -> !isdisposed(e), ROUTE_PARAMS_SUBSCRIBERS)
-    filter!(e -> !isdisposed(e), ROUTE_QUERY_SUBSCRIBERS)
+    state = _reactive_task_state()
+    filter!(e -> !isdisposed(e), state.route_params_subscribers)
+    filter!(e -> !isdisposed(e), state.route_query_subscribers)
 end
 
 # Helper to check if an effect is disposed

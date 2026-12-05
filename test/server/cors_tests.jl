@@ -42,16 +42,30 @@ const CORS_HOST = "127.0.0.1"
         @test isempty(resp.body)
     end
 
-    @testset "custom allowed_origins" begin
+    @testset "custom allowed_origins (RFC single-origin match + Vary: Origin)" begin
         cors = CorsMiddleware(allowed_origins = [
             "https://example.com",
             "https://app.example.com",
         ])
         pipeline = compose_middleware(test_handler, [cors])
 
-        resp = pipeline(HTTP.Request("GET", "/"))
-        @test HTTP.header(resp, "Access-Control-Allow-Origin") ==
-            "https://example.com, https://app.example.com"
+        # Matched Origin 1
+        resp1 = pipeline(HTTP.Request("GET", "/", ["Origin" => "https://example.com"]))
+        @test HTTP.header(resp1, "Access-Control-Allow-Origin") == "https://example.com"
+        @test occursin("Origin", HTTP.header(resp1, "Vary"))
+
+        # Matched Origin 2
+        resp2 = pipeline(HTTP.Request("GET", "/", ["Origin" => "https://app.example.com"]))
+        @test HTTP.header(resp2, "Access-Control-Allow-Origin") == "https://app.example.com"
+        @test occursin("Origin", HTTP.header(resp2, "Vary"))
+
+        # Disallowed or absent Origin must NOT emit Access-Control-Allow-Origin or comma-joined list
+        resp_bad = pipeline(HTTP.Request("GET", "/", ["Origin" => "https://evil.example"]))
+        @test HTTP.header(resp_bad, "Access-Control-Allow-Origin") == ""
+        @test occursin("Origin", HTTP.header(resp_bad, "Vary"))
+
+        resp_none = pipeline(HTTP.Request("GET", "/"))
+        @test HTTP.header(resp_none, "Access-Control-Allow-Origin") == ""
     end
 
     @testset "custom allowed_methods" begin
@@ -129,9 +143,20 @@ const CORS_HOST = "127.0.0.1"
         server = HTTP.serve!(pipeline, CORS_HOST, port)
 
         try
-            resp = HTTP.get("http://$CORS_HOST:$port/api/data")
+            resp = HTTP.get(
+                "http://$CORS_HOST:$port/api/data",
+                ["Origin" => "https://myapp.com"],
+            )
             @test resp.status == 200
             @test HTTP.header(resp, "Access-Control-Allow-Origin") == "https://myapp.com"
+            @test occursin("Origin", HTTP.header(resp, "Vary"))
+
+            resp_denied = HTTP.get(
+                "http://$CORS_HOST:$port/api/data",
+                ["Origin" => "https://evil.com"],
+            )
+            @test resp_denied.status == 200
+            @test HTTP.header(resp_denied, "Access-Control-Allow-Origin") == ""
         finally
             close(server)
         end
@@ -151,11 +176,13 @@ const CORS_HOST = "127.0.0.1"
         try
             resp = HTTP.request(
                 "OPTIONS",
-                "http://$CORS_HOST:$port/api/data";
+                "http://$CORS_HOST:$port/api/data",
+                ["Origin" => "https://myapp.com"];
                 status_exception = false,
             )
             @test resp.status == 200
             @test HTTP.header(resp, "Access-Control-Allow-Origin") == "https://myapp.com"
+            @test occursin("Origin", HTTP.header(resp, "Vary"))
             @test HTTP.header(resp, "Access-Control-Allow-Methods") == "GET, POST"
             @test HTTP.header(resp, "Access-Control-Allow-Credentials") == "true"
             @test HTTP.header(resp, "Access-Control-Max-Age") == "86400"

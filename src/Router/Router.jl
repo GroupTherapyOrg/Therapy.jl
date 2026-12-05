@@ -320,10 +320,10 @@ function render_with_layouts(router::Router, route::Route, params::Dict{Symbol, 
         layout_fn = layout_fns[i]
         inner_content = current_content # Capture for closure
 
-        # Render layout with outlet context
+        # Render layout while OutletContext is still active so nested Outlet() resolves.
         current_content = with_outlet_context(params) do
             set_outlet_child!(inner_content)
-            Base.invokelatest(layout_fn, params)
+            RawHtml(render_to_string(Base.invokelatest(layout_fn, params)))
         end
     end
 

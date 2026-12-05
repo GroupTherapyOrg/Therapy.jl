@@ -38,16 +38,18 @@ end
 
 function (g::MemoGetter)()
     memo = g.memo
-    # Track if we're inside an effect
-    effect = current_effect()
-    if effect !== nothing
-        push!(memo.subscribers, effect)
-        push!(effect.dependencies, memo)
-    end
+    if !memo.disposed
+        # Track if we're inside an effect
+        effect = current_effect()
+        if effect !== nothing
+            push!(memo.subscribers, effect)
+            push!(effect.dependencies, memo)
+        end
 
-    # Recompute if dirty
-    if memo.dirty
-        recompute_memo!(memo)
+        # Recompute if dirty
+        if memo.dirty
+            recompute_memo!(memo)
+        end
     end
 
     return memo.value
@@ -82,22 +84,38 @@ function create_memo(fn::Function)
         idx = state.memo_counter
         state.memo_counter += 1
 
-        # Run fn once with tracking to discover signal dependencies
+        # Run fn once with tracking to discover signal & upstream memo dependencies
         tracking_deps = Set{Any}()
         tracking_ctx = TrackingContext(tracking_deps)
+        saved_effect_memos = copy(state.effect_memo_deps)
+        empty!(state.effect_memo_deps)
         push_effect_context!(tracking_ctx)
         local initial_value
+        local memo_deps_captured::Vector{Int}
         try
             initial_value = fn()
+            memo_deps_captured = copy(state.effect_memo_deps)
         finally
             pop_effect_context!()
+            empty!(state.effect_memo_deps)
+            append!(state.effect_memo_deps, saved_effect_memos)
         end
 
-        # Map tracked Signal objects to signal IDs
+        # Map tracked Signal objects (and upstream MemoAnalysisGetter dependencies) to signal IDs
         dep_ids = UInt64[]
         for dep in tracking_deps
-            if dep isa Signal
+            if dep isa Signal && !(dep.id in dep_ids)
                 push!(dep_ids, dep.id)
+            end
+        end
+        for midx in memo_deps_captured
+            for m in state.memos
+                if m.idx == midx
+                    for sid in m.dependencies
+                        sid in dep_ids || push!(dep_ids, sid)
+                    end
+                    break
+                end
             end
         end
 
@@ -152,14 +170,26 @@ function compute_with_tracking(fn::Function, dependencies::Set{Any})
     end
 end
 
+function _has_effect_subscriber(memo::Memo, visited::Set{UInt64} = Set{UInt64}())::Bool
+    memo.id in visited && return false
+    push!(visited, memo.id)
+    for sub in memo.subscribers
+        if sub isa Effect
+            !sub.disposed && return true
+        elseif sub isa MemoSubscriber && !sub.memo.disposed
+            _has_effect_subscriber(sub.memo, visited) && return true
+        end
+    end
+    return false
+end
+
 """
 Recompute a memo's value and update dependencies.
-
-Note: This function does NOT notify effect subscribers — that is handled
-by mark_memo_dirty! which checks if the value actually changed before
-propagating (Leptos glitch-free model).
+Returns whether the value changed (using `isequal`).
 """
 function recompute_memo!(memo::Memo)
+    memo.disposed && return false
+
     # Clear old subscriptions
     for signal in memo.dependencies
         delete!(signal.subscribers, MemoSubscriber(memo))
@@ -176,42 +206,65 @@ function recompute_memo!(memo::Memo)
         push!(signal.subscribers, MemoSubscriber(memo))
     end
 
-    # Return whether the value changed (used by mark_memo_dirty! for glitch-free)
-    return old_value != memo.value
+    value_changed = !isequal(old_value, memo.value)
+    if value_changed && is_batching()
+        for subscriber in collect(memo.subscribers)
+            if subscriber isa Effect
+                queue_update!(subscriber)
+            end
+        end
+    end
+    return value_changed
 end
 
 """
 Mark a memo as dirty (called when a dependency changes).
 
-Eagerly recomputes the memo and only propagates to downstream subscribers
-(effects and other memos) if the value actually changed. This implements
-Leptos's glitch-free reactive propagation model:
-- If the memo produces the same value, downstream effects are NOT re-run
-- Effects are queued via the batch system for deduplication
+Propagates dirty flags lazily through memo-of-memo chains without premature eager
+recomputation, preventing diamond glitches and deferring evaluation until read or
+batch end (`end_batch!`).
 """
 function mark_memo_dirty!(memo::Memo)
-    if !memo.dirty
-        memo.dirty = true
-
-        # Eagerly recompute to check if value actually changed (Leptos glitch-free)
-        value_changed = recompute_memo!(memo)
-
-        if value_changed
-            # Value changed — propagate to downstream subscribers
+    memo.disposed && return
+    was_batching = is_batching()
+    if !was_batching
+        start_batch!()
+    end
+    try
+        if !memo.dirty
+            memo.dirty = true
+            queue_dirty_memo!(memo)
             for subscriber in collect(memo.subscribers)
                 if subscriber isa MemoSubscriber
                     mark_memo_dirty!(subscriber.memo)
-                elseif subscriber isa Effect
-                    if is_batching()
-                        queue_update!(subscriber)
-                    else
-                        run_effect!(subscriber)
-                    end
                 end
             end
         end
+    finally
+        if !was_batching
+            end_batch!()
+        end
     end
 end
+
+"""
+    dispose!(memo::Memo)
+    dispose!(getter::MemoGetter)
+
+Stop a memo from tracking dependencies and clean up all subscriptions.
+"""
+function dispose!(memo::Memo)
+    memo.disposed = true
+    memo.dirty = false
+    for dep in memo.dependencies
+        delete!(dep.subscribers, MemoSubscriber(memo))
+    end
+    empty!(memo.dependencies)
+    empty!(memo.subscribers)
+    return nothing
+end
+
+dispose!(getter::MemoGetter) = dispose!(getter.memo)
 
 # Extend notify_subscribers! to handle MemoSubscriber
 function notify_memo_subscriber!(subscriber::MemoSubscriber)

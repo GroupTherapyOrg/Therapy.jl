@@ -145,10 +145,13 @@ end
             @test length(bytes) == res.wasm_size
             @test bytes[1:4] == UInt8[0x00, 0x61, 0x73, 0x6d] # \0asm magic
             @test res.wasm_bytes == bytes
-            @test occursin("WebAssembly.instantiateStreaming", res.js)
+            @test occursin("WebAssembly.compileStreaming", res.js)
+            @test occursin("WebAssembly.compile(", res.js)
+            @test occursin("WebAssembly.instantiate(", res.js)
+            @test occursin("window.__therapyWasmMods", res.js)
             @test occursin("/_therapy/islands/adveagerisland.wasm", res.js)
             @test !occursin("new Uint8Array([0,97,115,109", res.js)
-            @test length(res.js) < 3072
+            @test length(res.js) < 4096
         end
     end
 
@@ -469,7 +472,9 @@ function assert(cond, msg) { if (!cond) throw new Error(msg); }
             @test occursin("data:image/svg+xml", index_html)
             @test occursin("x-therapy-v040", index_html)
             @test occursin("prism-json.min.js", index_html)
-            @test occursin("WebAssembly.instantiateStreaming", index_html)
+            @test occursin("WebAssembly.compileStreaming", index_html)
+            @test occursin("WebAssembly.compile(", index_html)
+            @test occursin("WebAssembly.instantiate(", index_html)
             @test occursin("/my-app/_therapy/islands/previewcounter.wasm", index_html)
 
             wasm_path = joinpath(dist_dir, "_therapy", "islands", "previewcounter.wasm")

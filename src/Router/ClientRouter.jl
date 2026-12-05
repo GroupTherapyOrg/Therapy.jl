@@ -126,22 +126,27 @@ function client_router_script(;
         const newTitle = newDoc.querySelector('title');
         if (newTitle) document.title = newTitle.textContent;
 
-        // Update meta tags (description, og:*, etc.)
+        // Update meta tags (description, og:*, etc.) and remove stale per-page meta tags
         const oldMetas = document.querySelectorAll('head meta[name], head meta[property]');
         const newMetas = newDoc.querySelectorAll('head meta[name], head meta[property]');
         const newMetaMap = new Map();
         newMetas.forEach(m => {
-            const key = m.getAttribute('name') || m.getAttribute('property');
+            const rawKey = m.getAttribute('name') || m.getAttribute('property');
+            const key = rawKey ? rawKey.toLowerCase() : '';
             if (key) newMetaMap.set(key, m);
         });
         oldMetas.forEach(m => {
-            const key = m.getAttribute('name') || m.getAttribute('property');
-            if (key && newMetaMap.has(key)) {
+            const rawKey = m.getAttribute('name') || m.getAttribute('property');
+            const key = rawKey ? rawKey.toLowerCase() : '';
+            if (!key) return;
+            if (newMetaMap.has(key)) {
                 const newMeta = newMetaMap.get(key);
                 if (m.getAttribute('content') !== newMeta.getAttribute('content')) {
-                    m.setAttribute('content', newMeta.getAttribute('content'));
+                    m.setAttribute('content', newMeta.getAttribute('content') || '');
                 }
                 newMetaMap.delete(key);
+            } else if (key !== 'viewport') {
+                m.remove();
             }
         });
         // Add any new meta tags
@@ -164,23 +169,24 @@ function client_router_script(;
         const target = parseTarget(href);
         log('Navigating to:', target.fullUrl);
 
-        // Save current scroll position on the outgoing history entry so
-        // browser Back/Forward restores where the user left off.
-        if (!replace) {
-            try {
-                history.replaceState(
-                    Object.assign({}, history.state || {}, { scrollY: window.scrollY }),
-                    ''
-                );
-            } catch {}
-            history.pushState({ path: target.fullUrl, scrollY: 0 }, '', target.fullUrl);
-        } else {
-            history.replaceState({ path: target.fullUrl, scrollY: 0 }, '', target.fullUrl);
-        }
-        currentLocationKey = target.locationKey;
-
         const scrollTarget = { hash: target.hash, top: scroll ? 0 : null };
-        const committed = await loadPage(target.fetchPath, scrollTarget);
+        const committed = await loadPage(target.fetchPath, scrollTarget, {
+            commitHistory: () => {
+                // Save outgoing scroll position only right before swapping to the committed page
+                if (!replace) {
+                    try {
+                        history.replaceState(
+                            Object.assign({}, history.state || {}, { scrollY: window.scrollY }),
+                            ''
+                        );
+                    } catch {}
+                    history.pushState({ path: target.fullUrl, scrollY: 0 }, '', target.fullUrl);
+                } else {
+                    history.replaceState({ path: target.fullUrl, scrollY: 0 }, '', target.fullUrl);
+                }
+                currentLocationKey = target.locationKey;
+            },
+        });
 
         if (committed) {
             updateActiveLinks();
@@ -188,11 +194,13 @@ function client_router_script(;
     }
 
     // ─── Page Load + Swap ─────────────────────────────────────────────────
-    async function loadPage(path, scrollTarget = null) {
-        const container = document.querySelector(CONFIG.contentSelector);
+    async function loadPage(path, scrollTarget = null, navOptions = null) {
+        const primaryContainer = document.querySelector(CONFIG.contentSelector);
+        const fallbackContainer = primaryContainer ? null : document.querySelector('#therapy-content');
+        let container = primaryContainer || fallbackContainer;
         if (!container) {
             window.location.href = path;
-            return;
+            return false;
         }
 
         // Fetches are cancellable. Once a DOM commit begins it is deliberately
@@ -221,20 +229,35 @@ function client_router_script(;
             const parser = new DOMParser();
             const newDoc = parser.parseFromString(html, 'text/html');
 
-            // Extract new content
-            const newContent = newDoc.querySelector(CONFIG.contentSelector);
+            // Keep primary container (#page-content) when present in both docs;
+            // fall back to #therapy-content only when #page-content is absent.
+            let newContent = newDoc.querySelector(CONFIG.contentSelector);
+            if (primaryContainer && !newContent) {
+                const tcOld = document.querySelector('#therapy-content');
+                const tcNew = newDoc.querySelector('#therapy-content');
+                if (tcOld && tcNew) {
+                    container = tcOld;
+                    newContent = tcNew;
+                }
+            } else if (!primaryContainer) {
+                newContent = newContent || newDoc.querySelector('#therapy-content');
+            }
             const newHTML = newContent ? newContent.innerHTML
                 : (newDoc.body ? newDoc.body.innerHTML : html);
 
-            // Extract hydration scripts (island IIFEs)
+            // Extract hydration scripts (island IIFEs), skipping signal_runtime_script when already loaded
             const scriptsToExecute = [];
+            const headBlockingScripts = Array.from(newDoc.head ? newDoc.head.querySelectorAll('script[data-therapy-rerun]') : []);
             newDoc.querySelectorAll('body script:not([src]):not([data-therapy-rerun])').forEach(script => {
                 const content = script.textContent;
-                if (content && (content.includes('therapy-island') ||
+                if (!content) return;
+                const isSignalRuntime = content.includes('window.__tw={') || content.includes('window.__therapy=window.__therapy||');
+                if (isSignalRuntime && window.__tw && window.__therapy) return;
+                if (content.includes('therapy-island') ||
                     content.includes('TherapyHydrate') ||
                     content.includes('__therapy') ||
                     content.includes('__tw') ||
-                    content.includes('wasmmakie'))) {
+                    content.includes('wasmmakie')) {
                     // 'wasmmakie': embedded plot snippets (html_snippet /
                     // wasm_html_snippet) — innerHTML-inserted scripts are
                     // inert, so without re-execution their canvases stayed
@@ -253,6 +276,11 @@ function client_router_script(;
             if (currentNavigation !== navigation) return false;
             navigation.phase = 'commit';
 
+            // Commit history only once fetch+parse succeeded and this commit owns the transition.
+            if (navOptions && typeof navOptions.commitHistory === 'function') {
+                navOptions.commitHistory();
+            }
+
             // Swap content — with View Transitions API if available
             const doSwap = async () => {
                 // Head changes belong to the guarded commit too. A fetched page
@@ -262,8 +290,18 @@ function client_router_script(;
                 const swapDetail = { path, container };
                 window.dispatchEvent(new CustomEvent('therapy:router:before-swap', { detail: swapDetail }));
                 window.dispatchEvent(new CustomEvent('therapy:before-swap', { detail: swapDetail }));
-                // Clean up hydrated islands (event listeners, WS/Recall subscriptions) before replacing DOM
-                container.querySelectorAll('therapy-island[data-hydrated]').forEach(function(isl) {
+                // Disconnect active IntersectionObservers & abort in-flight island hydrations before replacing DOM
+                if (Array.isArray(window._therapyObservers)) {
+                    window._therapyObservers.forEach(function(obs) {
+                        try { obs.disconnect(); } catch (e) {}
+                    });
+                    window._therapyObservers = [];
+                }
+                container.querySelectorAll('therapy-island[data-hydrated], therapy-island[data-hydrating], therapy-island[data-observing]').forEach(function(isl) {
+                    if (isl._therapyObserver) {
+                        try { isl._therapyObserver.unobserve(isl); } catch (e) {}
+                        isl._therapyObserver = null;
+                    }
                     if (isl._therapyAbort) {
                         try { isl._therapyAbort.abort(); } catch (e) {}
                         isl._therapyAbort = null;
@@ -276,8 +314,14 @@ function client_router_script(;
                         });
                         isl._therapyUnsubs = [];
                     }
+                    delete isl.dataset.hydrating;
+                    delete isl.dataset.observing;
                 });
                 container.innerHTML = newHTML;
+
+                if (headBlockingScripts.length > 0) {
+                    await executeScriptNodes(headBlockingScripts, true);
+                }
 
                 // Navigation-safe prerequisites run in their emitted document
                 // order. Await external/module scripts so later initializers do
@@ -364,47 +408,68 @@ function client_router_script(;
     function hydrateIslands() {
         const islands = document.querySelectorAll('therapy-island:not([data-hydrated]):not([data-hydrating])');
         log('Hydrating', islands.length, 'new islands');
-        const seen = new Set();
 
         islands.forEach(island => {
             const name = island.dataset.component;
             if (!name) return;
 
             const key = name.toLowerCase();
-            if (seen.has(key)) return;
-            seen.add(key);
+            const strat = island.dataset.hydrate;
 
-            if (island.dataset.hydrate === 'visible' && window.TherapyObserve && typeof window.TherapyObserve[key] === 'function') {
-                try {
-                    window.TherapyObserve[key]();
-                    log('Observing (visible):', name);
-                } catch (e) {
-                    console.error('[Router] Observe failed:', name, e);
+            const invokeHydrate = () => {
+                if (island.isConnected === false || island.dataset.hydrated || island.dataset.hydrating) return;
+                if (window.TherapyHydrate && typeof window.TherapyHydrate[key] === 'function') {
+                    try {
+                        window.TherapyHydrate[key](island);
+                        log('Hydrated:', name);
+                    } catch (e) {
+                        console.error('[Router] Hydration failed:', name, e);
+                    }
+                } else if (window.__hydrateTherapyIsland) {
+                    try {
+                        window.__hydrateTherapyIsland(island);
+                        log('Hydrated (v2):', name);
+                    } catch (e) {
+                        console.error('[Router] V2 hydration failed:', name, e);
+                    }
                 }
-            } else if (window.TherapyHydrate && typeof window.TherapyHydrate[key] === 'function') {
-                try {
-                    window.TherapyHydrate[key]();
-                    log('Hydrated:', name);
-                } catch (e) {
-                    console.error('[Router] Hydration failed:', name, e);
+            };
+
+            if (strat === 'visible') {
+                if (window.TherapyObserve && typeof window.TherapyObserve[key] === 'function') {
+                    try {
+                        window.TherapyObserve[key](island);
+                        log('Observing (visible):', name);
+                    } catch (e) {
+                        console.error('[Router] Observe failed:', name, e);
+                    }
+                } else if (typeof IntersectionObserver !== 'undefined') {
+                    island.dataset.observing = 'true';
+                    window._therapyObservers = window._therapyObservers || [];
+                    const io = new IntersectionObserver(entries => {
+                        entries.forEach(entry => {
+                            if (entry.isIntersecting) {
+                                io.unobserve(entry.target);
+                                delete entry.target.dataset.observing;
+                                invokeHydrate();
+                            }
+                        });
+                    }, { rootMargin: '100px' });
+                    window._therapyObservers.push(io);
+                    island._therapyObserver = io;
+                    io.observe(island);
+                } else {
+                    invokeHydrate();
                 }
-            } else if (window.__hydrateTherapyIsland) {
-                try {
-                    window.__hydrateTherapyIsland(island);
-                    log('Hydrated (v2):', name);
-                } catch (e) {
-                    console.error('[Router] V2 hydration failed:', name, e);
-                }
+            } else if (strat === 'idle') {
+                (window.requestIdleCallback || setTimeout)(invokeHydrate);
+            } else {
+                invokeHydrate();
             }
         });
     }
 
-    // Execute only scripts that explicitly opt into running after a content
-    // swap. Scripts inserted through innerHTML are inert by browser design;
-    // replacing an opted-in node with a fresh script preserves the browser's
-    // normal classic/module semantics without executing arbitrary page code.
-    async function runNavigationScripts(root) {
-        const scripts = Array.from(root.querySelectorAll('script[data-therapy-rerun]'));
+    async function executeScriptNodes(scripts, appendToHead = false) {
         for (const inert of scripts) {
             const blocking = inert.dataset.therapyRerun === 'blocking';
             await new Promise((resolve, reject) => {
@@ -414,7 +479,9 @@ function client_router_script(;
                 }
                 active.textContent = inert.textContent;
                 if (inert.nonce) active.nonce = inert.nonce;
-                const asynchronous = active.src || active.type === 'module';
+                const hasSrc = Boolean(inert.getAttribute('src'));
+                const isModule = active.type === 'module';
+                const asynchronous = hasSrc;
                 let timeout = null;
                 let settled = false;
                 const finish = (error = null) => {
@@ -447,12 +514,29 @@ function client_router_script(;
                         finish(error);
                     }, 15000);
                 }
-                inert.replaceWith(active);
-                // Optional modules/libraries may enhance the page later, but
-                // never hold the View Transition or hydration pipeline open.
-                if (!asynchronous || !blocking) finish();
+                if (appendToHead) {
+                    document.head.appendChild(active);
+                } else {
+                    inert.replaceWith(active);
+                }
+                if (!asynchronous || !blocking) {
+                    if (isModule && blocking && !hasSrc) {
+                        queueMicrotask(() => finish());
+                    } else {
+                        finish();
+                    }
+                }
             });
         }
+    }
+
+    // Execute only scripts that explicitly opt into running after a content
+    // swap. Scripts inserted through innerHTML are inert by browser design;
+    // replacing an opted-in node with a fresh script preserves the browser's
+    // normal classic/module semantics without executing arbitrary page code.
+    async function runNavigationScripts(root) {
+        const scripts = Array.from(root.querySelectorAll('script[data-therapy-rerun]'));
+        await executeScriptNodes(scripts, false);
     }
 
     // ─── Active Link Styling ──────────────────────────────────────────────

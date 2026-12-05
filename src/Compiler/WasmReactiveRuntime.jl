@@ -112,11 +112,13 @@ function _emit_reactive_state_expr(
     state_fields = Expr[
         :(observer::Int32),
         :(batch_depth::Int32),
+        :(flushing::Bool),
         multi_word ? :(pending::Vector{UInt64}) : :(pending::UInt64),
     ]
     state_inits = Any[
         Int32(-1),
         Int32(0),
+        false,
         multi_word ? zeros(UInt64, n_effect_words) : UInt64(0),
     ]
 
@@ -202,7 +204,7 @@ function _emit_reactive_state_expr(
         else
             quote
                 nv = $convert_expr
-                if _STATE.$sfield != nv
+                if !isequal(_STATE.$sfield, nv)
                     _STATE.$sfield = nv
                     $(dirty_memo_stmts...)
                     $publish_expr
@@ -245,7 +247,7 @@ function _emit_reactive_state_expr(
                     w += 1
                 end
                 if any_set
-                    if _STATE.batch_depth > Int32(0)
+                    if _STATE.batch_depth > Int32(0) || _STATE.flushing
                         pend = _STATE.pending
                         w = 1
                         while w <= $n_effect_words
@@ -268,7 +270,7 @@ function _emit_reactive_state_expr(
             quote
                 bits = _STATE.$subfield
                 if bits != UInt64(0)
-                    if _STATE.batch_depth > Int32(0)
+                    if _STATE.batch_depth > Int32(0) || _STATE.flushing
                         _STATE.pending |= bits
                     else
                         _rt_flush(bits)
@@ -423,18 +425,35 @@ function _emit_reactive_flush_expr(
                 $dispatch_expr
             end
 
-            @noinline function _rt_flush(bits::UInt64)::Nothing
+            @noinline function _rt_flush(initial_bits::UInt64)::Nothing
                 prev = _STATE.observer
-                i = Int32(0)
-                while i < Int32($n_effects)
-                    if ((bits >> i) & UInt64(1)) != UInt64(0)
-                        _STATE.observer = i
-                        _clear_observer_subs(~(UInt64(1) << i))
-                        _run_effect(i)
+                was_flushing = _STATE.flushing
+                _STATE.flushing = true
+                bits = initial_bits
+                while bits != UInt64(0)
+                    i = Int32(0)
+                    while i < Int32($n_effects)
+                        if ((bits >> i) & UInt64(1)) != UInt64(0)
+                            _STATE.observer = i
+                            _clear_observer_subs(~(UInt64(1) << i))
+                            _run_effect(i)
+                        end
+                        i += Int32(1)
                     end
-                    i += Int32(1)
+                    bits = _STATE.pending
+                    _STATE.pending = UInt64(0)
                 end
                 _STATE.observer = prev
+                _STATE.flushing = was_flushing
+                return nothing
+            end
+
+            Base.@ccallable "_rt_reset" function _rt_reset()::Nothing
+                @noinline
+                _STATE.observer = Int32(-1)
+                _STATE.flushing = false
+                _STATE.batch_depth = Int32(0)
+                _STATE.pending = UInt64(0)
                 return nothing
             end
 
@@ -444,13 +463,15 @@ function _emit_reactive_flush_expr(
             end
 
             @inline function _batch_end()::Nothing
+                if _STATE.batch_depth <= Int32(0)
+                    _STATE.batch_depth = Int32(0)
+                    return nothing
+                end
                 _STATE.batch_depth -= Int32(1)
-                if _STATE.batch_depth == Int32(0)
-                    while _STATE.pending != UInt64(0)
-                        p = _STATE.pending
-                        _STATE.pending = UInt64(0)
-                        _rt_flush(p)
-                    end
+                if _STATE.batch_depth == Int32(0) && !_STATE.flushing && _STATE.pending != UInt64(0)
+                    p = _STATE.pending
+                    _STATE.pending = UInt64(0)
+                    _rt_flush(p)
                 end
                 return nothing
             end
@@ -461,30 +482,71 @@ function _emit_reactive_flush_expr(
                 $dispatch_expr
             end
 
-            @noinline function _rt_flush(bits::Vector{UInt64})::Nothing
+            @noinline function _rt_flush(initial_bits::Vector{UInt64})::Nothing
                 prev = _STATE.observer
-                w = 1
-                while w <= $n_effect_words
-                    word = bits[w]
-                    if word != UInt64(0)
-                        base = Int32((w - 1) << 6)
-                        b = Int32(0)
-                        while b < Int32(64)
-                            idx = base + b
-                            if idx >= Int32($n_effects)
-                                break
+                was_flushing = _STATE.flushing
+                _STATE.flushing = true
+                bits = initial_bits
+                has_bits = true
+                while has_bits
+                    w = 1
+                    while w <= $n_effect_words
+                        word = bits[w]
+                        if word != UInt64(0)
+                            base = Int32((w - 1) << 6)
+                            b = Int32(0)
+                            while b < Int32(64)
+                                idx = base + b
+                                if idx >= Int32($n_effects)
+                                    break
+                                end
+                                if ((word >> b) & UInt64(1)) != UInt64(0)
+                                    _STATE.observer = idx
+                                    _clear_observer_subs(w, ~(UInt64(1) << b))
+                                    _run_effect(idx)
+                                end
+                                b += Int32(1)
                             end
-                            if ((word >> b) & UInt64(1)) != UInt64(0)
-                                _STATE.observer = idx
-                                _clear_observer_subs(w, ~(UInt64(1) << b))
-                                _run_effect(idx)
-                            end
-                            b += Int32(1)
                         end
+                        w += 1
                     end
-                    w += 1
+                    has_bits = false
+                    pend = _STATE.pending
+                    w = 1
+                    while w <= $n_effect_words
+                        if pend[w] != UInt64(0)
+                            has_bits = true
+                            break
+                        end
+                        w += 1
+                    end
+                    if has_bits
+                        next_bits = Vector{UInt64}(undef, $n_effect_words)
+                        w = 1
+                        while w <= $n_effect_words
+                            next_bits[w] = pend[w]
+                            pend[w] = UInt64(0)
+                            w += 1
+                        end
+                        bits = next_bits
+                    end
                 end
                 _STATE.observer = prev
+                _STATE.flushing = was_flushing
+                return nothing
+            end
+
+            Base.@ccallable "_rt_reset" function _rt_reset()::Nothing
+                @noinline
+                _STATE.observer = Int32(-1)
+                _STATE.flushing = false
+                _STATE.batch_depth = Int32(0)
+                pend = _STATE.pending
+                w = 1
+                while w <= $n_effect_words
+                    pend[w] = UInt64(0)
+                    w += 1
+                end
                 return nothing
             end
 
@@ -506,19 +568,21 @@ function _emit_reactive_flush_expr(
             end
 
             @inline function _batch_end()::Nothing
+                if _STATE.batch_depth <= Int32(0)
+                    _STATE.batch_depth = Int32(0)
+                    return nothing
+                end
                 _STATE.batch_depth -= Int32(1)
-                if _STATE.batch_depth == Int32(0)
-                    while _has_pending()
-                        p = Vector{UInt64}(undef, $n_effect_words)
-                        pend = _STATE.pending
-                        w = 1
-                        while w <= $n_effect_words
-                            p[w] = pend[w]
-                            pend[w] = UInt64(0)
-                            w += 1
-                        end
-                        _rt_flush(p)
+                if _STATE.batch_depth == Int32(0) && !_STATE.flushing && _has_pending()
+                    p = Vector{UInt64}(undef, $n_effect_words)
+                    pend = _STATE.pending
+                    w = 1
+                    while w <= $n_effect_words
+                        p[w] = pend[w]
+                        pend[w] = UInt64(0)
+                        w += 1
                     end
+                    _rt_flush(p)
                 end
                 return nothing
             end

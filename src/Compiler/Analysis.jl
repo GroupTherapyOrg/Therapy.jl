@@ -226,7 +226,71 @@ struct ComponentAnalysis
     getter_map::Dict{Any, UInt64}   # signal getter -> signal_id
     setter_map::Dict{Any, UInt64}   # signal setter -> signal_id
     memo_getter_map::Dict{Any, Int} # memo getter -> memo_idx
+    cleanups::Vector{NamedTuple{(:id, :fn), Tuple{Int, Function}}} # on_cleanup callbacks
 end
+
+ComponentAnalysis(
+    signals,
+    handlers,
+    bindings,
+    input_bindings,
+    show_nodes,
+    theme_bindings,
+    bool_bindings,
+    modal_bindings,
+    effects,
+    mount_effects,
+    memos,
+    memo_bindings,
+    for_nodes,
+    vnode,
+    html,
+    getter_map,
+    setter_map,
+    memo_getter_map,
+) = ComponentAnalysis(
+    signals,
+    handlers,
+    bindings,
+    input_bindings,
+    show_nodes,
+    theme_bindings,
+    bool_bindings,
+    modal_bindings,
+    effects,
+    mount_effects,
+    memos,
+    memo_bindings,
+    for_nodes,
+    vnode,
+    html,
+    getter_map,
+    setter_map,
+    memo_getter_map,
+    NamedTuple{(:id, :fn), Tuple{Int, Function}}[],
+)
+
+ComponentAnalysis() = ComponentAnalysis(
+    AnalyzedSignal[],
+    AnalyzedHandler[],
+    AnalyzedBinding[],
+    AnalyzedInputBinding[],
+    AnalyzedShow[],
+    AnalyzedThemeBinding[],
+    AnalyzedBoolBinding[],
+    AnalyzedModalBinding[],
+    AnalyzedEffect[],
+    NamedTuple{(:id, :fn), Tuple{Int, Function}}[],
+    AnalyzedMemo[],
+    AnalyzedMemoBinding[],
+    AnalyzedFor[],
+    nothing,
+    "",
+    Dict{Any, UInt64}(),
+    Dict{Any, UInt64}(),
+    Dict{Any, Int}(),
+    NamedTuple{(:id, :fn), Tuple{Int, Function}}[],
+)
 
 """
     analyze_component(component_fn::Function) -> ComponentAnalysis
@@ -247,12 +311,16 @@ function analyze_component(component_fn::Function; kwargs...)
     local getter_map
     local raw_effects
     local raw_mounts
+    local raw_cleanups
     local raw_memos
     local memo_getter_map
 
     try
         # Run with the explicitly supplied specialization, or declared defaults.
         vnode = isempty(kwargs) ? component_fn() : component_fn(; kwargs...)
+
+        # Capture cleanup callbacks before disable_signal_analysis! clears the stack.
+        raw_cleanups = _analysis_cleanups()
 
         # Get the signals, effects, mounts, and memos that were created
         raw_signals,
@@ -409,8 +477,12 @@ function analyze_component(component_fn::Function; kwargs...)
     # Generate HTML with hydration keys
     html = render_to_string(vnode)
 
-    # Mount effects (on_mount) — no signal tracking needed
+    # Mount effects and cleanups
     mount_effects = raw_mounts
+    cleanups = NamedTuple{(:id, :fn), Tuple{Int, Function}}[
+        (id = Int(c.id), fn = c.fn)
+        for c in raw_cleanups
+    ]
 
     return ComponentAnalysis(
         signals,
@@ -431,6 +503,7 @@ function analyze_component(component_fn::Function; kwargs...)
         getter_map,
         setter_map,
         memo_getter_map,
+        cleanups,
     )
 end
 

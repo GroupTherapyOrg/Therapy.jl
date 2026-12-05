@@ -78,8 +78,8 @@ const RL_HOST = "127.0.0.1"
         @test HTTP.header(resp, "X-RateLimit-Remaining") == "1"
     end
 
-    @testset "different IPs tracked independently" begin
-        limiter = RateLimiterMiddleware(rate_limit = 2, window = 60)
+    @testset "different IPs tracked independently when trust_proxy=true" begin
+        limiter = RateLimiterMiddleware(rate_limit = 2, window = 60, trust_proxy = true)
         pipeline = compose_middleware(test_handler, [limiter])
 
         # Client A uses up limit
@@ -99,8 +99,8 @@ const RL_HOST = "127.0.0.1"
         @test HTTP.header(resp, "X-RateLimit-Remaining") == "1"
     end
 
-    @testset "X-Forwarded-For uses first IP" begin
-        limiter = RateLimiterMiddleware(rate_limit = 1, window = 60)
+    @testset "X-Forwarded-For uses first IP when trust_proxy=true" begin
+        limiter = RateLimiterMiddleware(rate_limit = 1, window = 60, trust_proxy = true)
         pipeline = compose_middleware(test_handler, [limiter])
 
         req = HTTP.Request(
@@ -115,6 +115,18 @@ const RL_HOST = "127.0.0.1"
         req2 = HTTP.Request("GET", "/", ["X-Forwarded-For" => "203.0.113.50, 99.99.99.99"])
         resp2 = pipeline(req2)
         @test resp2.status == 429
+    end
+
+    @testset "trust_proxy=false default ignores spoofed proxy headers" begin
+        limiter = RateLimiterMiddleware(rate_limit = 2, window = 60)
+        pipeline = compose_middleware(test_handler, [limiter])
+
+        r1 = pipeline(HTTP.Request("GET", "/", ["X-Forwarded-For" => "1.1.1.1"]))
+        r2 = pipeline(HTTP.Request("GET", "/", ["X-Real-IP" => "2.2.2.2"]))
+        r3 = pipeline(HTTP.Request("GET", "/", ["CF-Connecting-IP" => "3.3.3.3"]))
+        @test r1.status == 200
+        @test r2.status == 200
+        @test r3.status == 429
     end
 
     @testset "real HTTP server: rate limiting" begin

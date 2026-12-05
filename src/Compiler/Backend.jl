@@ -173,8 +173,10 @@ dependency upgrades invalidate pre-analysis caches.
 function _active_env_fingerprint()::String
     proj = Base.active_project()
     (proj === nothing || !isfile(proj)) && return "none"
+    env_dir = dirname(proj)
+    ver_manifest = joinpath(env_dir, "Manifest-v$(VERSION.major).$(VERSION.minor).toml")
     ctx = SHA.SHA2_256_CTX()
-    for path in (proj, joinpath(dirname(proj), "Manifest.toml"))
+    for path in (proj, ver_manifest, joinpath(env_dir, "Manifest.toml"))
         isfile(path) || continue
         SHA.update!(ctx, Vector{UInt8}(codeunits(basename(path))))
         SHA.update!(ctx, UInt8[0x00])

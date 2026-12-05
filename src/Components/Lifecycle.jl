@@ -65,7 +65,7 @@ end
 ```
 """
 function on_mount(fn::Function)
-    # During @island analysis: record for JS compilation
+    # During @island analysis: record for Wasm/JS compilation
     if is_signal_analysis_mode()
         state = _analysis_state()
         mid = state.mount_counter
@@ -74,42 +74,32 @@ function on_mount(fn::Function)
         return nothing
     end
 
-    # During component scope rendering
+    # Never execute on_mount callbacks on the server while SSR-rendering an @island
     scope = current_scope()
     if scope !== nothing
         push!(scope.on_mount_callbacks, fn)
-    else
-        # If not in a component scope, run immediately
+    elseif !_reactive_task_state().in_island_ssr
+        # Plain non-island Julia usage outside a component scope
         fn()
     end
+    return nothing
 end
 
-"""
-    on_cleanup(fn::Function)
-
-Register a callback to run when the component is unmounted.
-
-# Examples
-```julia
-component(:Timer) do props
-    on_mount() do
-        timer_id = start_timer()
-
-        on_cleanup() do
-            stop_timer(timer_id)
-        end
+function on_cleanup(fn::Function)
+    if is_signal_analysis_mode()
+        state = _analysis_state()
+        cid = state.cleanup_counter
+        state.cleanup_counter += 1
+        push!(state.cleanups, (id = cid, fn = fn))
+        return nothing
     end
 
-    P("Timer running...")
-end
-```
-"""
-function on_cleanup(fn::Function)
     scope = current_scope()
     if scope !== nothing
         push!(scope.on_cleanup_callbacks, fn)
     end
-    # Ignore if not in a component scope
+    # Ignore if not in an analysis or component scope
+    return nothing
 end
 
 """

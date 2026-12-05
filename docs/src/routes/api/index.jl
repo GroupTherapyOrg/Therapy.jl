@@ -240,11 +240,11 @@ end""",
                         "on_cleanup(() -> ...)",
                         "lifecycle",
                         (
-                            "Register teardown logic with the current reactive owner. Runs when a ",
-                            c("Show"),
-                            " branch hides or a ",
-                            c("For"),
-                            " item is removed.",
+                            "Register teardown logic for an ",
+                            c("@island"),
+                            " or Julia component scope. Inside islands, cleanups wire into ",
+                            c("island._therapyUnsubs"),
+                            " and execute automatically before View Transition DOM swaps.",
                         ),
                         """on_cleanup() do
     js("clearInterval(\\\$1)", timer_id())
@@ -474,9 +474,9 @@ js("localStorage.setItem('key', \\\$1)", count())""",
                             ".",
                         ),
                         """# Directory structure -> URLs
-src / routes / index.jl # /
-getting - started.jl    # /getting-started/
-examples / index.jl     # /examples/""",
+src/routes/index.jl          # /
+src/routes/getting-started.jl # /getting-started/
+src/routes/examples/index.jl  # /examples/""",
                     ),
                     api_entry(
                         "Client Navigation (View Transitions)",
@@ -727,10 +727,11 @@ json_response(Dict("ok" => true); status = 200) # HTTP.Response""",
                         (
                             "Register per-path WebSocket handlers with optional path parameters and upgrade middleware.",
                         ),
-                        """websocket("/ws/room/:id") do ws, params
+                        """# using Therapy, HTTP
+websocket("/ws/room/:id") do ws, params
     room_id = params[:id]
     for msg in ws
-        WebSockets.send(ws, "[\$room_id] " * String(msg))
+        HTTP.WebSockets.send(ws, "[\$room_id] " * String(msg))
     end
 end""",
                     ),

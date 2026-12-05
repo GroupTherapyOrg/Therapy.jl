@@ -191,7 +191,7 @@ render_page(MyApp();
 """
 function tailwind_cdn(; plugins::Vector{String} = String[], dark_mode::String = "class")
     plugin_urls = join(
-        ["<script src=\"https://cdn.tailwindcss.com/\$(p)\"></script>" for p in plugins],
+        ["<script src=\"https://cdn.tailwindcss.com/$(p)\"></script>" for p in plugins],
         "\n    ",
     )
 

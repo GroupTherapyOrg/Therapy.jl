@@ -97,6 +97,30 @@ cors = CorsMiddleware(allowed_origins=["https://example.com"])
 pipeline = compose_middleware(handler, [cors])
 ```
 """
+function _set_vary_origin!(headers::Vector{Pair{String, String}})
+    for i in eachindex(headers)
+        if lowercase(headers[i].first) == "vary"
+            vals = [strip(v) for v in split(headers[i].second, ",")]
+            any(v -> lowercase(v) == "origin", vals) ||
+                (headers[i] = headers[i].first => (isempty(headers[i].second) ? "Origin" : headers[i].second * ", Origin"))
+            return
+        end
+    end
+    push!(headers, "Vary" => "Origin")
+end
+
+function _set_vary_origin!(resp::HTTP.Response)
+    existing = HTTP.header(resp, "Vary")
+    if isempty(existing)
+        HTTP.setheader(resp, "Vary" => "Origin")
+    else
+        vals = [strip(v) for v in split(existing, ",")]
+        if !any(v -> lowercase(v) == "origin", vals)
+            HTTP.setheader(resp, "Vary" => existing * ", Origin")
+        end
+    end
+end
+
 function CorsMiddleware(;
     allowed_origins::Vector{String} = ["*"],
     allowed_headers::Vector{String} = ["*"],
@@ -104,33 +128,53 @@ function CorsMiddleware(;
     allow_credentials::Bool = false,
     max_age::Union{Int, Nothing} = nothing,
 )
-    # Pre-build the CORS headers (Oxygen pattern: compute once, reuse)
-    cors_headers = Pair{
-        String,
-        String,
-    }[
-        "Access-Control-Allow-Origin" => join(allowed_origins, ", "),
-        "Access-Control-Allow-Methods" => join(allowed_methods, ", "),
-        "Access-Control-Allow-Headers" => join(allowed_headers, ", "),
-    ]
-    if allow_credentials
-        push!(cors_headers, "Access-Control-Allow-Credentials" => "true")
-    end
-    if max_age !== nothing
-        push!(cors_headers, "Access-Control-Max-Age" => string(max_age))
+    wildcard = "*" in allowed_origins
+    methods_val = join(allowed_methods, ", ")
+    headers_val = join(allowed_headers, ", ")
+    allowed_set = Set{String}(allowed_origins)
+
+    function resolve_cors_headers(req::HTTP.Request)
+        req_origin = strip(String(HTTP.header(req, "Origin")))
+        hdrs = Pair{String, String}[
+            "Access-Control-Allow-Methods" => methods_val,
+            "Access-Control-Allow-Headers" => headers_val,
+        ]
+        if wildcard
+            if allow_credentials && !isempty(req_origin)
+                push!(hdrs, "Access-Control-Allow-Origin" => req_origin)
+                push!(hdrs, "Vary" => "Origin")
+            else
+                push!(hdrs, "Access-Control-Allow-Origin" => "*")
+            end
+        else
+            push!(hdrs, "Vary" => "Origin")
+            if !isempty(req_origin) && (req_origin in allowed_set)
+                push!(hdrs, "Access-Control-Allow-Origin" => req_origin)
+            end
+        end
+        if allow_credentials
+            push!(hdrs, "Access-Control-Allow-Credentials" => "true")
+        end
+        if max_age !== nothing
+            push!(hdrs, "Access-Control-Max-Age" => string(max_age))
+        end
+        return hdrs
     end
 
     return function (handler::Function)
         return function (req::HTTP.Request)
-            # Preflight: return 200 with CORS headers immediately
+            cors_headers = resolve_cors_headers(req)
             if uppercase(req.method) == "OPTIONS"
                 return HTTP.Response(200, cors_headers)
             end
 
-            # Normal request: call handler, append CORS headers
             response = handler(req)
-            for header in cors_headers
-                HTTP.setheader(response, header)
+            for (k, v) in cors_headers
+                if lowercase(k) == "vary"
+                    _set_vary_origin!(response)
+                else
+                    HTTP.setheader(response, k => v)
+                end
             end
             return response
         end
@@ -148,6 +192,7 @@ exceeded, with standard rate-limit headers.
 # Keywords
 - `rate_limit::Int`: Maximum requests per window (default: `100`)
 - `window::Int`: Window duration in seconds (default: `60`)
+- `trust_proxy::Bool`: Whether to trust proxy forwarding headers (`CF-Connecting-IP`, `True-Client-IP`, `X-Real-IP`, `X-Forwarded-For`); defaults to `false` to prevent IP spoofing unless behind a trusted reverse proxy.
 
 # Headers set
 - `X-RateLimit-Limit`: Maximum requests allowed per window
@@ -161,26 +206,32 @@ limiter = RateLimiterMiddleware(rate_limit=10, window=60)
 pipeline = compose_middleware(handler, [limiter])
 ```
 """
-function RateLimiterMiddleware(; rate_limit::Int = 100, window::Int = 60)
-    # Oxygen pattern: Dict{IP, Tuple{count, window_start}} with ReentrantLock
+function RateLimiterMiddleware(; rate_limit::Int = 100, window::Int = 60, trust_proxy::Bool = false)
+    # Dict{IP, Tuple{count, window_start}} with ReentrantLock + TTL eviction
     clients = Dict{String, Tuple{Int, Float64}}()
     lock = ReentrantLock()
+    last_prune = Ref(time())
 
     function get_client_ip(req::HTTP.Request)
-        # Oxygen's ExtractIP checks proxy headers in order:
-        # CF-Connecting-IP > True-Client-IP > X-Forwarded-For > X-Real-IP
-        for header_name in ("CF-Connecting-IP", "True-Client-IP", "X-Real-IP")
-            val = HTTP.header(req, header_name)
-            if !isempty(val)
-                return val
+        if trust_proxy
+            # Trusted proxy headers in order:
+            # CF-Connecting-IP > True-Client-IP > X-Real-IP > X-Forwarded-For
+            for header_name in ("CF-Connecting-IP", "True-Client-IP", "X-Real-IP")
+                val = strip(String(HTTP.header(req, header_name)))
+                if !isempty(val)
+                    return val
+                end
+            end
+            xff = String(HTTP.header(req, "X-Forwarded-For"))
+            if !isempty(xff)
+                return String(strip(first(split(xff, ","))))
             end
         end
-        # X-Forwarded-For: take first entry (client IP)
-        xff = HTTP.header(req, "X-Forwarded-For")
-        if !isempty(xff)
-            return strip(first(split(xff, ",")))
+        # Try request context peer address if attached by HTTP server
+        if hasproperty(req, :context) && req.context isa AbstractDict
+            peer = get(req.context, :peer_ip, get(req.context, "peer_ip", nothing))
+            peer !== nothing && !isempty(string(peer)) && return string(peer)
         end
-        # Fallback: use a default (in real server, would be socket IP)
         return "127.0.0.1"
     end
 
@@ -201,6 +252,16 @@ function RateLimiterMiddleware(; rate_limit::Int = 100, window::Int = 60)
             local reset_time::Float64
 
             Base.@lock lock begin
+                # Periodically evict expired entries so long-lived servers stay bounded
+                if length(clients) > 1000 || (now_ts - last_prune[]) >= window
+                    for (k, (_, ws)) in collect(clients)
+                        if now_ts - ws >= window
+                            delete!(clients, k)
+                        end
+                    end
+                    last_prune[] = now_ts
+                end
+
                 if haskey(clients, ip)
                     count, window_start = clients[ip]
                     if now_ts - window_start >= window

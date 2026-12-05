@@ -167,7 +167,7 @@ jobs:
             ~/.cache/ms-playwright
             ~/Library/Caches/ms-playwright
             ~/AppData/Local/ms-playwright
-          key: pw-${{ runner.os }}-${{ hashFiles('Therapy.jl/package-lock.json', 'Therapy.jl/package.json') }}
+          key: pw-${{ runner.os }}-${{ hashFiles('Therapy.jl/package-lock.json', 'Therapy.jl/package.json', 'Therapy.jl/test/e2e/playwright.islands.config.ts') }}
 
       - name: Cache compiled @island WasmGC artifacts
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
@@ -183,7 +183,7 @@ jobs:
         run: |
           if [ -f package-lock.json ]; then npm ci; else npm install; fi
           if [ "${{ steps.pw-cache.outputs.cache-hit }}" != "true" ]; then
-            npx playwright install chromium
+            npx playwright install chromium firefox webkit
           fi
 
       - name: Install Julia & docs dependencies (fast PkgServer with self-healing fallback)

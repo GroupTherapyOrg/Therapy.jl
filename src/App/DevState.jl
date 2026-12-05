@@ -92,7 +92,35 @@ struct ServerSnapshot
     css_version::Int
     tailwind_built::Bool
     island_names::Set{String} # lowercase names of all registered islands
+    api_routes::Vector{ApiRoute}
+    route_layouts::Dict{String, Vector{Function}}
+    route_catch_all_params::Dict{String, Symbol}
+    css_asset_path::String
+    wasm_asset_urls::Dict{String, String}
 end
+
+ServerSnapshot(
+    routes::Vector{Pair{String, Function}},
+    compiled_components::Vector{CompiledInteractive},
+    wasm_bytes::Dict{String, Vector{UInt8}},
+    css_bytes::Vector{UInt8},
+    css_version::Int,
+    tailwind_built::Bool,
+    island_names::Set{String},
+) = ServerSnapshot(
+    routes,
+    compiled_components,
+    wasm_bytes,
+    css_bytes,
+    css_version,
+    tailwind_built,
+    island_names,
+    ApiRoute[],
+    Dict{String, Vector{Function}}(),
+    Dict{String, Symbol}(),
+    "/styles.css",
+    Dict{String, String}(),
+)
 
 ServerSnapshot() = ServerSnapshot(
     Pair{String, Function}[],

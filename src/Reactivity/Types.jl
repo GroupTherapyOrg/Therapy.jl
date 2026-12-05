@@ -29,6 +29,18 @@ mutable struct Memo{T}
     dirty::Bool
     dependencies::Set{Any}
     subscribers::Set{Any}
+    disposed::Bool
+end
+
+function Memo(
+    id::UInt64,
+    fn::Function,
+    value::T,
+    dirty::Bool,
+    dependencies::Set{Any},
+    subscribers::Set{Any},
+) where {T}
+    Memo{T}(id, fn, value, dirty, dependencies, subscribers, false)
 end
 
 """

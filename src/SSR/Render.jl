@@ -61,9 +61,12 @@ mutable struct SSRContext
     signals::Dict{Int, Any}   # Signal ID -> current value (for hydration)
     in_raw_text_element::Bool # True when inside script/style tags
     in_for_node::Bool         # True when inside ForNode items (skip data-hk)
+    in_island::Bool           # True only inside <therapy-island> (skip data-hk outside)
 end
 
-SSRContext() = SSRContext(0, Dict{Int, Any}(), false, false)
+SSRContext(hk::Int, signals::Dict{Int, Any}, in_raw::Bool, in_for::Bool) =
+    SSRContext(hk, signals, in_raw, in_for, false)
+SSRContext() = SSRContext(0, Dict{Int, Any}(), false, false, false)
 
 """
 Generate next hydration key.
@@ -120,8 +123,8 @@ function render_html!(io::IO, node::VNode, ctx::SSRContext)
     # Open tag
     print(io, "<", tag)
 
-    # Add hydration key (skip for script/style and ForNode items)
-    if node.tag ∉ RAW_TEXT_ELEMENTS && !ctx.in_for_node
+    # Add hydration key only inside <therapy-island> (skip for script/style and ForNode items)
+    if ctx.in_island && node.tag ∉ RAW_TEXT_ELEMENTS && !ctx.in_for_node
         hk = next_hydration_key!(ctx)
         print(io, " data-hk=\"", hk, "\"")
     end
@@ -142,10 +145,10 @@ function render_html!(io::IO, node::VNode, ctx::SSRContext)
         end
 
         # Render children; wrap non-sole reactive signal/memo children in a dedicated
-        # <span> with its own data-hk so hydration updates never clobber sibling text.
+        # <span> with its own data-hk inside islands so hydration updates never clobber sibling text.
         has_siblings = length(node.children) > 1
         for child in node.children
-            if has_siblings && !ctx.in_for_node && _is_reactive_text_child(child)
+            if ctx.in_island && has_siblings && !ctx.in_for_node && _is_reactive_text_child(child)
                 child_hk = next_hydration_key!(ctx)
                 print(io, "<span data-hk=\"", child_hk, "\">")
                 render_html!(io, child, ctx)
@@ -180,9 +183,13 @@ function render_html!(io::IO, node::ShowNode, ctx::SSRContext)
     # JS captures innerHTML from both, swaps between them on signal change.
 
     # Content wrapper
-    hk = next_hydration_key!(ctx)
     style = node.initial_visible ? "" : " style=\"display:none\""
-    print(io, "<span data-hk=\"", hk, "\" data-show=\"true\"", style, ">")
+    if ctx.in_island
+        hk = next_hydration_key!(ctx)
+        print(io, "<span data-hk=\"", hk, "\" data-show=\"true\"", style, ">")
+    else
+        print(io, "<span data-show=\"true\"", style, ">")
+    end
     if node.content !== nothing
         render_html!(io, node.content, ctx)
     end
@@ -190,16 +197,20 @@ function render_html!(io::IO, node::ShowNode, ctx::SSRContext)
 
     # Fallback wrapper (only if fallback provided)
     if node.fallback !== nothing
-        fb_hk = next_hydration_key!(ctx)
         fb_style = node.initial_visible ? " style=\"display:none\"" : ""
-        print(
-            io,
-            "<span data-hk=\"",
-            fb_hk,
-            "\" data-show-fallback=\"true\"",
-            fb_style,
-            ">",
-        )
+        if ctx.in_island
+            fb_hk = next_hydration_key!(ctx)
+            print(
+                io,
+                "<span data-hk=\"",
+                fb_hk,
+                "\" data-show-fallback=\"true\"",
+                fb_style,
+                ">",
+            )
+        else
+            print(io, "<span data-show-fallback=\"true\"", fb_style, ">")
+        end
         render_html!(io, node.fallback, ctx)
         print(io, "</span>")
     end
@@ -211,7 +222,8 @@ function render_html!(io::IO, node::IslandVNode, ctx::SSRContext)
     name = lowercase(string(node.name))
     print(io, "<therapy-island data-component=\"", name, "\"")
 
-    if node.hydrate !== :idle
+    def = get_island(node.name)
+    if node.hydrate !== :idle || (def !== nothing && def.hydrate !== node.hydrate)
         print(io, " data-hydrate=\"", string(node.hydrate), "\"")
     end
 
@@ -227,11 +239,17 @@ function render_html!(io::IO, node::IslandVNode, ctx::SSRContext)
     # This ensures island-internal hk values match between:
     # 1. compile_island() which analyzes the registered component in isolation
     # 2. Page rendering where the island appears at any position
-    # Save the current hk, reset to 0, render island content, then restore
+    # Save the current hk & island state, reset to 0 & in_island=true, then restore
     saved_hk = ctx.hydration_key
+    saved_in_island = ctx.in_island
     ctx.hydration_key = 0
-    render_html!(io, node.content, ctx)
-    ctx.hydration_key = saved_hk
+    ctx.in_island = true
+    try
+        render_html!(io, node.content, ctx)
+    finally
+        ctx.hydration_key = saved_hk
+        ctx.in_island = saved_in_island
+    end
 
     print(io, "</therapy-island>")
 end
@@ -239,10 +257,19 @@ end
 function render_html!(io::IO, slot::ChildrenSlot, ctx::SSRContext)
     # Render children slot content wrapped in <therapy-children> element.
     # During hydration, the parent island's cursor skips past this element.
-    # Nested islands inside are discovered by the top-level JS traversal.
+    # Slotted SSR children do not consume parent island hydration keys; nested
+    # islands inside re-enable `in_island` and maintain their own hk namespace.
     print(io, "<therapy-children>")
     if slot.content !== nothing
-        render_html!(io, slot.content, ctx)
+        saved_hk = ctx.hydration_key
+        saved_in_island = ctx.in_island
+        ctx.in_island = false
+        try
+            render_html!(io, slot.content, ctx)
+        finally
+            ctx.hydration_key = saved_hk
+            ctx.in_island = saved_in_island
+        end
     end
     print(io, "</therapy-children>")
 end
@@ -346,10 +373,12 @@ end
 function render_html!(io::IO, node::SuspenseNode, ctx::SSRContext)
     # Render a Suspense boundary
     # During SSR, we render either the fallback (if loading) or children (if ready)
-    hk = next_hydration_key!(ctx)
-
-    # Wrap in a span with data-suspense marker for client-side hydration
-    print(io, "<span data-hk=\"", hk, "\" data-suspense=\"true\">")
+    if ctx.in_island
+        hk = next_hydration_key!(ctx)
+        print(io, "<span data-hk=\"", hk, "\" data-suspense=\"true\">")
+    else
+        print(io, "<span data-suspense=\"true\">")
+    end
 
     if node.initial_loading
         # Render fallback content while loading
@@ -370,10 +399,12 @@ end
 function render_html!(io::IO, node::ErrorBoundaryNode, ctx::SSRContext)
     # Render an ErrorBoundary
     # During SSR, we render either the children (if no error) or fallback (if error)
-    hk = next_hydration_key!(ctx)
-
-    # Wrap in a span with data-error-boundary marker for client-side hydration
-    print(io, "<span data-hk=\"", hk, "\" data-error-boundary=\"true\"")
+    if ctx.in_island
+        hk = next_hydration_key!(ctx)
+        print(io, "<span data-hk=\"", hk, "\" data-error-boundary=\"true\"")
+    else
+        print(io, "<span data-error-boundary=\"true\"")
+    end
 
     if node.error !== nothing
         # Add error info as data attribute for debugging
@@ -426,19 +457,21 @@ function render_html!(io::IO, node::OutletNode, ctx::SSRContext)
     # Render an Outlet placeholder
     # The Outlet is resolved to child content by the router's render_with_layouts function
     # By the time we get here, the OutletNode should have been resolved to actual content
-    hk = next_hydration_key!(ctx)
-
-    # Render the resolved content from the outlet context
     content = render_outlet(node)
+    hk_attr = if ctx.in_island
+        " data-hk=\"$(next_hydration_key!(ctx))\""
+    else
+        ""
+    end
 
     if content !== nothing
         # Wrap in a span with data-outlet marker for client-side navigation
-        print(io, "<span data-hk=\"", hk, "\" data-outlet=\"true\">")
+        print(io, "<span", hk_attr, " data-outlet=\"true\">")
         render_html!(io, content, ctx)
         print(io, "</span>")
     else
         # Render empty outlet placeholder
-        print(io, "<span data-hk=\"", hk, "\" data-outlet=\"empty\"></span>")
+        print(io, "<span", hk_attr, " data-outlet=\"empty\"></span>")
     end
 end
 
@@ -485,7 +518,15 @@ function render_props!(io::IO, props::Dict{Symbol, Any}, ctx::SSRContext)
             # Skip, handled in children
             continue
         elseif key in BOOLEAN_ATTRIBUTES
-            if value === true
+            bval = if value isa Function ||
+                    value isa SignalGetter ||
+                    value isa MemoAnalysisGetter ||
+                    value isa MemoGetter
+                Base.invokelatest(value)
+            else
+                value
+            end
+            if bval === true
                 print(io, " ", string(key))
             end
         elseif value !== nothing && value !== false
@@ -514,7 +555,7 @@ function render_style(style::Dict)::String
         css_key = lowercase(css_key)
         push!(parts, "$css_key: $value")
     end
-    return join(parts, "; ")
+    return escape_html(join(parts, "; "))
 end
 
 """
@@ -559,12 +600,22 @@ function _json_value(io::IO, s::AbstractString)
             print(io, "\\\"")
         elseif c == '\\'
             print(io, "\\\\")
+        elseif c == '\b'
+            print(io, "\\b")
+        elseif c == '\f'
+            print(io, "\\f")
         elseif c == '\n'
             print(io, "\\n")
         elseif c == '\r'
             print(io, "\\r")
         elseif c == '\t'
             print(io, "\\t")
+        elseif c == '\u2028'
+            print(io, "\\u2028")
+        elseif c == '\u2029'
+            print(io, "\\u2029")
+        elseif codepoint(c) < 0x20
+            print(io, "\\u", lowercase(string(UInt32(codepoint(c)); base = 16, pad = 4)))
         else
             print(io, c)
         end
@@ -584,6 +635,7 @@ function _json_value(io::IO, nt::NamedTuple)
     print(io, "}")
 end
 
+_json_value(io::IO, n::AbstractFloat) = isfinite(n) ? print(io, n) : print(io, "null")
 _json_value(io::IO, n::Number) = print(io, n)
 _json_value(io::IO, b::Bool) = print(io, b ? "true" : "false")
 _json_value(io::IO, ::Nothing) = print(io, "null")
@@ -629,20 +681,9 @@ function render_page(
 )
     body_content = render_to_string(node)
 
-    # Get the runtime JS path
     runtime_js = get_runtime_js()
-
-    wasm_script = if wasm_url !== nothing
-        """
-        <script>
-            window.Therapy.loadWasm('$(wasm_url)').then(instance => {
-                console.log('App ready');
-            });
-        </script>
-        """
-    else
-        ""
-    end
+    wasm_script = ""
+    script_block = isempty(runtime_js) ? "" : "<script>\n$(runtime_js)\n</script>\n"
 
     return """
     <!DOCTYPE html>
@@ -655,10 +696,7 @@ function render_page(
     </head>
     <body>
         $(body_content)
-        <script>
-        $(runtime_js)
-        </script>
-        $(wasm_script)
+        $(script_block)$(wasm_script)
     </body>
     </html>
     """

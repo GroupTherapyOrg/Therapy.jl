@@ -30,26 +30,24 @@ struct ErrorBoundaryContext
     boundary::Ref{Union{ErrorBoundaryNode, Nothing}}
 end
 
-# Global stack for tracking current error boundary during render
-const ERROR_BOUNDARY_STACK = Vector{ErrorBoundaryContext}()
-
 """
     push_error_boundary!(ctx::ErrorBoundaryContext)
 
-Push an error boundary context onto the stack during render.
+Push an error boundary context onto the task-local stack during render.
 """
 function push_error_boundary!(ctx::ErrorBoundaryContext)
-    push!(ERROR_BOUNDARY_STACK, ctx)
+    push!(_error_boundary_stack(), ctx)
 end
 
 """
     pop_error_boundary!()
 
-Pop the current error boundary context from the stack.
+Pop the current error boundary context from the task-local stack.
 """
 function pop_error_boundary!()
-    if !isempty(ERROR_BOUNDARY_STACK)
-        pop!(ERROR_BOUNDARY_STACK)
+    stack = _error_boundary_stack()
+    if !isempty(stack)
+        pop!(stack)
     end
 end
 
@@ -59,7 +57,8 @@ end
 Get the current error boundary context, or nothing if not inside an ErrorBoundary.
 """
 function current_error_boundary()::Union{ErrorBoundaryContext, Nothing}
-    return isempty(ERROR_BOUNDARY_STACK) ? nothing : last(ERROR_BOUNDARY_STACK)
+    stack = _error_boundary_stack()
+    return isempty(stack) ? nothing : last(stack)
 end
 
 """
@@ -71,10 +70,10 @@ If no boundary exists, the error propagates normally.
 function throw_to_boundary(error::Exception)
     ctx = current_error_boundary()
     if ctx !== nothing
-        error_sig, set_error = ctx.error_signal
+        _, set_error = ctx.error_signal
         set_error(error)
     else
-        rethrow(error)
+        throw(error)
     end
 end
 
@@ -171,8 +170,8 @@ end
 
 # Internal implementation
 function _make_error_boundary(children::Function, fallback::Any)
-    # Create error tracking signal
-    error_sig, set_error = create_signal(nothing)
+    # Create error tracking signal typed to hold an Exception or nothing
+    error_sig, set_error = create_signal(Union{Exception, Nothing}, nothing)
     boundary_ref = Ref{Union{ErrorBoundaryNode, Nothing}}(nothing)
     ctx = ErrorBoundaryContext((error_sig, set_error), boundary_ref)
 
@@ -188,11 +187,19 @@ function _make_error_boundary(children::Function, fallback::Any)
     try
         children_content = children()
     catch e
-        caught_error = e
-        error_info = string(e)
+        caught_error = e isa Exception ? e : ErrorException(string(e))
+        error_info = string(caught_error)
         # Don't rethrow - we caught it
     finally
         pop_error_boundary!()
+    end
+
+    if caught_error === nothing
+        boundary_err = error_sig()
+        if boundary_err !== nothing
+            caught_error = boundary_err
+            error_info = string(boundary_err)
+        end
     end
 
     # Create the node

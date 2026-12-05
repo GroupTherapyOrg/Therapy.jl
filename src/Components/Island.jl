@@ -115,6 +115,23 @@ IslandVNode(name::Symbol, content::Any, props::Dict{Symbol, Any}) = IslandVNode(
 
 # Global registry of islands for auto-discovery
 const ISLAND_REGISTRY = Dict{Symbol, IslandDef}()
+# Record which named keyword arguments on each @island have declared defaults
+const _ISLAND_PROP_HAS_DEFAULT = Dict{Symbol, Set{Symbol}}()
+# Record non-default per-call-site hydrate strategies observed during SSR
+const _ISLAND_HYDRATE_OVERRIDES = Dict{Symbol, Set{Symbol}}()
+const _ISLAND_HYDRATE_LOCK = ReentrantLock()
+
+function record_island_hydrate_override!(name::Symbol, strategy::Symbol)
+    lock(_ISLAND_HYDRATE_LOCK) do
+        push!(get!(_ISLAND_HYDRATE_OVERRIDES, name, Set{Symbol}()), strategy)
+    end
+end
+
+function get_island_hydrate_overrides(name::Symbol)::Set{Symbol}
+    lock(_ISLAND_HYDRATE_LOCK) do
+        return copy(get(_ISLAND_HYDRATE_OVERRIDES, name, Set{Symbol}()))
+    end
+end
 
 # Distinct prop sets observed while rendering routes. Island compilation currently
 # embeds non-scalar captures in WASM, so one component may have one specialization.
@@ -147,6 +164,9 @@ end
 function clear_island_prop_variants!()
     lock(_ISLAND_PROP_VARIANTS_LOCK) do
         empty!(ISLAND_PROP_VARIANTS)
+    end
+    lock(_ISLAND_HYDRATE_LOCK) do
+        empty!(_ISLAND_HYDRATE_OVERRIDES)
     end
     return nothing
 end
@@ -234,18 +254,26 @@ function _build_island_macro_expr(
         expr_copy = _add_children_param(expr_copy)
     end
 
+    # Wrap @island body with task-aware `batch` handle when not shadowed locally,
+    # so explicit `batch(() -> ...)` inside island closures compiles to Wasm _batch_start/_batch_end.
+    if !_has_local_binding(expr_copy, :batch)
+        expr_copy = _wrap_body_with_batch(mod, expr_copy)
+    end
+
     # Capture the original body expression for JS compilation
     body_expr = QuoteNode(body)
 
     # Extract keyword argument names for JS prop hydration
     prop_names_val = _extract_kwarg_names(expr)
     prop_types_val = _extract_kwarg_types(expr)
+    prop_defaults_val = _extract_kwarg_has_default(expr)
     hydrate_sym = QuoteNode(hydrate)
     source_file_val = _normalize_source_file(source)
 
     # Use GlobalRef to bind module-internal names at macro expansion time
     _IslandDef = GlobalRef(mod, :IslandDef)
     _REGISTRY = GlobalRef(mod, :ISLAND_REGISTRY)
+    _PROP_DEFAULTS = GlobalRef(mod, :_ISLAND_PROP_HAS_DEFAULT)
 
     return esc(
         quote
@@ -264,6 +292,7 @@ function _build_island_macro_expr(
                 $source_file_val,
             )
             $_REGISTRY[$name_sym] = $fname
+            $_PROP_DEFAULTS[$name_sym] = Set{Symbol}($prop_defaults_val)
         end,
     )
 end
@@ -378,7 +407,17 @@ do-block function is the first positional arg. If the island has_children,
 we call the function to get VNodes and wrap in ChildrenSlot.
 """
 function (def::IslandDef)(args...; kwargs...)
-    props = Dict{Symbol, Any}(kwargs...)
+    effective_hydrate = def.hydrate
+    forward_kw = if haskey(kwargs, :hydrate) && !(:hydrate in def.prop_names)
+        effective_hydrate = _validate_hydrate_strategy(kwargs[:hydrate]::Symbol)
+        if effective_hydrate !== def.hydrate
+            record_island_hydrate_override!(def.name, effective_hydrate)
+        end
+        Pair{Symbol, Any}[k => v for (k, v) in pairs(kwargs) if k !== :hydrate]
+    else
+        Pair{Symbol, Any}[k => v for (k, v) in pairs(kwargs)]
+    end
+    props = Dict{Symbol, Any}(forward_kw...)
     record_island_props!(def.name, props)
 
     # Apply props transform if registered (adds computed hydration props like _m, _c)
@@ -398,16 +437,23 @@ function (def::IslandDef)(args...; kwargs...)
         args
     end
 
-    content = if isempty(processed_args) && isempty(props)
-        Base.invokelatest(def.render_fn)
-    elseif isempty(processed_args)
-        Base.invokelatest(def.render_fn; kwargs...)
-    elseif isempty(props)
-        Base.invokelatest(def.render_fn, processed_args...)
-    else
-        Base.invokelatest(def.render_fn, processed_args...; kwargs...)
+    state = _reactive_task_state()
+    prev_in_island_ssr = state.in_island_ssr
+    state.in_island_ssr = true
+    content = try
+        if isempty(processed_args) && isempty(forward_kw)
+            Base.invokelatest(def.render_fn)
+        elseif isempty(processed_args)
+            Base.invokelatest(def.render_fn; forward_kw...)
+        elseif isempty(forward_kw)
+            Base.invokelatest(def.render_fn, processed_args...)
+        else
+            Base.invokelatest(def.render_fn, processed_args...; forward_kw...)
+        end
+    finally
+        state.in_island_ssr = prev_in_island_ssr
     end
-    return IslandVNode(def.name, content, props, def.hydrate)
+    return IslandVNode(def.name, content, props, effective_hydrate)
 end
 
 """
@@ -548,6 +594,28 @@ function _extract_kwarg_types(expr)
     return types
 end
 
+function _extract_kwarg_has_default(expr)
+    sig = expr.head === :function ?
+        expr.args[1] :
+        expr.head === :(=) ? expr.args[1] : nothing
+    sig isa Expr || return Symbol[]
+    defaults = Symbol[]
+    for arg in sig.args[2:end]
+        arg isa Expr && arg.head === :parameters || continue
+        for kwarg in arg.args
+            if kwarg isa Expr && kwarg.head === :kw
+                kw_name = kwarg.args[1]
+                if kw_name isa Symbol
+                    push!(defaults, kw_name)
+                elseif kw_name isa Expr && kw_name.head === :(::) && kw_name.args[1] isa Symbol
+                    push!(defaults, kw_name.args[1])
+                end
+            end
+        end
+    end
+    return defaults
+end
+
 # ─── Children Slot Helpers ───
 
 """Extract function body from a function definition expression."""
@@ -591,6 +659,69 @@ function _has_children_param(expr)
         end
     end
     return false
+end
+
+function _has_local_binding(expr, sym::Symbol)::Bool
+    expr isa Expr || return false
+    if expr.head === :function || expr.head === :(=)
+        # Check parameter list
+        sig = expr.args[1]
+        if sig === sym || (sig isa Expr && _expr_contains_param(sig, sym))
+            return true
+        end
+        return length(expr.args) >= 2 && _has_local_binding_in_body(expr.args[2], sym)
+    end
+    return _has_local_binding_in_body(expr, sym)
+end
+
+function _expr_contains_param(ex, sym::Symbol)::Bool
+    ex === sym && return true
+    ex isa Expr || return false
+    if ex.head === :(::) || ex.head === :kw || ex.head === :...
+        return _expr_contains_param(ex.args[1], sym)
+    elseif ex.head === :call || ex.head === :where
+        return any(a -> _expr_contains_param(a, sym), ex.args[2:end])
+    elseif ex.head === :parameters
+        return any(a -> _expr_contains_param(a, sym), ex.args)
+    end
+    return false
+end
+
+function _has_local_binding_in_body(ex, sym::Symbol)::Bool
+    ex isa Expr || return false
+    if ex.head === :(=) && ex.args[1] === sym
+        return true
+    elseif ex.head === :local
+        for a in ex.args
+            (a === sym || (a isa Expr && a.head === :(=) && a.args[1] === sym)) && return true
+        end
+    end
+    return any(a -> _has_local_binding_in_body(a, sym), ex.args)
+end
+
+function _rewrite_qualified_batch(ex)
+    ex isa Expr || return ex
+    if ex.head === :(.) &&
+            length(ex.args) == 2 &&
+            ex.args[1] === :Therapy &&
+            ex.args[2] === QuoteNode(:batch)
+        return :batch
+    end
+    return Expr(ex.head, Any[_rewrite_qualified_batch(a) for a in ex.args]...)
+end
+
+function _wrap_body_with_batch(mod::Module, expr)
+    expr = copy(expr)
+    _active_batch = GlobalRef(mod, :_active_batch_fn)
+    if expr.head === :function || expr.head === :(=)
+        body = _rewrite_qualified_batch(expr.args[2])
+        expr.args[2] = quote
+            let batch = $_active_batch()
+                $body
+            end
+        end
+    end
+    return expr
 end
 
 """Add `children=nothing` as first positional arg to a function definition."""

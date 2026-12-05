@@ -16,6 +16,8 @@ mutable struct AnalysisState
     effect_counter::Int
     mounts::Vector{Any}
     mount_counter::Int
+    cleanups::Vector{Any}
+    cleanup_counter::Int
     memos::Vector{Any}
     memo_counter::Int
     memo_getter_map::Dict{Any, Int}
@@ -30,6 +32,8 @@ AnalysisState() = AnalysisState(
     0,
     Any[],
     0,
+    Any[],
+    0,
     Dict{Any, Int}(),
     Int[],
 )
@@ -38,25 +42,43 @@ mutable struct ReactiveTaskState
     owner::Task
     effect_stack::Vector{Any}
     batch_depth::Int
-    pending_updates::Set{Any}
+    flushing::Bool
+    pending_updates::Vector{Any}
+    dirty_memos::Vector{Any}
     analysis_stack::Vector{AnalysisState}
     context_stack::Vector{Dict{DataType, Any}}
     symbol_context_stack::Vector{Dict{Symbol, Any}}
     lifecycle_scope::Any
     suspense_stack::Vector{Any}
     outlet_stack::Vector{Any}
+    error_boundary_stack::Vector{Any}
+    route_params::Dict{Symbol, String}
+    route_query::Dict{Symbol, String}
+    route_path::String
+    route_params_subscribers::Vector{Any}
+    route_query_subscribers::Vector{Any}
+    in_island_ssr::Bool
 end
 ReactiveTaskState() = ReactiveTaskState(
     current_task(),
     Any[],
     0,
-    Set{Any}(),
+    false,
+    Any[],
+    Any[],
     AnalysisState[],
     Dict{DataType, Any}[],
     Dict{Symbol, Any}[],
     nothing,
     Any[],
     Any[],
+    Any[],
+    Dict{Symbol, String}(),
+    Dict{Symbol, String}(),
+    "/",
+    Any[],
+    Any[],
+    false,
 )
 
 const _REACTIVE_TASK_STATE_KEY = gensym(:therapy_reactive_state)
@@ -74,6 +96,7 @@ _context_stack() = _reactive_task_state().context_stack
 _symbol_context_stack() = _reactive_task_state().symbol_context_stack
 _suspense_stack() = _reactive_task_state().suspense_stack
 _outlet_stack() = _reactive_task_state().outlet_stack
+_error_boundary_stack() = _reactive_task_state().error_boundary_stack
 
 """
 Push an effect onto the tracking stack.
@@ -107,6 +130,24 @@ function in_effect_context()::Bool
 end
 
 """
+    untrack(fn::Function)
+
+Run `fn()` without subscribing the enclosing effect or memo to any signals,
+memos, or resources read inside `fn`.
+"""
+function untrack(fn::Function)
+    stack = _effect_stack()
+    saved = copy(stack)
+    empty!(stack)
+    try
+        return fn()
+    finally
+        empty!(stack)
+        append!(stack, saved)
+    end
+end
+
+"""
 Start batch mode - updates will be queued.
 Supports nesting: each start_batch! must be paired with end_batch!.
 """
@@ -123,14 +164,34 @@ function end_batch!()
     state = _reactive_task_state()
     state.batch_depth > 0 || error("end_batch! called without matching start_batch!")
     state.batch_depth -= 1
-    if state.batch_depth == 0
-        # Process all pending effects, including cascaded updates
-        while !isempty(state.pending_updates)
-            effects = collect(state.pending_updates)
-            empty!(state.pending_updates)
-            for effect in effects
-                run_effect!(effect)
+    if state.batch_depth == 0 && !state.flushing
+        state.flushing = true
+        try
+            # Process all pending dirty memos and effects in deterministic insertion order
+            while !isempty(state.dirty_memos) || !isempty(state.pending_updates)
+                if !isempty(state.dirty_memos)
+                    memos = collect(state.dirty_memos)
+                    empty!(state.dirty_memos)
+                    for memo in memos
+                        if !memo.disposed && memo.dirty && _has_effect_subscriber(memo)
+                            recompute_memo!(memo)
+                        end
+                    end
+                end
+                if !isempty(state.pending_updates)
+                    effects = collect(state.pending_updates)
+                    empty!(state.pending_updates)
+                    for effect in effects
+                        run_effect!(effect)
+                    end
+                end
             end
+        catch
+            empty!(state.dirty_memos)
+            empty!(state.pending_updates)
+            rethrow()
+        finally
+            state.flushing = false
         end
     end
 end
@@ -139,14 +200,30 @@ end
 Check if we're in batch mode.
 """
 function is_batching()::Bool
-    _reactive_task_state().batch_depth > 0
+    state = _reactive_task_state()
+    return state.batch_depth > 0 || state.flushing
 end
 
 """
-Queue an effect to run after batch completes.
+Queue an effect to run after batch completes (preserving deterministic insertion order).
 """
 function queue_update!(effect)
-    push!(_reactive_task_state().pending_updates, effect)
+    q = _reactive_task_state().pending_updates
+    for existing in q
+        existing === effect && return
+    end
+    push!(q, effect)
+end
+
+"""
+Queue a dirty memo for end-of-batch glitch-free evaluation.
+"""
+function queue_dirty_memo!(memo)
+    q = _reactive_task_state().dirty_memos
+    for existing in q
+        existing === memo && return
+    end
+    push!(q, memo)
 end
 
 #==============================================================================#
@@ -176,6 +253,11 @@ function disable_signal_analysis!()
         state.mounts,
         state.memos,
         state.memo_getter_map
+end
+
+function _analysis_cleanups()
+    is_signal_analysis_mode() || return Any[]
+    return copy(_analysis_state().cleanups)
 end
 
 function get_signal_id_for_getter(getter)

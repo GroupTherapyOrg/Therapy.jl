@@ -199,6 +199,62 @@ end
 
 # ─── Public Entry Point ───
 
+function _is_scalar_prop_val(v)::Bool
+    return v isa Bool || v isa Integer || v isa AbstractFloat || v isa AbstractString
+end
+
+function _ast_prop_to_signal_ordinal(body, prop_names::Vector{Symbol})::Dict{Symbol, Int}
+    result = Dict{Symbol, Int}()
+    body === nothing && return result
+    prop_set = Set{Symbol}(prop_names)
+    sig_ord = Ref(0)
+
+    function walk(ex)
+        ex isa Expr || return
+        if ex.head === :function || ex.head === :(->)
+            return
+        end
+        if ex.head === :call && !isempty(ex.args)
+            callee = ex.args[1]
+            is_cs = callee === :create_signal ||
+                (callee isa GlobalRef && callee.name === :create_signal)
+            if is_cs
+                sig_ord[] += 1
+                ord = sig_ord[]
+                pos_args = Any[]
+                for a in ex.args[2:end]
+                    a isa Expr && a.head in (:parameters, :kw) && continue
+                    push!(pos_args, a)
+                end
+                init_sym = nothing
+                if length(pos_args) >= 1 && pos_args[1] isa Symbol && pos_args[1] in prop_set
+                    init_sym = pos_args[1]::Symbol
+                elseif length(pos_args) >= 2 && pos_args[2] isa Symbol && pos_args[2] in prop_set
+                    init_sym = pos_args[2]::Symbol
+                end
+                if init_sym !== nothing && !haskey(result, init_sym)
+                    result[init_sym] = ord
+                end
+            end
+        end
+        for a in ex.args
+            walk(a)
+        end
+    end
+    walk(body)
+    return result
+end
+
+const _NON_BUBBLING_DOM_EVENTS = Set{String}([
+    "focus",
+    "blur",
+    "mouseenter",
+    "mouseleave",
+    "scroll",
+    "load",
+    "error",
+])
+
 """
     compile_island(name::Symbol; optimize_wasm::Bool = true, opt_level::Symbol = :Os) -> IslandJSOutput
 
@@ -239,20 +295,43 @@ function compile_island(
 
     effective_opt_level = wasm_opt_o3 ? :O3 : opt_level
 
-    # Analyze the component with deterministic props: either the single prop
-    # specialization recorded during route discovery, or default kwargs.
-    # Multiple distinct prop specializations fail closed because one compiled
-    # island artifact cannot safely bake conflicting prop constants.
+    # Analyze the component with deterministic props:
+    # - Single variant: compile with that specialization.
+    # - Multiple variants: allow differing SCALAR props (Bool, Integer,
+    #   AbstractFloat, AbstractString) since each instance initializes via
+    #   `data-props` + `_init_sN`; fail closed if any non-scalar prop differs.
     variants = get_island_prop_variants(name)
     prop_kwargs = if variants === nothing || isempty(variants)
         nothing
     elseif length(variants) == 1
         first(values(variants))
     else
-        error(
-            "Island :$name was rendered with $(length(variants)) distinct prop specializations; " *
-                "a single compiled island artifact cannot safely specialize conflicting props.",
-        )
+        defaults_set = get(_ISLAND_PROP_HAS_DEFAULT, name, Set{Symbol}())
+        all_keys = Set{Symbol}()
+        for v in variants
+            for k in keys(v)
+                push!(all_keys, k)
+            end
+        end
+        merged = Dict{Symbol, Any}()
+        for k in all_keys
+            has_all = all(v -> haskey(v, k), variants)
+            all_equal = has_all && all(v -> isequal(v[k], variants[1][k]), variants)
+            if all_equal
+                merged[k] = variants[1][k]
+            else
+                all_scalar = all(v -> !haskey(v, k) || _is_scalar_prop_val(v[k]), variants)
+                all_scalar || error(
+                    "Island :$name was rendered with $(length(variants)) distinct prop specializations; " *
+                        "a single compiled island artifact cannot safely specialize conflicting props.",
+                )
+                # Omit differing scalar props that have declared defaults so default call sites get the default value
+                if !(k in defaults_set) && has_all
+                    merged[k] = variants[1][k]
+                end
+            end
+        end
+        isempty(merged) ? nothing : merged
     end
 
     has_disk_source = !isempty(island_def.source_file) && isfile(island_def.source_file)
@@ -322,11 +401,13 @@ function compile_island(
     end
 
     inner_tel = Ref{Any}(nothing)
+    hydrate_overrides = get_island_hydrate_overrides(name)
     js, wasm_size, wasm_bytes = generate_island_js(
         String(name),
         analysis;
         prop_names = island_def.prop_names,
         prop_types = island_def.prop_types,
+        island_body = island_def.body,
         optimize_wasm = optimize_wasm,
         opt_level = effective_opt_level,
         exception_mode = exception_mode,
@@ -335,6 +416,7 @@ function compile_island(
         wasm_url = wasm_url,
         hydrate_eager = effective_hydrate === :eager,
         hydrate = effective_hydrate,
+        hydrate_overrides = hydrate_overrides,
         source_fn = island_def.render_fn,
         extra_files = has_disk_source ? String[island_def.source_file] : String[],
         extra_cache_salt = extra_salt,
@@ -374,6 +456,7 @@ function generate_island_js(
     analysis::ComponentAnalysis;
     prop_names::Vector{Symbol} = Symbol[],
     prop_types::Vector{Type} = Type[],
+    island_body::Any = nothing,
     optimize_wasm::Bool = true,
     opt_level::Symbol = :Os,
     exception_mode::Symbol = :values,
@@ -382,6 +465,7 @@ function generate_island_js(
     wasm_url::Union{String, Nothing} = nothing,
     hydrate_eager::Bool = false,
     hydrate::Symbol = hydrate_eager ? :eager : :idle,
+    hydrate_overrides::Set{Symbol} = Set{Symbol}(),
     wasm_opt_o3::Bool = false,
     source_fn::Any = nothing,
     extra_files::Vector{String} = String[],
@@ -445,22 +529,49 @@ function generate_island_js(
     end
     needed_hks_vec = sort(collect(needed_hks))
 
-    # ─── Props validation ───
+    # ─── Props validation & name-bound signal matching ───
     length(prop_names) == length(prop_types) ||
         error("island $component_name has inconsistent prop metadata")
-    has_prop_signals = !isempty(prop_names) &&
-        length(analysis.signals) >= length(prop_names) &&
-        all(i -> analysis.signals[i].type === prop_types[i], eachindex(prop_names))
+    local_signals = Tuple{Int, AnalyzedSignal}[
+        (i - 1, sig)
+        for (i, sig) in enumerate(analysis.signals)
+        if sig.shared_name === nothing
+    ]
+    ast_prop_ord = _ast_prop_to_signal_ordinal(island_body, prop_names)
+    prop_to_sig_idx = Dict{Symbol, Int}()
+    for p_i in eachindex(prop_names)
+        pname = prop_names[p_i]
+        ptype = prop_types[p_i]
+        ptype <: AbstractVector && continue
+        ord = get(ast_prop_ord, pname, nothing)
+        if ord !== nothing && 1 <= ord <= length(local_signals)
+            sidx, sig = local_signals[ord]
+            sig_kind = _signal_wasm_kind(sig)
+            sig_kind == :vec_ref && continue
+            if sig.type === ptype || sig.type <: ptype || (ptype !== Any && _type_wasm_kind(ptype) == sig_kind)
+                prop_to_sig_idx[pname] = sidx
+            end
+        end
+    end
+    # Fallback for non-macro islands without AST metadata: match only if every
+    # scalar prop aligns unambiguously by order and type.
+    if isempty(prop_to_sig_idx) &&
+            !isempty(prop_names) &&
+            island_body === nothing &&
+            length(local_signals) >= length(prop_names) &&
+            all(i -> local_signals[i][2].type === prop_types[i], eachindex(prop_names))
+        for p_i in eachindex(prop_names)
+            prop_types[p_i] <: AbstractVector && continue
+            prop_to_sig_idx[prop_names[p_i]] = local_signals[p_i][1]
+        end
+    end
 
     # ─── Determine which signals need boundary exports ───
-    init_signal_indices = Set{Int}()
+    init_signal_indices = Set{Int}(values(prop_to_sig_idx))
     set_signal_indices = Set{Int}()
     shared_signal_indices = Set{Int}()
     for (i, sig) in enumerate(analysis.signals)
         idx = i - 1
-        if has_prop_signals && i <= length(prop_names) && !(idx in vec_signal_indices)
-            push!(init_signal_indices, idx)
-        end
         if sig.shared_name !== nothing
             push!(shared_signal_indices, idx)
             if occursin("dark", string(sig.shared_name))
@@ -585,6 +696,47 @@ function generate_island_js(
         end
     end
 
+    # Pre-scan on_cleanup callbacks for pure-JS, js()-with-args, or pure-Julia cleanups
+    cleanup_js = Dict{Int, String}()
+    cleanup_js_plans = Dict{Int, Vector{NamedTuple}}()
+    julia_cleanups = NamedTuple{(:id, :fn), Tuple{Int, Function}}[]
+    for cl in analysis.cleanups
+        _, js_strings, all_arg_refs, call_plans = _extract_js_calls(
+            cl.fn,
+            analysis,
+            sig_idx,
+            memo_ret_types;
+            use_params = true,
+        )
+        has_setter = any(
+            fn -> getfield(cl.fn, fn) isa SignalSetter || getfield(cl.fn, fn) isa TransformSignalSetter,
+            fieldnames(typeof(cl.fn)),
+        )
+        if !isempty(call_plans) && !has_setter && isempty(all_arg_refs)
+            cleanup_js[cl.id] = join(js_strings, ";") * ";"
+        elseif !isempty(call_plans)
+            calls = NamedTuple[]
+            p_offset = 0
+            for (cno, plan) in enumerate(call_plans)
+                param_names = ["_p$(p_offset + j - 1)" for j in eachindex(plan.arg_refs)]
+                p_offset += length(plan.arg_refs)
+                push!(
+                    calls,
+                    (
+                        name = "cl_$(cl.id)_$(cno)",
+                        params_str = join(param_names, ","),
+                        js_code = plan.js_code,
+                        arg_refs = plan.arg_refs,
+                    ),
+                )
+            end
+            cleanup_js_plans[cl.id] = calls
+            push!(julia_cleanups, cl)
+        else
+            push!(julia_cleanups, cl)
+        end
+    end
+
     # Active Show nodes
     active_shows = AnalyzedShow[
         sn
@@ -674,19 +826,18 @@ function generate_island_js(
         end,
     )
 
-    # Declare Memo getter structs in Phase 1 so closures can capture them during rebinding
-    if !isempty(analysis.memos)
-        memo_struct_defs = Expr[
-            :(struct $(Symbol("_MGetter$(m.idx)")) end)
-            for m in analysis.memos
-        ]
-        Core.eval(island_mod, Expr(:block, memo_struct_defs...))
+    # Declare Memo getter structs and _WasmBatch handle in Phase 1 so closures can capture them during rebinding
+    phase1_structs = Expr[:(struct _WasmBatch end)]
+    for m in analysis.memos
+        push!(phase1_structs, :(struct $(Symbol("_MGetter$(m.idx)")) end))
     end
+    Core.eval(island_mod, Expr(:block, phase1_structs...))
 
     # ─── Build replacement table for closure rebinding ───
     # Use Core.eval inside island_mod so singleton construction happens in the
     # fresh world age (Julia 1.12 strict world-age semantics).
     repl = IdDict{Any, Any}()
+    repl[_WasmBatchHandle()] = Core.eval(island_mod, :(_WasmBatch()))
     for (getter, sid) in analysis.getter_map
         idx = get(sig_idx, sid, nothing)
         idx !== nothing &&
@@ -786,6 +937,22 @@ function generate_island_js(
                     end
                 end,
             )
+        elseif b.attribute !== nothing && kind == :i32
+            attr_str = replace(string(b.attribute), "_" => "-")
+            push!(
+                phase2_exprs,
+                quote
+                    @noinline function $eff_sym()::Nothing
+                        bv = _to_vis($g_type()()) != Int32(0) ? "true" : "false"
+                        _Therapy._wasm_dom_set_attr_str(
+                            Int32($(b.target_hk)),
+                            _WT.to_js_string($attr_str),
+                            _WT.to_js_string(bv),
+                        )
+                        return nothing
+                    end
+                end,
+            )
         else
             error(
                 "unsupported DOM binding at hk=$(b.target_hk): signal $(idx), attribute $(b.attribute)",
@@ -823,6 +990,22 @@ function generate_island_js(
                             Int32($(mb.target_hk)),
                             _WT.to_js_string($attr_str),
                             $arg_expr,
+                        )
+                        return nothing
+                    end
+                end,
+            )
+        elseif mb.attribute !== nothing && kind == :i32
+            attr_str = replace(string(mb.attribute), "_" => "-")
+            push!(
+                phase2_exprs,
+                quote
+                    @noinline function $eff_sym()::Nothing
+                        bv = _to_vis($memo_fn()) != Int32(0) ? "true" : "false"
+                        _Therapy._wasm_dom_set_attr_str(
+                            Int32($(mb.target_hk)),
+                            _WT.to_js_string($attr_str),
+                            _WT.to_js_string(bv),
                         )
                         return nothing
                     end
@@ -1098,6 +1281,19 @@ function generate_island_js(
         phase2_exprs,
         _emit_reactive_flush_expr(effect_fn_names; n_effect_words = n_effect_words),
     )
+    push!(
+        phase2_exprs,
+        quote
+            @inline function (::_WasmBatch)(fn::F) where {F}
+                _batch_start()
+                try
+                    return fn()
+                finally
+                    _batch_end()
+                end
+            end
+        end,
+    )
 
     # 2i. Event handler exports (_hw$(h.id))
     for h in analysis.handlers
@@ -1299,6 +1495,57 @@ function generate_island_js(
         push!(keep_export_calls, :($mt_sym()))
     end
 
+    # 2j-b. on_cleanup exports (_cleanup_$(cl.id))
+    for cl in julia_cleanups
+        rebound_cl = _rebind_value(cl.fn, repl, rebind_cache)
+        cl_const = Symbol("_CLEANUP_FN_$(cl.id)")
+        cl_sym = Symbol("_cleanup_$(cl.id)")
+        cl_name = "_cleanup_$(cl.id)"
+        cl_call_stmts = Expr[]
+        cl_plans = get(cleanup_js_plans, cl.id, nothing)
+        if cl_plans !== nothing
+            for call in cl_plans
+                arg_types = Any[]
+                arg_exprs = Any[]
+                for (ref_kind, ref_idx, wasm_kind) in call.arg_refs
+                    push!(arg_types, _ccall_boundary_type(wasm_kind))
+                    val_expr = if ref_kind == :signal
+                        :($(Symbol("_G$(ref_idx)"))()())
+                    else
+                        :($(Symbol("_memo_$(ref_idx)"))())
+                    end
+                    push!(arg_exprs, _dom_arg_expr(val_expr, wasm_kind))
+                end
+                push!(
+                    cl_call_stmts,
+                    Expr(
+                        :call,
+                        :ccall,
+                        Expr(:tuple, QuoteNode(Symbol(call.name)), "eff_js"),
+                        :Cvoid,
+                        Expr(:tuple, arg_types...),
+                        arg_exprs...,
+                    ),
+                )
+            end
+        end
+        push!(
+            phase2_exprs,
+            quote
+                const $cl_const = $rebound_cl
+                Base.@ccallable $cl_name function $cl_sym()::Nothing
+                    @noinline
+                    _batch_start()
+                    $cl_const()
+                    $(cl_call_stmts...)
+                    _batch_end()
+                    return nothing
+                end
+            end,
+        )
+        push!(keep_export_calls, :($cl_sym()))
+    end
+
     # 2k. Signal boundary exports (_init_sN, _set_sN, _set_sN_ext, _get_sN)
     for (i, sig) in enumerate(analysis.signals)
         idx = i - 1
@@ -1441,7 +1688,7 @@ function generate_island_js(
                         Base.@ccallable $ext_name function $ext_sym()::Nothing
                             @noinline
                             nv = _WT.from_js_string(_Therapy._wasm_dom_take_str())
-                            if _STATE.$sfield != nv
+                            if !isequal(_STATE.$sfield, nv)
                                 _STATE.$sfield = nv
                                 $(dirty_memo_stmts...)
                                 $notify_fn()
@@ -1457,7 +1704,7 @@ function generate_island_js(
                     quote
                         Base.@ccallable $ext_name function $ext_sym(v::Float64)::Nothing
                             @noinline
-                            if _STATE.$sfield != v
+                            if !isequal(_STATE.$sfield, v)
                                 _STATE.$sfield = v
                                 $(dirty_memo_stmts...)
                                 $notify_fn()
@@ -1478,7 +1725,7 @@ function generate_island_js(
                         Base.@ccallable $ext_name function $ext_sym(v::Int32)::Nothing
                             @noinline
                             nv = $(T === Bool ? :(v != Int32(0)) : :(convert($T, v)))
-                            if _STATE.$sfield != nv
+                            if !isequal(_STATE.$sfield, nv)
                                 _STATE.$sfield = nv
                                 $(dirty_memo_stmts...)
                                 $notify_fn()
@@ -1503,7 +1750,7 @@ function generate_island_js(
                         Base.@ccallable $ext_name function $ext_sym(v::Int64)::Nothing
                             @noinline
                             nv = convert($T, v)
-                            if _STATE.$sfield != nv
+                            if !isequal(_STATE.$sfield, nv)
                                 _STATE.$sfield = nv
                                 $(dirty_memo_stmts...)
                                 $notify_fn()
@@ -1555,6 +1802,8 @@ function generate_island_js(
         append!(keep_export_calls, ext_keep)
     end
 
+    push!(keep_export_calls, :(_rt_reset()))
+
     keep_block = isempty(keep_export_calls) ?
         :(nothing) :
         quote
@@ -1581,7 +1830,8 @@ function generate_island_js(
     has_active_for && push!(host_mods, "for_fns")
     has_keyed_for && push!(host_mods, "kfor")
     !isempty(handler_js) && push!(host_mods, "js")
-    !isempty(effect_js_plans) && push!(host_mods, "eff_js")
+    has_eff_js = !isempty(effect_js_plans) || !isempty(cleanup_js_plans)
+    has_eff_js && push!(host_mods, "eff_js")
     has_shared_signals && push!(host_mods, "signals")
     active_canvas_provider() !== nothing && push!(host_mods, "canvas2d")
     for ext in host_exts
@@ -1613,6 +1863,9 @@ function generate_island_js(
     end
     for mt in analysis.mount_effects
         push!(source_fns, mt.fn)
+    end
+    for cl in analysis.cleanups
+        push!(source_fns, cl.fn)
     end
     for sn in analysis.show_nodes
         sn.condition_fn !== nothing && push!(source_fns, sn.condition_fn)
@@ -1687,9 +1940,10 @@ function generate_island_js(
     )
     push!(parts, "      island._therapyAbort = _ac;")
     push!(parts, "      island._therapyUnsubs = [];")
+    push!(parts, "      var ex = null;")
     push!(
         parts,
-        "      function _repErr(e){console.error('[therapy] WASM runtime error in $cn:',e);if(window.__therapyDev&&window.TherapyWS&&window.TherapyWS.reportRuntimeError){window.TherapyWS.reportRuntimeError(\"$cn\",e);}}",
+        "      function _repErr(e){if(ex&&ex._rt_reset){try{ex._rt_reset();}catch(_){}}console.error('[therapy] WASM runtime error in $cn:',e);if(window.__therapyDev&&window.TherapyWS&&window.TherapyWS.reportRuntimeError){window.TherapyWS.reportRuntimeError(\"$cn\",e);}}",
     )
 
     if !isempty(prop_names)
@@ -1715,11 +1969,21 @@ function generate_island_js(
         push!(parts, "      _io.js={$(join(js_imports, ","))};")
     end
 
-    # Effect js() host imports (strings arrive natively as JS strings via wasm:js-string!)
-    if !isempty(effect_js_plans)
+    # Effect & cleanup js() host imports (strings arrive natively as JS strings via wasm:js-string!)
+    if !isempty(effect_js_plans) || !isempty(cleanup_js_plans)
         eff_js_imports = String[]
         for eff in analysis.effects
             calls = get(effect_js_plans, eff.id, nothing)
+            calls === nothing && continue
+            for call in calls
+                push!(
+                    eff_js_imports,
+                    "$(call.name):function($(call.params_str)){$(call.js_code);}",
+                )
+            end
+        end
+        for cl in analysis.cleanups
+            calls = get(cleanup_js_plans, cl.id, nothing)
             calls === nothing && continue
             for call in calls
                 push!(
@@ -1776,22 +2040,23 @@ function generate_island_js(
         append!(parts, kf_init_parts)
     end
 
-    # Instantiate WASM (external streaming .wasm when wasm_url provided, else inline bytes)
+    # Instantiate WASM: compile & cache ONE Promise<WebAssembly.Module> per .wasm URL
+    # with Safari 26.2-26.5 streaming-builtins ArrayBuffer fallback, then instantiate per instance.
     if wasm_url !== nothing
         esc_url = _esc_js_str(wasm_url)
         push!(
             parts,
-            "      island._hydrationPromise = (WebAssembly.instantiateStreaming ? WebAssembly.instantiateStreaming(fetch(\"$esc_url\"), _io, {builtins:['js-string']}) : fetch(\"$esc_url\").then(function(r){return r.arrayBuffer();}).then(function(b){return WebAssembly.instantiate(b, _io, {builtins:['js-string']});})).then(function(result) {",
+            "      window.__therapyWasmMods=window.__therapyWasmMods||{};var _wm=window.__therapyWasmMods[\"$esc_url\"];if(!_wm){var _wo={builtins:['js-string']};var _wfb=function(){return fetch(\"$esc_url\").then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.arrayBuffer();}).then(function(b){return WebAssembly.compile(b,_wo);});};_wm=(typeof WebAssembly.compileStreaming==='function'?Promise.resolve().then(function(){return WebAssembly.compileStreaming(fetch(\"$esc_url\"),_wo);}).catch(_wfb):_wfb()).catch(function(e){delete window.__therapyWasmMods[\"$esc_url\"];throw e;});window.__therapyWasmMods[\"$esc_url\"]=_wm;}island._hydrationPromise=_wm.then(function(m){if(island.isConnected===false||(_ac&&_ac.signal.aborted))return null;return WebAssembly.instantiate(m,_io);}).then(function(result){if(!result||island.isConnected===false||(_ac&&_ac.signal.aborted)){delete island.dataset.hydrating;return;}",
         )
     else
         bytes_str = join(string.(wasm_bytes), ",")
         push!(parts, "      var _wb = new Uint8Array([$bytes_str]);")
         push!(
             parts,
-            "      island._hydrationPromise = WebAssembly.instantiate(_wb, _io, {builtins:['js-string']}).then(function(result) {",
+            "      island._hydrationPromise = WebAssembly.instantiate(_wb, _io, {builtins:['js-string']}).then(function(result) {if(!result||island.isConnected===false||(_ac&&_ac.signal.aborted)){delete island.dataset.hydrating;return;}",
         )
     end
-    push!(parts, "        var ex = result.instance.exports;")
+    push!(parts, "        ex = (result.instance || result).exports;")
     push!(parts, "        island._wasmExports = ex;")
     push!(parts, "        island.dataset.hydrated = \"true\";")
     push!(parts, "        delete island.dataset.hydrating;")
@@ -1815,9 +2080,8 @@ function generate_island_js(
         push!(parts, "        var _show_$(shk)_frag = document.createDocumentFragment();")
         push!(
             parts,
-            "        while(hk_$(shk).firstChild) _show_$(shk)_frag.appendChild(hk_$(shk).firstChild);",
+            "        if(hk_$(shk)){while(hk_$(shk).firstChild)_show_$(shk)_frag.appendChild(hk_$(shk).firstChild);hk_$(shk).style.display='';}",
         )
-        push!(parts, "        hk_$(shk).style.display = '';")
         push!(parts, "        _io._f[$(shk)] = _show_$(shk)_frag;")
 
         if has_fallback
@@ -1828,9 +2092,8 @@ function generate_island_js(
             )
             push!(
                 parts,
-                "        while(hk_$(fbhk).firstChild) _show_$(shk)_fb_frag.appendChild(hk_$(fbhk).firstChild);",
+                "        if(hk_$(fbhk)){while(hk_$(fbhk).firstChild)_show_$(shk)_fb_frag.appendChild(hk_$(fbhk).firstChild);hk_$(fbhk).style.display='';}",
             )
-            push!(parts, "        hk_$(fbhk).style.display = '';")
             push!(parts, "        _io._fb[$(shk)] = _show_$(shk)_fb_frag;")
         end
 
@@ -1847,42 +2110,55 @@ function generate_island_js(
                 parts,
                 "        var _ih_$(hk_h) = _show_$(shk)_frag.querySelector('[data-hk=\"$(hk_h)\"]');",
             )
-            push!(
-                parts,
-                "        if (_ih_$(hk_h)) _ih_$(hk_h).\$\$$(dom_event) = function(e){try{$(prevent)ex._hw$(h.id)();_io.present();}catch(err){_repErr(err);}};",
-            )
-            push!(delegated_events, dom_event)
-        end
-    end
-
-    # Sync props and dark mode BEFORE initial ex._init() flush
-    for (i, sig) in enumerate(analysis.signals)
-        idx = i - 1
-        kind = _signal_wasm_kind(sig)
-        if has_prop_signals && i <= length(prop_names) && !(idx in vec_signal_indices)
-            pname = string(prop_names[i])
-            if kind == :string_ref
+            if dom_event in _NON_BUBBLING_DOM_EVENTS
                 push!(
                     parts,
-                    "        if (props.$pname !== undefined && typeof props.$pname === 'string') { _io._st.s = props.$pname; ex._init_s$(idx)(); }",
-                )
-            elseif kind == :i32
-                push!(
-                    parts,
-                    "        if (props.$pname !== undefined) ex._init_s$(idx)(props.$pname ? 1 : 0);",
-                )
-            elseif kind == :f64
-                push!(
-                    parts,
-                    "        if (props.$pname !== undefined && typeof props.$pname === 'number') ex._init_s$(idx)(props.$pname);",
+                    "        if(_ih_$(hk_h)){_ih_$(hk_h).\$\$$(dom_event)=function(e){try{$(prevent)ex._hw$(h.id)();_io.present();}catch(err){_repErr(err);}};_ih_$(hk_h).addEventListener(\"$(dom_event)\",_ih_$(hk_h).\$\$$(dom_event),_ac?{signal:_ac.signal}:false);}",
                 )
             else
                 push!(
                     parts,
-                    "        if (props.$pname !== undefined && typeof props.$pname === 'number') ex._init_s$(idx)(BigInt(props.$pname));",
+                    "        if (_ih_$(hk_h)) _ih_$(hk_h).\$\$$(dom_event) = function(e){try{$(prevent)ex._hw$(h.id)();_io.present();}catch(err){_repErr(err);}};",
                 )
+                push!(delegated_events, dom_event)
             end
         end
+    end
+
+    # Sync props and dark mode BEFORE initial ex._init() flush
+    for p_i in eachindex(prop_names)
+        pname = prop_names[p_i]
+        idx = get(prop_to_sig_idx, pname, nothing)
+        idx === nothing && continue
+        idx in vec_signal_indices && continue
+        sig = analysis.signals[idx + 1]
+        kind = _signal_wasm_kind(sig)
+        pstr = string(pname)
+        if kind == :string_ref
+            push!(
+                parts,
+                "        if (props.$pstr !== undefined && typeof props.$pstr === 'string') { _io._st.s = props.$pstr; ex._init_s$(idx)(); }",
+            )
+        elseif kind == :i32
+            push!(
+                parts,
+                "        if (props.$pstr !== undefined) ex._init_s$(idx)(props.$pstr ? 1 : 0);",
+            )
+        elseif kind == :f64
+            push!(
+                parts,
+                "        if (props.$pstr !== undefined && typeof props.$pstr === 'number') ex._init_s$(idx)(props.$pstr);",
+            )
+        else
+            push!(
+                parts,
+                "        if (props.$pstr !== undefined && typeof props.$pstr === 'number') ex._init_s$(idx)(BigInt(props.$pstr));",
+            )
+        end
+    end
+    for (i, sig) in enumerate(analysis.signals)
+        idx = i - 1
+        kind = _signal_wasm_kind(sig)
         if sig.shared_name !== nothing && occursin("dark", string(sig.shared_name))
             one_val = kind == :i32 ? "1" : kind == :f64 ? "1.0" : "BigInt(1)"
             push!(
@@ -1930,17 +2206,34 @@ function generate_island_js(
         end
     end
 
-    # Event handlers ($$ property delegation)
+    # Register on_cleanup callbacks into island._therapyUnsubs
+    for cl in analysis.cleanups
+        js_code = get(cleanup_js, cl.id, nothing)
+        if js_code !== nothing
+            push!(parts, "        island._therapyUnsubs.push(function(){try{$(js_code)}catch(err){_repErr(err);}});")
+        else
+            push!(parts, "        island._therapyUnsubs.push(function(){try{ex._cleanup_$(cl.id)();_io.present();}catch(err){_repErr(err);}});")
+        end
+    end
+
+    # Event handlers ($$ property delegation for bubbling events, direct listener for non-bubbling)
     for h in analysis.handlers
         in_show = any(r -> h.target_hk >= r[1] && h.target_hk <= r[2], show_hk_ranges)
         in_show && continue
         dom_event = event_name_to_dom(h.event)
         prevent = dom_event == "submit" ? "e.preventDefault();" : ""
-        push!(
-            parts,
-            "        hk_$(h.target_hk).\$\$$(dom_event) = function(e){try{$(prevent)ex._hw$(h.id)();_io.present();}catch(err){_repErr(err);}};",
-        )
-        push!(delegated_events, dom_event)
+        if dom_event in _NON_BUBBLING_DOM_EVENTS
+            push!(
+                parts,
+                "        if(hk_$(h.target_hk)){hk_$(h.target_hk).\$\$$(dom_event)=function(e){try{$(prevent)ex._hw$(h.id)();_io.present();}catch(err){_repErr(err);}};hk_$(h.target_hk).addEventListener(\"$(dom_event)\",hk_$(h.target_hk).\$\$$(dom_event),_ac?{signal:_ac.signal}:false);}",
+            )
+        else
+            push!(
+                parts,
+                "        if(hk_$(h.target_hk)) hk_$(h.target_hk).\$\$$(dom_event) = function(e){try{$(prevent)ex._hw$(h.id)();_io.present();}catch(err){_repErr(err);}};",
+            )
+            push!(delegated_events, dom_event)
+        end
     end
 
     for dom_event in sort(collect(delegated_events))
@@ -1960,46 +2253,46 @@ function generate_island_js(
             if kind == :f64
                 push!(
                     parts,
-                    "        hk_$(ib.target_hk).addEventListener(\"input\", function(e){try{var v=Number(e.target.value)||0;ex._set_s$(idx)(v);_io.present();}catch(err){_repErr(err);}}, _ac?{signal:_ac.signal}:false);",
+                    "        if(hk_$(ib.target_hk))hk_$(ib.target_hk).addEventListener(\"input\", function(e){try{var v=Number(e.target.value)||0;ex._set_s$(idx)(v);_io.present();}catch(err){_repErr(err);}}, _ac?{signal:_ac.signal}:false);",
                 )
             elseif kind == :i32
                 push!(
                     parts,
-                    "        hk_$(ib.target_hk).addEventListener(\"input\", function(e){try{var v=Number(e.target.value)||0;ex._set_s$(idx)(v?1:0);_io.present();}catch(err){_repErr(err);}}, _ac?{signal:_ac.signal}:false);",
+                    "        if(hk_$(ib.target_hk))hk_$(ib.target_hk).addEventListener(\"input\", function(e){try{var v=Number(e.target.value)||0;ex._set_s$(idx)(v?1:0);_io.present();}catch(err){_repErr(err);}}, _ac?{signal:_ac.signal}:false);",
                 )
             else
                 push!(
                     parts,
-                    "        hk_$(ib.target_hk).addEventListener(\"input\", function(e){try{var v=Number(e.target.value)||0;ex._set_s$(idx)(BigInt(Math.trunc(v)));_io.present();}catch(err){_repErr(err);}}, _ac?{signal:_ac.signal}:false);",
+                    "        if(hk_$(ib.target_hk))hk_$(ib.target_hk).addEventListener(\"input\", function(e){try{var v=Number(e.target.value)||0;ex._set_s$(idx)(BigInt(Math.trunc(v)));_io.present();}catch(err){_repErr(err);}}, _ac?{signal:_ac.signal}:false);",
                 )
             end
         elseif ib.input_type == :checkbox
             if kind == :i32
                 push!(
                     parts,
-                    "        hk_$(ib.target_hk).addEventListener(\"change\", function(e){try{ex._set_s$(idx)(e.target.checked?1:0);_io.present();}catch(err){_repErr(err);}}, _ac?{signal:_ac.signal}:false);",
+                    "        if(hk_$(ib.target_hk))hk_$(ib.target_hk).addEventListener(\"change\", function(e){try{ex._set_s$(idx)(e.target.checked?1:0);_io.present();}catch(err){_repErr(err);}}, _ac?{signal:_ac.signal}:false);",
                 )
             elseif kind == :f64
                 push!(
                     parts,
-                    "        hk_$(ib.target_hk).addEventListener(\"change\", function(e){try{ex._set_s$(idx)(e.target.checked?1:0);_io.present();}catch(err){_repErr(err);}}, _ac?{signal:_ac.signal}:false);",
+                    "        if(hk_$(ib.target_hk))hk_$(ib.target_hk).addEventListener(\"change\", function(e){try{ex._set_s$(idx)(e.target.checked?1:0);_io.present();}catch(err){_repErr(err);}}, _ac?{signal:_ac.signal}:false);",
                 )
             else
                 push!(
                     parts,
-                    "        hk_$(ib.target_hk).addEventListener(\"change\", function(e){try{ex._set_s$(idx)(BigInt(e.target.checked?1:0));_io.present();}catch(err){_repErr(err);}}, _ac?{signal:_ac.signal}:false);",
+                    "        if(hk_$(ib.target_hk))hk_$(ib.target_hk).addEventListener(\"change\", function(e){try{ex._set_s$(idx)(BigInt(e.target.checked?1:0));_io.present();}catch(err){_repErr(err);}}, _ac?{signal:_ac.signal}:false);",
                 )
             end
         elseif kind == :string_ref
             ev_name = ib.input_type == :select ? "change" : "input"
             push!(
                 parts,
-                "        hk_$(ib.target_hk).addEventListener(\"$ev_name\", function(e){try{_io._st.s=e.target.value;ex._set_s$(idx)();_io.present();}catch(err){_repErr(err);}}, _ac?{signal:_ac.signal}:false);",
+                "        if(hk_$(ib.target_hk))hk_$(ib.target_hk).addEventListener(\"$ev_name\", function(e){try{_io._st.s=e.target.value;ex._set_s$(idx)();_io.present();}catch(err){_repErr(err);}}, _ac?{signal:_ac.signal}:false);",
             )
         else
             push!(
                 parts,
-                "        hk_$(ib.target_hk).addEventListener(\"input\", function(e){try{var v=Number(e.target.value)||0;ex._set_s$(idx)(BigInt(Math.trunc(v)));_io.present();}catch(err){_repErr(err);}}, _ac?{signal:_ac.signal}:false);",
+                "        if(hk_$(ib.target_hk))hk_$(ib.target_hk).addEventListener(\"input\", function(e){try{var v=Number(e.target.value)||0;ex._set_s$(idx)(BigInt(Math.trunc(v)));_io.present();}catch(err){_repErr(err);}}, _ac?{signal:_ac.signal}:false);",
             )
         end
     end
@@ -2042,17 +2335,25 @@ function generate_island_js(
     push!(parts, "    });")
     push!(parts, "  }")
     push!(parts, "  window.TherapyHydrate[\"$cn\"] = hydrate_$cn;")
-    if hydrate === :visible
+    if hydrate === :visible || (:visible in hydrate_overrides)
         push!(parts, "  function observe_$cn() {")
         push!(
             parts,
-            "    var els = document.querySelectorAll('[data-component=\"$cn\"]:not([data-hydrated]):not([data-hydrating]):not([data-observing])');",
+            "    var _t = arguments[0] && arguments[0].nodeType === 1 ? arguments[0] : null;",
+        )
+        sel_expr = hydrate === :visible ?
+            "[data-component=\"$cn\"]:not([data-hydrated]):not([data-hydrating]):not([data-observing]):not([data-hydrate=\"eager\"]):not([data-hydrate=\"idle\"])" :
+            "[data-component=\"$cn\"][data-hydrate=\"visible\"]:not([data-hydrated]):not([data-hydrating]):not([data-observing])"
+        push!(
+            parts,
+            "    var els = _t ? [_t] : document.querySelectorAll('$(sel_expr)');",
         )
         push!(parts, "    if (!els.length) return;")
         push!(
             parts,
-            "    if (typeof IntersectionObserver === 'undefined') { hydrate_$cn(); return; }",
+            "    if (typeof IntersectionObserver === 'undefined') { Array.prototype.slice.call(els).forEach(function(el){ hydrate_$cn(el); }); return; }",
         )
+        push!(parts, "    window._therapyObservers = window._therapyObservers || [];")
         push!(parts, "    var io = new IntersectionObserver(function(entries) {")
         push!(parts, "      entries.forEach(function(entry) {")
         push!(parts, "        if (entry.isIntersecting) {")
@@ -2062,25 +2363,38 @@ function generate_island_js(
         push!(parts, "        }")
         push!(parts, "      });")
         push!(parts, "    }, { rootMargin: '100px' });")
+        push!(parts, "    window._therapyObservers.push(io);")
         push!(
             parts,
-            "    Array.prototype.slice.call(els).forEach(function(el) { el.dataset.observing = 'true'; io.observe(el); });",
+            "    Array.prototype.slice.call(els).forEach(function(el) { el.dataset.observing = 'true'; el._therapyObserver = io; io.observe(el); });",
         )
         push!(parts, "  }")
         push!(parts, "  window.TherapyObserve[\"$cn\"] = observe_$cn;")
+    end
+    if hydrate === :visible
         push!(
             parts,
-            "  if (!window._therapyRouterHydrating) { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function(){ observe_$cn(); }); else observe_$cn(); }",
+            "  if (!window._therapyRouterHydrating) { var _boot_$cn=function(){ Array.prototype.slice.call(document.querySelectorAll('[data-component=\"$cn\"][data-hydrate=\"eager\"]:not([data-hydrated]):not([data-hydrating])')).forEach(function(el){hydrate_$cn(el);}); Array.prototype.slice.call(document.querySelectorAll('[data-component=\"$cn\"][data-hydrate=\"idle\"]:not([data-hydrated]):not([data-hydrating])')).forEach(function(el){(window.requestIdleCallback||setTimeout)(function(){hydrate_$cn(el);});}); observe_$cn(); }; if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', _boot_$cn); else _boot_$cn(); }",
         )
     elseif hydrate === :eager || hydrate_eager
-        push!(
-            parts,
-            "  if (!window._therapyRouterHydrating) { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function(){ hydrate_$cn(); }); else hydrate_$cn(); }",
-        )
+        if isempty(hydrate_overrides)
+            push!(
+                parts,
+                "  if (!window._therapyRouterHydrating) { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function(){ hydrate_$cn(); }); else hydrate_$cn(); }",
+            )
+        else
+            vis_boot = (:visible in hydrate_overrides) ? "observe_$cn();" : ""
+            idle_boot = (:idle in hydrate_overrides) ? "Array.prototype.slice.call(document.querySelectorAll('[data-component=\"$cn\"][data-hydrate=\"idle\"]:not([data-hydrated]):not([data-hydrating])')).forEach(function(el){(window.requestIdleCallback||setTimeout)(function(){hydrate_$cn(el);});});" : ""
+            push!(
+                parts,
+                "  if (!window._therapyRouterHydrating) { var _boot_$cn=function(){ Array.prototype.slice.call(document.querySelectorAll('[data-component=\"$cn\"]:not([data-hydrated]):not([data-hydrating]):not([data-hydrate=\"idle\"]):not([data-hydrate=\"visible\"])')).forEach(function(el){hydrate_$cn(el);}); $(idle_boot) $(vis_boot) }; if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', _boot_$cn); else _boot_$cn(); }",
+            )
+        end
     else
+        vis_boot = (:visible in hydrate_overrides) ? "observe_$cn();" : ""
         push!(
             parts,
-            "  if (!window._therapyRouterHydrating) (window.requestIdleCallback||setTimeout)(function(){ hydrate_$cn(); });",
+            "  if (!window._therapyRouterHydrating) { var _boot_$cn=function(){ Array.prototype.slice.call(document.querySelectorAll('[data-component=\"$cn\"][data-hydrate=\"eager\"]:not([data-hydrated]):not([data-hydrating])')).forEach(function(el){hydrate_$cn(el);}); $(vis_boot) Array.prototype.slice.call(document.querySelectorAll('[data-component=\"$cn\"]:not([data-hydrated]):not([data-hydrating]):not([data-hydrate=\"eager\"]):not([data-hydrate=\"visible\"])')).forEach(function(el){(window.requestIdleCallback||setTimeout)(function(){hydrate_$cn(el);});}); }; if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', _boot_$cn); else _boot_$cn(); }",
         )
     end
     push!(parts, "})();")
@@ -2234,6 +2548,166 @@ end
 
 # ─── js() Extraction ───
 
+function _ir_callee_name(callee)
+    if callee isa GlobalRef
+        return callee.name
+    elseif callee isa Core.IntrinsicFunction
+        return nameof(callee)
+    elseif callee isa Core.CodeInstance
+        mi = callee.def
+        return (mi isa Core.MethodInstance && mi.def isa Method) ? mi.def.name : nothing
+    elseif callee isa Core.MethodInstance
+        return callee.def isa Method ? callee.def.name : nothing
+    elseif callee isa Function
+        return nameof(callee)
+    end
+    return nothing
+end
+
+function _resolve_ssa_js_expr(
+    val,
+    code_info::Core.CodeInfo,
+    ssa_ref::Dict{Int, Tuple{Symbol, Int, Symbol}},
+    ssa_js::Dict{Int, String},
+    arg_refs::Vector{Tuple{Symbol, Int, Symbol}},
+    local_refs::Vector{Tuple{Symbol, Int, Symbol}},
+    use_params::Bool,
+    visited::Set{Int},
+)::Union{String, Nothing}
+    if val isa Core.SSAValue
+        id = val.id
+        id in visited && return nothing
+        ref = get(ssa_ref, id, nothing)
+        if ref !== nothing
+            if use_params
+                pidx = length(arg_refs)
+                push!(arg_refs, ref)
+                push!(local_refs, ref)
+                return ref[3] == :string_ref ? "_p$(pidx)" : "Number(_p$(pidx))"
+            else
+                return get(ssa_js, id, nothing)
+            end
+        end
+        (1 <= id <= length(code_info.code)) || return nothing
+        stmt = code_info.code[id]
+        push!(visited, id)
+        res = nothing
+        if stmt isa Core.SSAValue || stmt isa Number || stmt isa Bool || stmt isa AbstractString || stmt isa QuoteNode
+            res = _resolve_ssa_js_expr(stmt, code_info, ssa_ref, ssa_js, arg_refs, local_refs, use_params, visited)
+        elseif stmt isa Expr && (stmt.head === :call || stmt.head === :invoke)
+            cname = _ir_callee_name(stmt.args[1])
+            operands = stmt.args[2:end]
+            # Strip Core.IntrinsicFunction casts (first operand is Type in sitofp/fptosi/sext_int/zext_int/trunc_int)
+            if cname in (:sitofp, :uitofp, :fptosi, :fptoui, :sext_int, :zext_int, :trunc_int, :fpext, :fptrunc) && length(operands) >= 2
+                res = _resolve_ssa_js_expr(operands[2], code_info, ssa_ref, ssa_js, arg_refs, local_refs, use_params, visited)
+            elseif cname in (:Int64, :Int32, :Float64, :Bool, :identity, :copy) && length(operands) == 1
+                inner = _resolve_ssa_js_expr(operands[1], code_info, ssa_ref, ssa_js, arg_refs, local_refs, use_params, visited)
+                if inner !== nothing && cname === :Bool
+                    res = "Boolean($inner)"
+                else
+                    res = inner
+                end
+            elseif cname in (:add_int, :add_float, :+) && length(operands) == 2
+                a = _resolve_ssa_js_expr(operands[1], code_info, ssa_ref, ssa_js, arg_refs, local_refs, use_params, visited)
+                b = _resolve_ssa_js_expr(operands[2], code_info, ssa_ref, ssa_js, arg_refs, local_refs, use_params, visited)
+                (a !== nothing && b !== nothing) && (res = "($a+$b)")
+            elseif cname in (:sub_int, :sub_float, :-) && length(operands) == 2
+                a = _resolve_ssa_js_expr(operands[1], code_info, ssa_ref, ssa_js, arg_refs, local_refs, use_params, visited)
+                b = _resolve_ssa_js_expr(operands[2], code_info, ssa_ref, ssa_js, arg_refs, local_refs, use_params, visited)
+                (a !== nothing && b !== nothing) && (res = "($a-$b)")
+            elseif cname in (:neg_int, :neg_float, :-) && length(operands) == 1
+                a = _resolve_ssa_js_expr(operands[1], code_info, ssa_ref, ssa_js, arg_refs, local_refs, use_params, visited)
+                a !== nothing && (res = "(-$a)")
+            elseif cname in (:mul_int, :mul_float, :*) && length(operands) == 2
+                a = _resolve_ssa_js_expr(operands[1], code_info, ssa_ref, ssa_js, arg_refs, local_refs, use_params, visited)
+                b = _resolve_ssa_js_expr(operands[2], code_info, ssa_ref, ssa_js, arg_refs, local_refs, use_params, visited)
+                (a !== nothing && b !== nothing) && (res = "($a*$b)")
+            elseif cname in (:div_float, :/) && length(operands) == 2
+                a = _resolve_ssa_js_expr(operands[1], code_info, ssa_ref, ssa_js, arg_refs, local_refs, use_params, visited)
+                b = _resolve_ssa_js_expr(operands[2], code_info, ssa_ref, ssa_js, arg_refs, local_refs, use_params, visited)
+                (a !== nothing && b !== nothing) && (res = "($a/$b)")
+            elseif cname in (:sdiv_int, :div) && length(operands) == 2
+                a = _resolve_ssa_js_expr(operands[1], code_info, ssa_ref, ssa_js, arg_refs, local_refs, use_params, visited)
+                b = _resolve_ssa_js_expr(operands[2], code_info, ssa_ref, ssa_js, arg_refs, local_refs, use_params, visited)
+                (a !== nothing && b !== nothing) && (res = "Math.trunc($a/$b)")
+            elseif cname in (:srem_int, :rem) && length(operands) == 2
+                a = _resolve_ssa_js_expr(operands[1], code_info, ssa_ref, ssa_js, arg_refs, local_refs, use_params, visited)
+                b = _resolve_ssa_js_expr(operands[2], code_info, ssa_ref, ssa_js, arg_refs, local_refs, use_params, visited)
+                (a !== nothing && b !== nothing) && (res = "($a%$b)")
+            elseif cname in (:eq_int, :eq_float, :(===), :(==)) && length(operands) == 2
+                a = _resolve_ssa_js_expr(operands[1], code_info, ssa_ref, ssa_js, arg_refs, local_refs, use_params, visited)
+                b = _resolve_ssa_js_expr(operands[2], code_info, ssa_ref, ssa_js, arg_refs, local_refs, use_params, visited)
+                (a !== nothing && b !== nothing) && (res = "($a===$b)")
+            elseif cname in (:ne_int, :ne_float, :(!==), :!=) && length(operands) == 2
+                a = _resolve_ssa_js_expr(operands[1], code_info, ssa_ref, ssa_js, arg_refs, local_refs, use_params, visited)
+                b = _resolve_ssa_js_expr(operands[2], code_info, ssa_ref, ssa_js, arg_refs, local_refs, use_params, visited)
+                (a !== nothing && b !== nothing) && (res = "($a!==$b)")
+            elseif cname in (:slt_int, :ult_int, :lt_float, :<) && length(operands) == 2
+                a = _resolve_ssa_js_expr(operands[1], code_info, ssa_ref, ssa_js, arg_refs, local_refs, use_params, visited)
+                b = _resolve_ssa_js_expr(operands[2], code_info, ssa_ref, ssa_js, arg_refs, local_refs, use_params, visited)
+                (a !== nothing && b !== nothing) && (res = "($a<$b)")
+            elseif cname in (:sle_int, :ule_int, :le_float, :<=) && length(operands) == 2
+                a = _resolve_ssa_js_expr(operands[1], code_info, ssa_ref, ssa_js, arg_refs, local_refs, use_params, visited)
+                b = _resolve_ssa_js_expr(operands[2], code_info, ssa_ref, ssa_js, arg_refs, local_refs, use_params, visited)
+                (a !== nothing && b !== nothing) && (res = "($a<=$b)")
+            elseif cname in (:>, :>=) && length(operands) == 2
+                a = _resolve_ssa_js_expr(operands[1], code_info, ssa_ref, ssa_js, arg_refs, local_refs, use_params, visited)
+                b = _resolve_ssa_js_expr(operands[2], code_info, ssa_ref, ssa_js, arg_refs, local_refs, use_params, visited)
+                op_s = cname === :> ? ">" : ">="
+                (a !== nothing && b !== nothing) && (res = "($a$op_s$b)")
+            elseif cname in (:not_int, :!) && length(operands) == 1
+                a = _resolve_ssa_js_expr(operands[1], code_info, ssa_ref, ssa_js, arg_refs, local_refs, use_params, visited)
+                a !== nothing && (res = "(!$a)")
+            elseif cname === :ifelse && length(operands) == 3
+                c = _resolve_ssa_js_expr(operands[1], code_info, ssa_ref, ssa_js, arg_refs, local_refs, use_params, visited)
+                t = _resolve_ssa_js_expr(operands[2], code_info, ssa_ref, ssa_js, arg_refs, local_refs, use_params, visited)
+                f = _resolve_ssa_js_expr(operands[3], code_info, ssa_ref, ssa_js, arg_refs, local_refs, use_params, visited)
+                (c !== nothing && t !== nothing && f !== nothing) && (res = "($c?$t:$f)")
+            elseif cname === :string && !isempty(operands)
+                parts = String[]
+                ok_s = true
+                for op in operands
+                    r = _resolve_ssa_js_expr(op, code_info, ssa_ref, ssa_js, arg_refs, local_refs, use_params, visited)
+                    if r === nothing
+                        ok_s = false
+                        break
+                    end
+                    push!(parts, "String($r)")
+                end
+                ok_s && (res = "(" * join(parts, "+") * ")")
+            elseif cname === :lowercase && length(operands) == 1
+                a = _resolve_ssa_js_expr(operands[1], code_info, ssa_ref, ssa_js, arg_refs, local_refs, use_params, visited)
+                a !== nothing && (res = "String($a).toLowerCase()")
+            elseif cname === :uppercase && length(operands) == 1
+                a = _resolve_ssa_js_expr(operands[1], code_info, ssa_ref, ssa_js, arg_refs, local_refs, use_params, visited)
+                a !== nothing && (res = "String($a).toUpperCase()")
+            elseif cname === :length && length(operands) == 1
+                a = _resolve_ssa_js_expr(operands[1], code_info, ssa_ref, ssa_js, arg_refs, local_refs, use_params, visited)
+                a !== nothing && (res = "($a).length")
+            end
+        end
+        delete!(visited, id)
+        return res
+    elseif val isa QuoteNode
+        inner = val.value
+        if inner isa AbstractString
+            return "\"" * _esc_js_str(String(inner)) * "\""
+        elseif inner isa Bool
+            return inner ? "true" : "false"
+        elseif inner isa Number
+            return isfinite(inner) ? string(inner) : (isnan(inner) ? "NaN" : (inner > 0 ? "Infinity" : "-Infinity"))
+        end
+        return nothing
+    elseif val isa AbstractString
+        return "\"" * _esc_js_str(String(val)) * "\""
+    elseif val isa Bool
+        return val ? "true" : "false"
+    elseif val isa Number
+        return isfinite(val) ? string(val) : (isnan(val) ? "NaN" : (val > 0 ? "Infinity" : "-Infinity"))
+    end
+    return nothing
+end
+
 """
     _extract_js_calls(closure, analysis, sig_idx, memo_ret_types; use_params=false)
         -> (skip_indices, js_strings, arg_refs, call_plans)
@@ -2350,7 +2824,24 @@ function _extract_js_calls(
                                 push!(selected_args, n + 1)
                                 ref[3] == :string_ref ? "_p$(pidx)" : "Number(_p$(pidx))"
                             else
-                                get(ssa_js, arg.id, "undefined")
+                                resolved = _resolve_ssa_js_expr(
+                                    arg,
+                                    code_info,
+                                    ssa_ref,
+                                    ssa_js,
+                                    arg_refs,
+                                    local_refs,
+                                    use_params,
+                                    Set{Int}(),
+                                )
+                                if resolved !== nothing
+                                    if use_params && !isempty(local_refs)
+                                        push!(selected_args, n + 1)
+                                    end
+                                    resolved
+                                else
+                                    get(ssa_js, arg.id, "undefined")
+                                end
                             end
                         elseif arg isa AbstractString
                             "\"" * _esc_js_str(String(arg)) * "\""

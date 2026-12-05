@@ -47,7 +47,7 @@ end
 **2. SSR route (`src/routes/index.jl`)**
 
 ```julia
-() -> Main(
+() -> MainEl(
     H1("Hello from Therapy.jl"),
     P("Server-rendered HTML with a compiled WasmGC island:"),
     Counter(initial = 0),
@@ -65,7 +65,7 @@ app = App(
     title = "My Therapy App",
 )
 
-run(app)
+Therapy.run(app)
 ```
 
 **4. Run or build**

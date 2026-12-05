@@ -63,12 +63,11 @@ mutable struct Resource{T}
     subscribers::Set{Any}
 end
 
-# Global resource ID counter
-const RESOURCE_ID_COUNTER = Ref{UInt64}(0)
+# Global resource ID counter (thread-safe for concurrent SSR)
+const RESOURCE_ID_COUNTER = Threads.Atomic{UInt64}(0)
 
 function next_resource_id()::UInt64
-    RESOURCE_ID_COUNTER[] += 1
-    return RESOURCE_ID_COUNTER[]
+    return Threads.atomic_add!(RESOURCE_ID_COUNTER, UInt64(1)) + UInt64(1)
 end
 
 """
@@ -96,6 +95,8 @@ Read the resource's data. Returns `nothing` if data is not yet loaded.
 This also registers the current effect as a subscriber for reactivity.
 """
 function (r::Resource{T})()::Union{T, Nothing} where {T}
+    # Register with active Suspense boundary (defined in Components/Suspense.jl)
+    register_resource!(r)
     # Track dependency if inside an effect
     effect = current_effect()
     if effect !== nothing
@@ -136,9 +137,14 @@ end
 
 Manually trigger a refetch of the resource data.
 """
+@inline _is_reactive_callable(x) = x isa Function ||
+    x isa SignalGetter ||
+    x isa MemoGetter ||
+    x isa MemoAnalysisGetter
+
 function refetch!(r::Resource{T}) where {T}
     # Get current source value
-    source_value = if r.source isa Function
+    source_value = if _is_reactive_callable(r.source)
         try
             r.source()
         catch e
@@ -231,7 +237,7 @@ function create_resource(source, fetcher::Function)
     # Create an effect that tracks the source and triggers refetch
     effect = create_effect() do
         # Read from source to establish dependency
-        source_value = if source isa Function
+        source_value = if _is_reactive_callable(source)
             source()
         else
             source

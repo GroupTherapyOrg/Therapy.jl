@@ -127,13 +127,14 @@ const INT_HOST = "127.0.0.1"
         # ── API Tests ────────────────────────────────────────────────────
 
         @testset "health check (public)" begin
-            resp = HTTP.get("http://$INT_HOST:$port/api/health")
+            resp = HTTP.get("http://$INT_HOST:$port/api/health", ["Origin" => "https://myapp.com"])
             @test resp.status == 200
             data = JSON.parse(String(resp.body))
             @test data["status"] == "ok"
 
             # Has CORS headers
             @test HTTP.header(resp, "Access-Control-Allow-Origin") == "https://myapp.com"
+            @test occursin("Origin", HTTP.header(resp, "Vary"))
             # Has rate limit headers
             @test !isempty(HTTP.header(resp, "X-RateLimit-Limit"))
         end
@@ -141,7 +142,8 @@ const INT_HOST = "127.0.0.1"
         @testset "CORS preflight" begin
             resp = HTTP.request(
                 "OPTIONS",
-                "http://$INT_HOST:$port/api/users";
+                "http://$INT_HOST:$port/api/users",
+                ["Origin" => "https://myapp.com"];
                 status_exception = false,
             )
             @test resp.status == 200
@@ -203,7 +205,7 @@ const INT_HOST = "127.0.0.1"
             # Valid token → 200
             resp = HTTP.get(
                 "http://$INT_HOST:$port/api/protected";
-                headers = ["Authorization" => "Bearer admin-token"],
+                headers = ["Authorization" => "Bearer admin-token", "Origin" => "https://myapp.com"],
             )
             @test resp.status == 200
             data = JSON.parse(String(resp.body))

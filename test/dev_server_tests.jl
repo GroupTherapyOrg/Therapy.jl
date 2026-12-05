@@ -122,7 +122,7 @@ end
     empty!(Therapy.ISLAND_REGISTRY)
 
     try
-        withenv("THERAPY_WASM_CACHE_DIR" => cache_dir) do
+        withenv("THERAPY_CACHE_DIR" => cache_dir) do
             # ── 1. Instant boot, agent endpoints, HMR edits, CSS HMR, static files, config ──
             app = App(
                 routes_dir = fixture.route_dir,
@@ -489,11 +489,13 @@ end
                 @test !occursin("reportRuntimeError:", phtml)
                 @test occursin("Recovered Home", phtml)
 
-                # Production 500 must be sanitized with proper Content-Type (no secret leak)
-                push!(app_prod.routes, "/secret-boom" => () -> error("super-secret-internal-token-999"))
-                # Trigger route via prod_snapshot update isn't needed if we test a route registered before serve;
-                # let's test 404 header + create a tiny throwing route app or verify 404 Content-Type:
-                r_404 = _http_get_no_throw("$(pbase)/does-not-exist")
+                # Production 500 on dynamic [id].jl must be sanitized with proper Content-Type (no secret leak),
+                # while unmatched multi-segment paths still return 404.
+                r_dyn_500 = _http_get_no_throw("$(pbase)/trigger-boom")
+                @test r_dyn_500.status == 500
+                @test !occursin("super-secret-internal-token-999", String(r_dyn_500.body))
+
+                r_404 = _http_get_no_throw("$(pbase)/does/not/exist")
                 @test r_404.status == 404
                 @test occursin("text/plain", HTTP.header(r_404, "Content-Type"))
             finally

@@ -72,8 +72,16 @@ mutable struct App
     head_extra::String              # Extra raw HTML injected before </head>
     prism_languages::Vector{String} # PrismJS language grammars to load
     config_file::Union{Nothing, String} # Optional declarative therapy.toml path (live hot-reloaded in dev)
+    google_fonts::Bool              # Load EB Garamond from Google Fonts (default true)
+    hash_assets::Bool               # Emit content-hashed CSS/WASM filenames in build/serve (default false)
+    api_routes::Vector{Pair{String, Any}} # Explicit or routes/api/*.jl REST handlers
     _loaded::Bool                   # Whether components/routes have been loaded
     _tailwind_css_built::Bool       # Whether Tailwind CSS was compiled (for build mode)
+    _route_files::Dict{String, String}          # route_path => abspath(source_file)
+    _api_route_files::Dict{String, String}      # abspath(source_file) => route_path
+    _dir_layouts::Dict{String, Function}        # normpath(dir) => _layout.jl function
+    _route_catch_all_params::Dict{String, Symbol} # route_path => catch-all param name
+    _css_asset_path::String                     # Built CSS path (e.g. "/styles.css" or "/styles.<hash>.css")
 
     function App(;
         routes_dir::String = "src/routes",
@@ -93,6 +101,9 @@ mutable struct App
         head_extra::String = "",
         prism_languages::AbstractVector{<:AbstractString} = String["julia", "bash"],
         config_file::Union{Nothing, String} = nothing,
+        google_fonts::Bool = true,
+        hash_assets::Bool = false,
+        api_routes::Vector = Pair{String, Any}[],
     )
         # Convert interactive to InteractiveComponent if needed
         ic = InteractiveComponent[]
@@ -107,6 +118,7 @@ mutable struct App
         # Symbol is resolved after components are loaded
         layout_fn = layout isa Function ? layout : nothing
         layout_sym = layout isa Symbol ? layout : nothing
+        api_pairs = Pair{String, Any}[String(p.first) => p.second for p in api_routes]
         app = new(
             routes_dir,
             components_dir,
@@ -128,8 +140,16 @@ mutable struct App
             head_extra,
             String[String(lang) for lang in prism_languages],
             config_file,
+            google_fonts,
+            hash_assets,
+            api_pairs,
             false,
             false,
+            Dict{String, String}(),
+            Dict{String, String}(),
+            Dict{String, Function}(),
+            Dict{String, Symbol}(),
+            "/styles.css",
         )
         if config_file !== nothing && isfile(config_file)
             apply_config_file!(app, config_file)
@@ -181,6 +201,12 @@ function apply_config_file!(app::App, path::AbstractString)::Bool
     end
     if haskey(tbl, "base_path")
         app.base_path = rstrip(String(tbl["base_path"]), '/')
+    end
+    if haskey(tbl, "google_fonts")
+        app.google_fonts = Bool(tbl["google_fonts"])
+    end
+    if haskey(tbl, "hash_assets")
+        app.hash_assets = Bool(tbl["hash_assets"])
     end
     return true
 end
@@ -336,16 +362,214 @@ function file_to_route_path(base_dir::String, file_path::String)::String
 end
 
 """
-Sort key for routes (specific before dynamic).
+Sort key for routes (static before dynamic before catch-all, most literals first).
 """
 function route_sort_key(path::String)
-    score = 0
-    if contains(path, "*")
-        score += 1000
+    is_catch_all = contains(path, "*") ? 1 : 0
+    n_params = count(':', path)
+    segs = split(path, '/'; keepempty = false)
+    n_segs = length(segs)
+    n_literals = count(s -> s != "*" && !startswith(s, ":"), segs)
+    static_prefix = 0
+    for s in segs
+        (s == "*" || startswith(s, ":")) && break
+        static_prefix += 1
     end
-    score += count(':', path) * 10
-    score += length(path)
-    return score
+    return (is_catch_all, n_params > 0 ? 1 : 0, n_params, -n_literals, -static_prefix, -n_segs, path)
+end
+
+function _extract_catch_all_param(base_dir::AbstractString, file_path::AbstractString)::Union{Symbol, Nothing}
+    rel = relpath(String(file_path), String(base_dir))
+    rel = replace(rel, r"\.jl$" => "")
+    for part in split(rel, ['/', '\\'])
+        if startswith(part, "[...") && endswith(part, "]") && length(part) > 5
+            return Symbol(part[5:(end - 1)])
+        end
+    end
+    return nothing
+end
+
+function _normalize_req_path(path::AbstractString)::String
+    p = String(path)
+    isempty(p) && return "/"
+    startswith(p, "/") || (p = "/" * p)
+    length(p) > 1 && (p = String(rstrip(p, '/')))
+    return isempty(p) ? "/" : p
+end
+
+function _match_route_pattern(
+    pattern::AbstractString,
+    req_path::AbstractString;
+    catch_all_param::Symbol = :slug,
+)::Union{Dict{Symbol, String}, Nothing}
+    norm_pat = _normalize_req_path(pattern)
+    norm_req = _normalize_req_path(req_path)
+    if !contains(norm_pat, ':') && !contains(norm_pat, '*')
+        return norm_pat == norm_req ? Dict{Symbol, String}() : nothing
+    end
+
+    route_parts = split(norm_pat, "/"; keepempty = false)
+    path_parts = split(norm_req, "/"; keepempty = false)
+    if isempty(route_parts) && isempty(path_parts)
+        return Dict{Symbol, String}()
+    end
+
+    params = Dict{Symbol, String}()
+    has_catch_all = false
+    for (i, rp) in enumerate(route_parts)
+        if rp == "*"
+            has_catch_all = true
+            raw_rest = join(path_parts[i:end], "/")
+            params[catch_all_param] = decode_uri_component(raw_rest)
+            return params
+        elseif startswith(rp, ":")
+            i > length(path_parts) && return nothing
+            params[Symbol(rp[2:end])] = decode_uri_component(String(path_parts[i]))
+        else
+            (i > length(path_parts) || path_parts[i] != rp) && return nothing
+        end
+    end
+
+    !has_catch_all && length(path_parts) != length(route_parts) && return nothing
+    return params
+end
+
+function _match_app_route(
+    routes::Vector{Pair{String, Function}},
+    req_path::AbstractString,
+    catch_all_params::Dict{String, Symbol} = Dict{String, Symbol}(),
+)
+    norm_req = _normalize_req_path(req_path)
+    # Static exact match pass first (also covers caller-mutated app.routes inserted out of sorted order)
+    for (pattern, component_fn) in routes
+        if !contains(pattern, ':') && !contains(pattern, '*')
+            if _normalize_req_path(pattern) == norm_req
+                return (pattern, component_fn, Dict{Symbol, String}())
+            end
+        end
+    end
+    # Sorted dynamic & catch-all match pass
+    ordered = sort(routes, by = r -> route_sort_key(r.first))
+    for (pattern, component_fn) in ordered
+        (contains(pattern, ':') || contains(pattern, '*')) || continue
+        cap = get(catch_all_params, pattern, :slug)
+        params = _match_route_pattern(pattern, norm_req; catch_all_param = cap)
+        if params !== nothing
+            return (pattern, component_fn, params)
+        end
+    end
+    return nothing
+end
+
+function _invoke_route_fn(component_fn::Function, params::Dict{Symbol, String})
+    if !isempty(params) && Base.invokelatest(hasmethod, component_fn, Tuple{Dict{Symbol, String}})
+        return Base.invokelatest(component_fn, params)
+    elseif Base.invokelatest(hasmethod, component_fn, Tuple{AbstractDict})
+        return Base.invokelatest(component_fn, params)
+    elseif Base.invokelatest(hasmethod, component_fn, Tuple{})
+        return Base.invokelatest(component_fn)
+    elseif Base.invokelatest(hasmethod, component_fn, Tuple{Dict{Symbol, String}})
+        return Base.invokelatest(component_fn, params)
+    else
+        return Base.invokelatest(component_fn)
+    end
+end
+
+function _with_route_context(
+    f::Function,
+    path::AbstractString,
+    params::Dict{Symbol, String},
+    query::Dict{Symbol, String} = Dict{Symbol, String}(),
+)
+    state = _reactive_task_state()
+    prev_params = state.route_params
+    prev_query = state.route_query
+    prev_path = state.route_path
+    set_route_params!(params)
+    set_route_query!(query)
+    set_route_path!(String(path))
+    try
+        return f()
+    finally
+        state.route_params = prev_params
+        state.route_query = prev_query
+        state.route_path = prev_path
+    end
+end
+
+function _discover_dir_layouts!(app::App, mod::Module)
+    empty!(app._dir_layouts)
+    isdir(app.routes_dir) || return
+    for (root, _, files) in walkdir(app.routes_dir)
+        for file in files
+            file == "_layout.jl" || continue
+            full_path = abspath(joinpath(root, file))
+            res = Base.include(mod, full_path)
+            if res isa Function
+                app._dir_layouts[_norm_path_key(dirname(full_path))] = res
+            else
+                @warn "Layout file $full_path should return a Function, got $(typeof(res))"
+            end
+        end
+    end
+end
+
+function _resolve_route_layouts(app::App, route_file::AbstractString; include_root::Bool = true)::Vector{Function}
+    isempty(app._dir_layouts) && return Function[]
+    abs_routes = _norm_path_key(app.routes_dir)
+    abs_dir = _norm_path_key(dirname(abspath(String(route_file))))
+    _path_is_within(abs_dir, abs_routes) || return Function[]
+
+    chain = Function[]
+    rel = abs_dir == abs_routes ? "" : relpath(abs_dir, abs_routes)
+    if include_root && haskey(app._dir_layouts, abs_routes)
+        push!(chain, app._dir_layouts[abs_routes])
+    end
+    if !isempty(rel) && rel != "."
+        cur = abs_routes
+        for seg in split(rel, ['/', '\\']; keepempty = false)
+            cur = joinpath(cur, seg)
+            key = _norm_path_key(cur)
+            if haskey(app._dir_layouts, key)
+                push!(chain, app._dir_layouts[key])
+            end
+        end
+    end
+    return chain
+end
+
+function _compute_route_layouts_map(app::App; include_root::Bool = true)::Dict{String, Vector{Function}}
+    result = Dict{String, Vector{Function}}()
+    for (route_path, _) in app.routes
+        rf = get(app._route_files, route_path, nothing)
+        rf === nothing && continue
+        layouts = _resolve_route_layouts(app, rf; include_root = include_root)
+        isempty(layouts) || (result[route_path] = layouts)
+    end
+    return result
+end
+
+function _wrap_route_with_layouts(
+    page_node,
+    layout_fns::Vector{Function},
+    params::Dict{Symbol, String},
+)
+    isempty(layout_fns) && return page_node
+    cur = page_node
+    for i in length(layout_fns):-1:1
+        lfn = layout_fns[i]
+        inner = cur
+        cur = with_outlet_context(params) do
+            set_outlet_child!(inner)
+            node = if Base.invokelatest(hasmethod, lfn, Tuple{Dict{Symbol, String}})
+                Base.invokelatest(lfn, params)
+            else
+                Base.invokelatest(lfn)
+            end
+            RawHtml(render_to_string(node))
+        end
+    end
+    return cur
 end
 
 # =============================================================================
@@ -467,7 +691,11 @@ function load_app!(app::App)
         end
     end
 
-    # Discover and load routes
+    # Discover and load _layout.jl hierarchy + page/API routes
+    if isdir(app.routes_dir)
+        _discover_dir_layouts!(app, mod)
+    end
+
     if isdir(app.routes_dir) && isempty(app.routes)
         println("  Discovering routes from $(app.routes_dir)/")
         discovered = discover_routes(app.routes_dir)
@@ -475,13 +703,26 @@ function load_app!(app::App)
         for (route_path, file_path) in discovered
             println("    $route_path -> $(relpath(file_path, app.routes_dir))")
             # Load the route file into the app module (components in scope)
-            route_fn = Base.include(mod, file_path)
-            if route_fn isa Function
-                push!(app.routes, route_path => route_fn)
+            route_val = Base.include(mod, file_path)
+            abs_fp = abspath(file_path)
+            if route_val isa Function
+                push!(app.routes, route_path => route_val)
+                app._route_files[route_path] = abs_fp
+                cap = _extract_catch_all_param(app.routes_dir, file_path)
+                cap !== nothing && (app._route_catch_all_params[route_path] = cap)
+            elseif route_val isa AbstractDict
+                idx = findfirst(p -> p.first == route_path, app.api_routes)
+                if idx !== nothing
+                    app.api_routes[idx] = route_path => route_val
+                else
+                    push!(app.api_routes, route_path => route_val)
+                end
+                app._api_route_files[_norm_path_key(abs_fp)] = route_path
             else
-                @warn "Route file $file_path should return a Function, got $(typeof(route_fn))"
+                @warn "Route file $file_path should return a Function or API Dict, got $(typeof(route_val))"
             end
         end
+        sort!(app.routes, by = r -> route_sort_key(r.first))
     end
 
     app._loaded = true
@@ -537,13 +778,25 @@ function reload_file_detailed!(app::App, file_path::String)
     abs_routes = isdir(app.routes_dir) ? abspath(app.routes_dir) : abspath(app.routes_dir)
     abs_comps = abspath(app.components_dir)
 
-    # Handle deleted route file cleanly without calling Base.include
+    # Handle deleted route / layout file cleanly without calling Base.include
     if !isfile(abs_file)
-        if _path_is_within(abs_file, abs_routes) && endswith(abs_file, ".jl") && basename(abs_file) != "_layout.jl"
-            route_path = file_to_route_path(abs_routes, abs_file)
-            filter!(r -> r.first != route_path, app.routes)
-            sort!(app.routes, by = r -> route_sort_key(r.first))
-            println("  Removed deleted route: $route_path")
+        if _path_is_within(abs_file, abs_routes) && endswith(abs_file, ".jl")
+            if basename(abs_file) == "_layout.jl"
+                delete!(app._dir_layouts, _norm_path_key(dirname(abs_file)))
+                println("  Removed deleted layout: $abs_file")
+            else
+                fp_key = _norm_path_key(abs_file)
+                api_rp = pop!(app._api_route_files, fp_key, nothing)
+                if api_rp !== nothing
+                    filter!(r -> r.first != api_rp, app.api_routes)
+                end
+                route_path = file_to_route_path(abs_routes, abs_file)
+                filter!(r -> r.first != route_path, app.routes)
+                delete!(app._route_files, route_path)
+                delete!(app._route_catch_all_params, route_path)
+                sort!(app.routes, by = r -> route_sort_key(r.first))
+                println("  Removed deleted route: $route_path")
+            end
             return (ok = true, error = nothing, bt = nothing)
         end
         return (ok = true, error = nothing, bt = nothing)
@@ -558,18 +811,43 @@ function reload_file_detailed!(app::App, file_path::String)
         mod = app_module(app)
         result = Base.include(mod, abs_file)
 
-        # Route file update or creation
+        # Route or _layout.jl file update or creation
         if _path_is_within(abs_file, abs_routes)
-            if basename(abs_file) != "_layout.jl"
-                route_path = file_to_route_path(abs_routes, abs_file)
+            if basename(abs_file) == "_layout.jl"
                 if result isa Function
+                    app._dir_layouts[_norm_path_key(dirname(abs_file))] = result
+                end
+            else
+                route_path = file_to_route_path(abs_routes, abs_file)
+                fp_key = _norm_path_key(abs_file)
+                if result isa Function
+                    old_api = pop!(app._api_route_files, fp_key, nothing)
+                    old_api !== nothing && filter!(r -> r.first != old_api, app.api_routes)
                     idx = findfirst(r -> r.first == route_path, app.routes)
                     if idx !== nothing
                         app.routes[idx] = route_path => result
                     else
                         push!(app.routes, route_path => result)
                     end
+                    app._route_files[route_path] = abs_file
+                    cap = _extract_catch_all_param(abs_routes, abs_file)
+                    if cap !== nothing
+                        app._route_catch_all_params[route_path] = cap
+                    else
+                        delete!(app._route_catch_all_params, route_path)
+                    end
                     sort!(app.routes, by = r -> route_sort_key(r.first))
+                elseif result isa AbstractDict
+                    filter!(r -> r.first != route_path, app.routes)
+                    delete!(app._route_files, route_path)
+                    delete!(app._route_catch_all_params, route_path)
+                    idx = findfirst(r -> r.first == route_path, app.api_routes)
+                    if idx !== nothing
+                        app.api_routes[idx] = route_path => result
+                    else
+                        push!(app.api_routes, route_path => result)
+                    end
+                    app._api_route_files[fp_key] = route_path
                 end
             end
         end
@@ -619,9 +897,22 @@ end
 """Render static routes once to discover deterministic island prop specializations."""
 function discover_island_prop_variants!(app::App)
     clear_island_prop_variants!()
+    empty_params = Dict{Symbol, String}()
+    empty_query = Dict{Symbol, String}()
+    route_layouts = _compute_route_layouts_map(app)
     for (route_path, component_fn) in app.routes
         (contains(route_path, ":") || contains(route_path, "*")) && continue
-        Base.invokelatest(component_fn)
+        _with_route_context(route_path, empty_params, empty_query) do
+            page_vnode = _invoke_route_fn(component_fn, empty_params)
+            layouts = get(route_layouts, route_path, Function[])
+            if !isempty(layouts)
+                page_vnode = _wrap_route_with_layouts(page_vnode, layouts, empty_params)
+            end
+            rendered = render_to_string(page_vnode)
+            if app.layout !== nothing
+                render_to_string(Base.invokelatest(app.layout, RawHtml(rendered)))
+            end
+        end
     end
     return nothing
 end
@@ -647,7 +938,7 @@ function compile_interactive_components(
 
         island_name = Symbol(ic.name)
         cn = lowercase(ic.name)
-        wasm_out_path = for_build ?
+        wasm_out_path = (for_build && !app.hash_assets) ?
             joinpath(app.output_dir, "_therapy", "islands", "$(cn).wasm") :
             nothing
         wasm_url = if for_build && !isempty(app.base_path)
@@ -657,11 +948,6 @@ function compile_interactive_components(
         end
 
         # ── Pre-bake fast path ──
-        # If the app was configured with a `prebaked_dir` and that
-        # directory has a matching `<name>.js` + manifest entry whose
-        # source SHA matches the current component file on disk, load
-        # the baked bytes directly and skip the live compile. Typical
-        # savings: seconds-to-minutes per island.
         prebaked = nothing
         if app.prebaked_dir !== nothing
             src = _locate_island_source(app.components_dir, ic.name)
@@ -699,6 +985,26 @@ function compile_interactive_components(
                 )
                 continue
             end
+        end
+
+        if for_build && app.hash_assets && !isempty(result.wasm_bytes)
+            h8 = bytes2hex(sha256(result.wasm_bytes))[1:8]
+            hashed_file = "$(cn).$(h8).wasm"
+            hashed_out = joinpath(app.output_dir, "_therapy", "islands", hashed_file)
+            mkpath(dirname(hashed_out))
+            write(hashed_out, result.wasm_bytes)
+            new_url = (for_build && !isempty(app.base_path)) ?
+                "$(app.base_path)/_therapy/islands/$(hashed_file)" :
+                "/_therapy/islands/$(hashed_file)"
+            new_js = replace(result.js, wasm_url => new_url)
+            result = IslandJSOutput(
+                new_js,
+                result.component_name,
+                result.n_signals,
+                result.n_handlers,
+                result.wasm_size,
+                result.wasm_bytes,
+            )
         end
 
         push!(
@@ -829,10 +1135,20 @@ function generate_page(
     css_version::Int = 0,
     tailwind_built::Bool = app._tailwind_css_built,
     registered_island_names::Set{String} = Set{String}(),
+    route_params::Dict{Symbol, String} = Dict{Symbol, String}(),
+    layout_fns::Vector{Function} = Function[],
+    css_asset_path::String = app._css_asset_path,
 )
-    # Render the route component (should return just page content, not Layout)
+    # Render the route component (passing params when the route function accepts them)
     # Islands render directly as <therapy-island> elements via SSR
-    page_content = render_to_string(Base.invokelatest(component_fn))
+    page_node = _invoke_route_fn(component_fn, route_params)
+    if !isempty(layout_fns)
+        eff_layouts = partial && app.layout === nothing && length(layout_fns) > 1 ?
+            layout_fns[2:end] :
+            layout_fns
+        page_node = _wrap_route_with_layouts(page_node, eff_layouts, route_params)
+    end
+    page_content = render_to_string(page_node)
 
     # For partial requests (SPA navigation), return just the page content
     # This swaps into #page-content, so we don't include Layout
@@ -947,7 +1263,7 @@ $(all_js)
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>$(page_title)</title>
+    <title>$(escape_html(page_title))</title>
 """
 
     fav_tag = _favicon_tag(app, for_build)
@@ -983,11 +1299,11 @@ $(all_js)
         if tailwind_built
             # Use compiled CSS (both dev and build modes)
             css_path = if for_build && !isempty(app.base_path)
-                "$(app.base_path)/styles.css"
+                "$(app.base_path)$(css_asset_path)"
             elseif dev_mode && css_version > 0
                 "/styles.css?v=$(css_version)"
             else
-                "/styles.css"
+                css_asset_path
             end
             html *= """
     <link rel="stylesheet" href="$css_path">
@@ -1031,10 +1347,12 @@ $(all_js)
         "    <script src=\"https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/prism.min.js\"></script>\n$(lang_tags)\n"
     end
 
-    html *= """
+    fonts_block = app.google_fonts ? """
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">$(prism_css)
+    <link href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">""" : ""
+
+    html *= """$(fonts_block)$(prism_css)
     <style>
         html { scroll-behavior: smooth; }
         @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
@@ -1275,11 +1593,23 @@ function _discover_and_hash_routes!(
 )::Dict{String, String}
     clear_island_prop_variants!()
     rendered_routes = Pair{String, String}[]
+    empty_params = Dict{Symbol, String}()
+    empty_query = Dict{Symbol, String}()
+    route_layouts = _compute_route_layouts_map(app)
 
     for (route_path, component_fn) in app.routes
         (contains(route_path, ":") || contains(route_path, "*")) && continue
         try
-            html = render_to_string(Base.invokelatest(component_fn))
+            html = _with_route_context(route_path, empty_params, empty_query) do
+                node = _invoke_route_fn(component_fn, empty_params)
+                layouts = get(route_layouts, route_path, Function[])
+                isempty(layouts) || (node = _wrap_route_with_layouts(node, layouts, empty_params))
+                s = render_to_string(node)
+                if app.layout !== nothing
+                    s = render_to_string(Base.invokelatest(app.layout, RawHtml(s)))
+                end
+                return s
+            end
             push!(rendered_routes, route_path => html)
             if dev_state !== nothing
                 lock(dev_state.lock) do
@@ -1429,6 +1759,19 @@ function _serve(
                 push!(ordered, cc)
             end
         end
+        css_asset = (!dev_mode && app.hash_assets && !isempty(css_hash_ref[])) ?
+            "/styles.$(css_hash_ref[][1:8]).css" :
+            "/styles.css"
+        app._css_asset_path = css_asset
+        wasm_urls = Dict{String, String}()
+        for (cn, wb) in wasm_map
+            if !dev_mode && app.hash_assets && !isempty(wb)
+                h8 = bytes2hex(sha256(wb))[1:8]
+                wasm_urls[cn] = "/_therapy/islands/$(cn).$(h8).wasm"
+            else
+                wasm_urls[cn] = "/_therapy/islands/$(cn).wasm"
+            end
+        end
         snap = ServerSnapshot(
             copy(app.routes),
             ordered,
@@ -1437,6 +1780,11 @@ function _serve(
             css_version_ref[],
             tailwind_built_ref[],
             island_names,
+            _compile_api_routes(app.api_routes),
+            _compute_route_layouts_map(app),
+            copy(app._route_catch_all_params),
+            css_asset,
+            wasm_urls,
         )
         if dev_state !== nothing
             set_snapshot!(dev_state, snap)
@@ -1593,25 +1941,26 @@ function _serve(
         println("\nStarting production server on http://$host:$actual_port")
 
         function prod_route_handler(req::HTTP.Request)
-            path = HTTP.URI(req.target).path
-            path = path == "" ? "/" : path
+            uri = HTTP.URI(req.target)
+            path = uri.path == "" ? "/" : String(uri.path)
             is_partial = any(
                 h -> lowercase(String(h.first)) == "x-therapy-partial" &&
                     String(h.second) == "1",
                 req.headers,
             )
             snap = prod_snapshot[]
-            for (route_path, component_fn) in snap.routes
-                route_match = route_path == path ||
-                    (endswith(route_path, "/") && path == rstrip(route_path, '/')) ||
-                    (path == route_path * "/")
-                if route_match
-                    try
-                        html = with_suppressed_prop_recording() do
+            matched = _match_app_route(snap.routes, path, snap.route_catch_all_params)
+            if matched !== nothing
+                route_pattern, component_fn, params = matched
+                q = isempty(uri.query) ? Dict{Symbol, String}() : parse_query_string(String(uri.query))
+                layouts = get(snap.route_layouts, route_pattern, Function[])
+                try
+                    html = with_suppressed_prop_recording() do
+                        _with_route_context(path, params, q) do
                             Base.invokelatest(
                                 generate_page,
                                 app,
-                                String(path),
+                                path,
                                 component_fn,
                                 snap.compiled_components;
                                 partial = is_partial,
@@ -1619,21 +1968,38 @@ function _serve(
                                 css_version = snap.css_version,
                                 tailwind_built = snap.tailwind_built,
                                 registered_island_names = snap.island_names,
+                                route_params = params,
+                                layout_fns = layouts,
+                                css_asset_path = snap.css_asset_path,
                             )
                         end
-                        return HTTP.Response(
-                            200,
-                            ["Content-Type" => "text/html; charset=utf-8"],
-                            body = html,
-                        )
-                    catch e
-                        @error "Error rendering page $path" exception = (e, catch_backtrace())
-                        return HTTP.Response(
-                            500,
-                            ["Content-Type" => "text/plain; charset=utf-8"],
-                            body = "Internal Server Error",
-                        )
                     end
+                    return HTTP.Response(
+                        200,
+                        ["Content-Type" => "text/html; charset=utf-8"],
+                        body = html,
+                    )
+                catch e
+                    @error "Error rendering page $path" exception = (e, catch_backtrace())
+                    return HTTP.Response(
+                        500,
+                        ["Content-Type" => "text/plain; charset=utf-8"],
+                        body = "Internal Server Error",
+                    )
+                end
+            end
+
+            if !isempty(snap.api_routes)
+                try
+                    api_resp = _dispatch_api_routes(snap.api_routes, req)
+                    api_resp !== nothing && return api_resp
+                catch e
+                    @error "Error handling API route $path" exception = (e, catch_backtrace())
+                    return HTTP.Response(
+                        500,
+                        ["Content-Type" => "text/plain; charset=utf-8"],
+                        body = "Internal Server Error",
+                    )
                 end
             end
 
@@ -1671,12 +2037,15 @@ function _serve(
             end
 
             snap = prod_snapshot[]
-            if path == "/styles.css" && !isempty(snap.css_bytes)
+            if (path == "/styles.css" || path == snap.css_asset_path) && !isempty(snap.css_bytes)
+                cc_hdr = (app.hash_assets && path == snap.css_asset_path && path != "/styles.css") ?
+                    "public, max-age=31536000, immutable" :
+                    "public, max-age=3600"
                 css = HTTP.Response(
                     200,
                     [
                         "Content-Type" => "text/css; charset=utf-8",
-                        "Cache-Control" => "public, max-age=3600",
+                        "Cache-Control" => cc_hdr,
                     ];
                     body = snap.css_bytes,
                 )
@@ -1684,14 +2053,17 @@ function _serve(
             end
 
             if startswith(path, "/_therapy/islands/") && endswith(path, ".wasm")
-                cn = replace(basename(path), ".wasm" => "")
-                wbytes = get(snap.wasm_bytes, cn, nothing)
+                raw_cn = replace(basename(path), r"(?:\.[0-9a-f]{8})?\.wasm$" => "")
+                wbytes = get(snap.wasm_bytes, raw_cn, nothing)
                 if wbytes !== nothing
+                    cc_hdr = app.hash_assets ?
+                        "public, max-age=31536000, immutable" :
+                        "public, max-age=3600"
                     resp = HTTP.Response(
                         200,
                         [
                             "Content-Type" => "application/wasm",
-                            "Cache-Control" => "public, max-age=3600",
+                            "Cache-Control" => cc_hdr,
                         ];
                         body = wbytes,
                     )
@@ -2596,8 +2968,8 @@ function _serve(
 
     # Route handler: reads immutable `ServerSnapshot` + suppresses prop recording
     function dev_route_handler(req::HTTP.Request)
-        path = HTTP.URI(req.target).path
-        path = path == "" ? "/" : path
+        uri = HTTP.URI(req.target)
+        path = uri.path == "" ? "/" : String(uri.path)
 
         is_partial = any(
             h -> lowercase(String(h.first)) == "x-therapy-partial" &&
@@ -2607,18 +2979,18 @@ function _serve(
 
         snap = current_snapshot(dev_state)
 
-        for (route_path, component_fn) in snap.routes
-            route_match = route_path == path ||
-                (endswith(route_path, "/") && path == rstrip(route_path, '/')) ||
-                (path == route_path * "/")
-
-            if route_match
-                try
-                    html = with_suppressed_prop_recording() do
+        matched = _match_app_route(snap.routes, path, snap.route_catch_all_params)
+        if matched !== nothing
+            route_pattern, component_fn, params = matched
+            q = isempty(uri.query) ? Dict{Symbol, String}() : parse_query_string(String(uri.query))
+            layouts = get(snap.route_layouts, route_pattern, Function[])
+            try
+                html = with_suppressed_prop_recording() do
+                    _with_route_context(path, params, q) do
                         Base.invokelatest(
                             generate_page,
                             app,
-                            String(path),
+                            path,
                             component_fn,
                             snap.compiled_components;
                             partial = is_partial,
@@ -2626,35 +2998,58 @@ function _serve(
                             css_version = snap.css_version,
                             tailwind_built = snap.tailwind_built,
                             registered_island_names = snap.island_names,
+                            route_params = params,
+                            layout_fns = layouts,
                         )
                     end
-                    lock(dev_state.lock) do
-                        delete!(dev_state.ssr_errors, route_path)
-                    end
-                    return HTTP.Response(
-                        200,
-                        [
-                            "Content-Type" => "text/html; charset=utf-8",
-                            "Cache-Control" => "no-store",
-                        ],
-                        body = html,
-                    )
-                catch e
-                    bt = catch_backtrace()
-                    @error "Error rendering page $path" exception = (e, bt)
-                    err = make_dev_error("ssr", String(path), e, bt; app_root = app_root)
-                    lock(dev_state.lock) do
-                        dev_state.ssr_errors[route_path] = err
-                    end
-                    return HTTP.Response(
-                        500,
-                        [
-                            "Content-Type" => "text/html; charset=utf-8",
-                            "Cache-Control" => "no-store",
-                        ],
-                        body = _render_dev_error_page(err),
-                    )
                 end
+                lock(dev_state.lock) do
+                    delete!(dev_state.ssr_errors, route_pattern)
+                end
+                return HTTP.Response(
+                    200,
+                    [
+                        "Content-Type" => "text/html; charset=utf-8",
+                        "Cache-Control" => "no-store",
+                    ],
+                    body = html,
+                )
+            catch e
+                bt = catch_backtrace()
+                @error "Error rendering page $path" exception = (e, bt)
+                err = make_dev_error("ssr", path, e, bt; app_root = app_root)
+                lock(dev_state.lock) do
+                    dev_state.ssr_errors[route_pattern] = err
+                end
+                return HTTP.Response(
+                    500,
+                    [
+                        "Content-Type" => "text/html; charset=utf-8",
+                        "Cache-Control" => "no-store",
+                    ],
+                    body = _render_dev_error_page(err),
+                )
+            end
+        end
+
+        if !isempty(snap.api_routes)
+            try
+                api_resp = _dispatch_api_routes(snap.api_routes, req)
+                if api_resp !== nothing
+                    HTTP.setheader(api_resp, "Cache-Control" => "no-store")
+                    return api_resp
+                end
+            catch e
+                bt = catch_backtrace()
+                @error "Error handling API route $path" exception = (e, bt)
+                return HTTP.Response(
+                    500,
+                    [
+                        "Content-Type" => "text/plain; charset=utf-8",
+                        "Cache-Control" => "no-store",
+                    ],
+                    body = sprint(showerror, e),
+                )
             end
         end
 
@@ -3054,8 +3449,19 @@ function build(app::App; optimize_wasm::Bool = true, opt_level::Symbol = :Os)
                 cwd = docs_dir,
             )
             app._tailwind_css_built = true
-            file_size = filesize(output_path)
-            println("  Built: styles.css ($(round(file_size / 1024, digits = 1)) KB)")
+            if app.hash_assets && isfile(output_path)
+                css_h8 = bytes2hex(sha256(read(output_path)))[1:8]
+                hashed_css_name = "styles.$(css_h8).css"
+                hashed_css_path = joinpath(app.output_dir, hashed_css_name)
+                mv(output_path, hashed_css_path; force = true)
+                app._css_asset_path = "/$(hashed_css_name)"
+                file_size = filesize(hashed_css_path)
+                println("  Built: $(hashed_css_name) ($(round(file_size / 1024, digits = 1)) KB)")
+            else
+                app._css_asset_path = "/styles.css"
+                file_size = filesize(output_path)
+                println("  Built: styles.css ($(round(file_size / 1024, digits = 1)) KB)")
+            end
         else
             app._tailwind_css_built = false
             println("  Using CDN fallback (install Tailwind CLI for optimized builds)")
@@ -3073,6 +3479,9 @@ function build(app::App; optimize_wasm::Bool = true, opt_level::Symbol = :Os)
 
     # Build pages
     println("\nBuilding pages...")
+    route_layouts = _compute_route_layouts_map(app)
+    empty_params = Dict{Symbol, String}()
+    empty_query = Dict{Symbol, String}()
     for (route_path, component_fn) in app.routes
         # Skip dynamic routes for static build
         if contains(route_path, ":") || contains(route_path, "*")
@@ -3082,13 +3491,19 @@ function build(app::App; optimize_wasm::Bool = true, opt_level::Symbol = :Os)
 
         println("  Building: $route_path")
 
-        html = generate_page(
-            app,
-            route_path,
-            component_fn,
-            compiled_components;
-            for_build = true,
-        )
+        layouts = get(route_layouts, route_path, Function[])
+        html = _with_route_context(route_path, empty_params, empty_query) do
+            generate_page(
+                app,
+                route_path,
+                component_fn,
+                compiled_components;
+                for_build = true,
+                route_params = empty_params,
+                layout_fns = layouts,
+                css_asset_path = app._css_asset_path,
+            )
+        end
 
         # Determine output path
         if route_path == "/"
@@ -3104,7 +3519,7 @@ function build(app::App; optimize_wasm::Bool = true, opt_level::Symbol = :Os)
 
     # Create 404 page
     tailwind_404 = if app.tailwind && app._tailwind_css_built
-        css_path = isempty(app.base_path) ? "/styles.css" : "$(app.base_path)/styles.css"
+        css_path = isempty(app.base_path) ? app._css_asset_path : "$(app.base_path)$(app._css_asset_path)"
         "<link rel=\"stylesheet\" href=\"$css_path\">"
     elseif app.tailwind
         """<script src="https://cdn.tailwindcss.com"></script>
@@ -3127,6 +3542,9 @@ function build(app::App; optimize_wasm::Bool = true, opt_level::Symbol = :Os)
     fav_404 = _favicon_tag(app, true)
     fav_404_line = isempty(fav_404) ? "" : "\n    $(fav_404)"
     extra_404_line = isempty(app.head_extra) ? "" : "\n    $(app.head_extra)"
+    fonts_404_line = app.google_fonts ?
+        "\n    <link href=\"https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap\" rel=\"stylesheet\">" :
+        ""
     write(
         joinpath(app.output_dir, "404.html"),
         """
@@ -3135,9 +3553,8 @@ function build(app::App; optimize_wasm::Bool = true, opt_level::Symbol = :Os)
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Page Not Found - $(app.title)</title>$(fav_404_line)
-    $(tailwind_404)
-    <link href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
+    <title>Page Not Found - $(escape_html(app.title))</title>$(fav_404_line)
+    $(tailwind_404)$(fonts_404_line)
     <script>
         (function() {
             try {
@@ -3214,7 +3631,7 @@ function _favicon_tag(app::App, for_build::Bool)::String
     else
         ""
     end
-    return "<link rel=\"icon\"$(type_attr) href=\"$(href)\">"
+    return "<link rel=\"icon\"$(type_attr) href=\"$(escape_html(href))\">"
 end
 
 # =============================================================================
@@ -3274,9 +3691,20 @@ function _resolve_preview_file(
     candidate = isempty(parts) ?
         joinpath(root_dir, "index.html") :
         joinpath(root_dir, parts...)
-    resolved = abspath(candidate)
-    if !startswith(resolved, root_dir)
+    resolved = normpath(abspath(candidate))
+    norm_root = _norm_path_key(root_dir)
+    sep = Base.Filesystem.path_separator
+    root_prefix = endswith(norm_root, sep) ? norm_root : norm_root * sep
+    if !(resolved == norm_root || startswith(resolved, root_prefix))
         return (:forbidden, nothing)
+    end
+    if ispath(resolved)
+        real_root = realpath(norm_root)
+        real_prefix = endswith(real_root, sep) ? real_root : real_root * sep
+        real_target = realpath(resolved)
+        if !(real_target == real_root || startswith(real_target, real_prefix))
+            return (:forbidden, nothing)
+        end
     end
 
     if isdir(resolved)
@@ -3456,3 +3884,11 @@ function run(app::App; args::AbstractVector{<:AbstractString} = ARGS)
         println("  --no-optim - Skip Binaryen wasm-opt for faster local builds")
     end
 end
+
+"""
+    run_app(app::App; args = ARGS)
+
+Exported entrypoint equivalent to `Therapy.run(app; args = args)`.
+Avoids shadowing `Base.run(::Cmd)`.
+"""
+run_app(app::App; args::AbstractVector{<:AbstractString} = ARGS) = run(app; args = args)

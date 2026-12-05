@@ -49,7 +49,7 @@ const DOM_IMPORTS = DOMImport[
     DOMImport(
         "set_attr_str",
         "hk,a,v",
-        "var el=_n[hk];if(el){if(a==='disabled'||a==='checked'||a==='selected'||a==='open'||a==='readonly'||a==='required'){var on=(v!==''&&v!=='false');if(on){el.setAttribute(a,v==='true'?'':v);if(a in el)el[a]=true;}else{el.removeAttribute(a);if(a in el)el[a]=false;}}else{el.setAttribute(a,v);}}",
+        "var el=_n[hk];if(el){var _bp={disabled:'disabled',checked:'checked',selected:'selected',open:'open',readonly:'readOnly',required:'required',hidden:'hidden',multiple:'multiple',novalidate:'noValidate',autofocus:'autofocus',autoplay:'autoplay',controls:'controls',loop:'loop',muted:'muted',playsinline:'playsInline',default:'default',formnovalidate:'formNoValidate',nomodule:'noModule',reversed:'reversed'};var la=String(a).toLowerCase();var p=_bp[la];if(p){var on=(v!==''&&v!=='false'&&v!=='0'&&v!==null&&v!==undefined);if(on){el.setAttribute(la,v==='true'?'':v);if(p in el)el[p]=true;}else{el.removeAttribute(la);if(p in el)el[p]=false;}}else{el.setAttribute(a,v);}}",
     ),
     DOMImport(
         "set_dialog_open",

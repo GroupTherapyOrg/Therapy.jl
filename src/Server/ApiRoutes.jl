@@ -197,61 +197,74 @@ pipeline = compose_middleware(api, [CorsMiddleware()])
 server = HTTP.serve!(pipeline, "127.0.0.1", 8080)
 ```
 """
-function create_api_router(routes::Vector)
-    api_routes = [_parse_api_route(String(p), h) for (p, h) in routes]
+function _compile_api_routes(routes::Vector)::Vector{ApiRoute}
+    api_routes = ApiRoute[_parse_api_route(String(p), h) for (p, h) in routes]
 
     # Sort: specific routes before dynamic (same logic as Router.jl)
     sort!(
         api_routes,
         by = r -> begin
-            score = 0
-            r.is_catch_all && (score += 1000)
-            score += count(s -> startswith(s, ":"), r.segments) * 10
-            score += length(r.segments)
-            score
+            is_ca = r.is_catch_all ? 1 : 0
+            n_dyn = count(s -> startswith(s, ":"), r.segments)
+            n_lit = length(r.segments) - n_dyn - is_ca
+            (is_ca, n_dyn > 0 ? 1 : 0, n_dyn, -n_lit, -length(r.segments), r.pattern)
         end,
     )
+    return api_routes
+end
 
-    return function (req::HTTP.Request)
-        path = HTTP.URI(req.target).path
-        method = uppercase(req.method)
-        path_parts = split(path, "/"; keepempty = false)
+function _dispatch_api_routes(api_routes::Vector{ApiRoute}, req::HTTP.Request)::Union{HTTP.Response, Nothing}
+    isempty(api_routes) && return nothing
+    path = HTTP.URI(req.target).path
+    method = uppercase(req.method)
+    path_parts = split(path, "/"; keepempty = false)
 
-        for route in api_routes
-            params = _try_match_api(route, path_parts)
-            if params !== nothing
-                handler = get(route.handlers, method, nothing)
-                if handler === nothing
-                    allowed = join(sort(collect(keys(route.handlers))), ", ")
-                    return HTTP.Response(
-                        405,
-                        ["Allow" => allowed, "Content-Type" => "text/plain"],
-                        body = "Method Not Allowed",
-                    )
-                end
+    for route in api_routes
+        params = _try_match_api(route, path_parts)
+        if params !== nothing
+            handler = get(route.handlers, method, nothing)
+            if handler === nothing
+                allowed = join(sort(collect(keys(route.handlers))), ", ")
+                return HTTP.Response(
+                    405,
+                    ["Allow" => allowed, "Content-Type" => "text/plain"],
+                    body = "Method Not Allowed",
+                )
+            end
 
-                # Build a req→response function for this handler+params
-                function route_fn(r::HTTP.Request)
-                    result = handler(r, params)
-                    if result isa HTTP.Response
-                        return result
-                    elseif result === nothing
-                        return HTTP.Response(204)
-                    else
-                        return json_response(result)
-                    end
-                end
-
-                # Apply per-route middleware if present (Oxygen pattern)
-                if !isempty(route.middleware)
-                    composed = compose_middleware(route_fn, route.middleware)
-                    return composed(req)
+            function route_fn(r::HTTP.Request)
+                result = if Base.invokelatest(hasmethod, handler, Tuple{typeof(r), Dict{Symbol, String}})
+                    Base.invokelatest(handler, r, params)
                 else
-                    return route_fn(req)
+                    Base.invokelatest(handler, r)
+                end
+                if result isa HTTP.Response
+                    return result
+                elseif result === nothing
+                    return HTTP.Response(204)
+                else
+                    return json_response(result)
                 end
             end
-        end
 
-        return HTTP.Response(404, ["Content-Type" => "text/plain"], body = "Not Found")
+            if !isempty(route.middleware)
+                composed = compose_middleware(route_fn, route.middleware)
+                return composed(req)
+            else
+                return route_fn(req)
+            end
+        end
+    end
+
+    return nothing
+end
+
+function create_api_router(routes::Vector)
+    api_routes = _compile_api_routes(routes)
+    return function (req::HTTP.Request)
+        resp = _dispatch_api_routes(api_routes, req)
+        return resp === nothing ?
+            HTTP.Response(404, ["Content-Type" => "text/plain"], body = "Not Found") :
+            resp
     end
 end
