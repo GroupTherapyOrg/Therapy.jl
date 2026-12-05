@@ -12,6 +12,18 @@ const checksum = async (canvas: Locator) =>
 
 test('WasmMakie presents rapid Therapy updates on one persistent canvas', async ({ page }) => {
   test.setTimeout(90_000);
+  // Playwright's Windows WinCairo WebKit build omits OffscreenCanvas; shim to
+  // HTMLCanvasElement so WasmMakie v0.3.3 draw_image_buf runs cleanly there too.
+  await page.addInitScript(() => {
+    if (typeof (window as any).OffscreenCanvas === 'undefined') {
+      (window as any).OffscreenCanvas = function (w: number, h: number) {
+        const c = document.createElement('canvas');
+        c.width = w;
+        c.height = h;
+        return c;
+      };
+    }
+  });
   await page.goto('/Therapy.jl/examples/');
   const island = await waitForIslandHydration(page, 'interactiveplotdashboard', { timeout: 60_000 });
   const canvas = island.locator('canvas').first();
