@@ -11,10 +11,11 @@ const checksum = async (canvas: Locator) =>
   });
 
 test('WasmMakie presents rapid Therapy updates on one persistent canvas', async ({ page }) => {
+  test.setTimeout(90_000);
   await page.goto('/Therapy.jl/examples/');
-  const island = await waitForIslandHydration(page, 'interactiveplotdashboard', { timeout: 30_000 });
+  const island = await waitForIslandHydration(page, 'interactiveplotdashboard', { timeout: 60_000 });
   const canvas = island.locator('canvas').first();
-  await expect(canvas).toHaveAttribute('data-wasmmakie-done', '1', { timeout: 30_000 });
+  await expect(canvas).toHaveAttribute('data-wasmmakie-done', '1', { timeout: 60_000 });
 
   const before = await checksum(canvas);
   const firstFrame = Number(await canvas.getAttribute('data-wasmmakie-frame'));

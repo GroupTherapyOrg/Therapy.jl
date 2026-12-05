@@ -185,6 +185,9 @@ jobs:
           if [ "${{ steps.pw-cache.outputs.cache-hit }}" != "true" ]; then
             npx playwright install chromium firefox webkit
           fi
+          if [ "${{ runner.os }}" = "Linux" ]; then
+            npx playwright install-deps chromium firefox webkit
+          fi
 
       - name: Install Julia & docs dependencies (fast PkgServer with self-healing fallback)
         working-directory: Therapy.jl
