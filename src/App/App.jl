@@ -3692,16 +3692,17 @@ function _resolve_preview_file(
         joinpath(root_dir, "index.html") :
         joinpath(root_dir, parts...)
     resolved = normpath(abspath(candidate))
+    resolved_key = _norm_path_key(resolved)
     norm_root = _norm_path_key(root_dir)
     sep = Base.Filesystem.path_separator
     root_prefix = endswith(norm_root, sep) ? norm_root : norm_root * sep
-    if !(resolved == norm_root || startswith(resolved, root_prefix))
+    if !(resolved_key == norm_root || startswith(resolved_key, root_prefix))
         return (:forbidden, nothing)
     end
     if ispath(resolved)
-        real_root = realpath(norm_root)
+        real_root = _norm_path_key(realpath(root_dir))
         real_prefix = endswith(real_root, sep) ? real_root : real_root * sep
-        real_target = realpath(resolved)
+        real_target = _norm_path_key(realpath(resolved))
         if !(real_target == real_root || startswith(real_target, real_prefix))
             return (:forbidden, nothing)
         end
