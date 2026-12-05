@@ -690,8 +690,8 @@ let BENCH_TOGGLE_JS = """<script data-therapy-rerun>(function(){
                         " runner on Google Chrome 158.0.8127.108 (macOS arm64 Apple Silicon) with official CPU throttling (2x to 4x on fast clicks) and 15 runs per test (25 on row selection). ",
                         Strong(:class => "text-[var(--text)]", "Total Frame"),
                         " measures button click to painted pixels, while ",
-                        Strong(:class => "text-[var(--text)]", "Script / Wasm CPU"),
-                        " isolates the framework's own JavaScript or WebAssembly trace slices. Every cell shows median ± IQR and its ratio relative to the fastest framework in that row (",
+                        Strong(:class => "text-[var(--text)]", "Framework Execution Time"),
+                        " isolates the framework's own JavaScript or WebAssembly code running before Chrome lays out and paints the page. Every cell shows median ± IQR and its ratio relative to the fastest framework in that row (",
                         c("1.00x"),
                         " = fastest, lower is better).",
                     ),
@@ -705,14 +705,14 @@ let BENCH_TOGGLE_JS = """<script data-therapy-rerun>(function(){
                                 :type => "button",
                                 Symbol("aria-pressed") => "true",
                                 :class => "tv-pill tv-pill-sm tv-pill-on",
-                                "Total Frame (official weighted)",
+                                "Total Frame (click to paint)",
                             ),
                             Button(
                                 :id => "bench-mode-cpu",
                                 :type => "button",
                                 Symbol("aria-pressed") => "false",
                                 :class => "tv-pill tv-pill-sm",
-                                "Script / Wasm CPU only",
+                                "Framework code only (no layout/paint)",
                             ),
                         ),
                         Div(
@@ -735,8 +735,8 @@ let BENCH_TOGGLE_JS = """<script data-therapy-rerun>(function(){
                     ),
                     render_bar_block(
                         "bench-bars-cpu",
-                        "Official Weighted Geometric Mean: Script / Wasm CPU Only",
-                        "Lower is faster · Isolates pure JS/Wasm execution from Chrome layout & paint",
+                        "Official Weighted Geometric Mean: Framework Execution Time Only",
+                        "Lower is faster · Isolates framework code execution from Chrome layout & paint",
                         cpu_bar_items;
                         hidden = true,
                     ),
@@ -932,10 +932,10 @@ let BENCH_TOGGLE_JS = """<script data-therapy-rerun>(function(){
                                     Td(
                                         :class =>
                                             "tv-op-col font-sans font-semibold text-[var(--text)] whitespace-nowrap",
-                                        "Script GeoMean",
+                                        "Framework GeoMean",
                                         Div(
                                             :class => "text-[10px] font-normal tv-muted",
-                                            "Official weighted CPU",
+                                            "Framework code only",
                                         ),
                                     ),
                                     [
@@ -991,7 +991,7 @@ let BENCH_TOGGLE_JS = """<script data-therapy-rerun>(function(){
                                 Strong(:class => "text-[var(--text)]", "NetWasm UI 0.16"),
                                 " (C# compiled to WebAssembly) and ",
                                 Strong(:class => "text-[var(--text)]", "Leptos 0.7"),
-                                " (Rust compiled to linear-memory WebAssembly). Therapy.jl finished ahead of both on weighted CPU speed (1.09x compared with 1.15x and 1.26x), official memory (1.02x compared with 1.87x and 1.24x), compressed bundle size (10.9 KB compared with 119.1 KB and 48.8 KB), and first paint (76.7 ms compared with 468.1 ms and 249.5 ms). Leptos 0.7 did win single-row selection (4.7 ms compared with 9.0 ms), and SolidJS and Svelte 5 both beat Therapy.jl on compressed size and first paint.",
+                                " (Rust compiled to linear-memory WebAssembly). Therapy.jl finished ahead of both on weighted frame speed (1.09x compared with 1.15x and 1.26x), official memory (1.02x compared with 1.87x and 1.24x), compressed bundle size (10.9 KB compared with 119.1 KB and 48.8 KB), and first paint (76.7 ms compared with 468.1 ms and 249.5 ms). Leptos 0.7 did win single-row selection (4.7 ms compared with 9.0 ms), and SolidJS and Svelte 5 both beat Therapy.jl on compressed size and first paint.",
                             ),
                         ),
                     ),
@@ -1022,7 +1022,7 @@ let BENCH_TOGGLE_JS = """<script data-therapy-rerun>(function(){
                     render_bar_block(
                         "bench-bars-mem10k",
                         "Total Browser Memory at 10,000 Rows (measureUserAgentSpecificMemory, MB)",
-                        "Lower is better · Captures V8 JS + WasmGC + Blink DOM + Rust/C# linear Wasm memory together",
+                        "Lower is better · Measures V8 JS + WasmGC + Blink DOM + Rust/C# linear Wasm memory together",
                         mem10k_bar_items;
                         hidden = false,
                     ),
@@ -1036,7 +1036,7 @@ let BENCH_TOGGLE_JS = """<script data-therapy-rerun>(function(){
                                 Th(:class => "text-right", "10k V8 Heap"),
                                 Th(:class => "text-right", "10k Total UA"),
                                 Th(:class => "text-right", "Clear Total UA"),
-                                Th(:class => "text-right", "10k Script CPU"),
+                                Th(:class => "text-right", "10k Framework Time"),
                             )),
                             Tbody(
                                 [
@@ -1068,7 +1068,7 @@ let BENCH_TOGGLE_JS = """<script data-therapy-rerun>(function(){
                         :class => "text-xs tv-muted leading-relaxed",
                         "Notes: 1k Total UA values come from official krausest Chrome 158 runs (*Therapy --no-batch matched default 1k V8 heap at 2.05 MB). 10k V8 Heap, 10k Total UA, and Clear Total UA come from ",
                         c("benchmarks/run_keyed_cdp.mjs"),
-                        " in Chrome 158. †Vue 3 schedules 10k DOM work asynchronously across microtasks, so Vue's 10k Script CPU column reports the official krausest trace value (38.4 ms).",
+                        " in Chrome 158. †Vue 3 schedules 10k DOM work asynchronously across microtasks, so Vue's 10k Framework Time column reports the official krausest trace value (38.4 ms).",
                     ),
                 ),
                 # ── Page Size & Multi-Island Scaling (SSR + Islands) ──
