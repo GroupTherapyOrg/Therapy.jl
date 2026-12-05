@@ -16,7 +16,7 @@ let BENCH_TOGGLE_JS = """<script data-therapy-rerun>(function(){
     btnFrame.classList.toggle('tv-pill-on', isFrame);
     btnCpu.classList.toggle('tv-pill-on', !isFrame);
     btnFrame.setAttribute('aria-pressed', isFrame ? 'true' : 'false');
-    btnCpu.setAttribute('aria-pressed', isFrame ? 'false' : 'true');
+    btnCpu.setAttribute('aria-pressed', !isFrame ? 'true' : 'false');
   }
   btnFrame.addEventListener('click', function(){ setMode('frame'); });
   btnCpu.addEventListener('click', function(){ setMode('cpu'); });
@@ -29,14 +29,17 @@ let BENCH_TOGGLE_JS = """<script data-therapy-rerun>(function(){
 
         sections = [
             ("overview", "Overview"),
-            ("keyed-reactivity", "Keyed Table Speed"),
-            ("ssr-islands", "Page Size & Startup"),
+            ("keyed-reactivity", "Official Keyed Speed"),
+            ("memory-ablation", "10k Total Memory"),
+            ("ssr-islands", "Page Size & Multi-Island"),
+            ("cross-browser", "Cross-Browser Engines"),
             ("stress-tests", "Adversarial Stress Tests"),
             ("trade-offs", "Where Others Beat Therapy"),
             ("reproduce", "Reproduce From Scratch"),
         ]
 
         gh_base = "https://github.com/GroupTherapyOrg/Therapy.jl/blob/main"
+        pr_url = "https://github.com/krausest/js-framework-benchmark/pull/2181"
 
         # Continuous krausest-style hue mapping:
         # 1.00x fastest -> 145 (emerald green)
@@ -166,366 +169,343 @@ let BENCH_TOGGLE_JS = """<script data-therapy-rerun>(function(){
             )
         end
 
-        # ── Dataset 1a: Total Frame Duration (click -> final paint, ms, median +/- IQR, n = 15)
-        # Sorted fastest -> slowest by Geometric Mean
+        # ── Dataset 1a: Official krausest/js-framework-benchmark (Chrome 158.0.8127.108, official weights & throttling)
+        # Source: benchmarks/results/krausest_official_chrome158.json (PR #2181)
         frame_fws = [
             (
                 name = "vanillajs",
                 sub = "Hand-written JS",
                 ops = [
-                    (20.5, 0.5),
-                    (22.8, 0.7),
-                    (6.8, 0.8),
-                    (5.8, 0.6),
-                    (7.1, 0.4),
-                    (6.9, 0.9),
-                    (221.4, 9.3),
-                    (25.1, 2.3),
-                    (6.2, 0.2),
+                    (19.5, 0.5),
+                    (21.4, 1.0),
+                    (15.2, 1.3),
+                    (8.8, 5.2),
+                    (13.4, 1.2),
+                    (17.4, 0.9),
+                    (207.0, 8.9),
+                    (23.2, 1.1),
+                    (9.4, 0.9),
                 ],
-                geomean = 1.06,
-                heap = "1.98 / 3.35 / 1.81",
-                heap10k = 3.35,
-                transfer = "2.96 KB",
+                geomean = 1.04,
+                mem1k = 2.31,
+                mem_geo = 1.00,
+                mem_str = "1.07 / 2.31 / 1.16",
+                transfer = "2.5 KB",
+                fp = "49.1 ms",
                 is_therapy = false,
             ),
             (
                 name = "Therapy.jl",
-                sub = "Per-row · -Os",
+                sub = "v0.5.0 · WasmGC",
                 ops = [
-                    (21.8, 1.3),
-                    (24.2, 2.5),
-                    (6.8, 0.5),
-                    (5.5, 0.5),
-                    (7.2, 0.2),
-                    (6.7, 1.1),
-                    (228.4, 11.4),
-                    (23.9, 2.6),
-                    (6.1, 0.3),
+                    (20.0, 0.4),
+                    (22.0, 0.9),
+                    (16.2, 3.0),
+                    (9.0, 1.2),
+                    (14.0, 1.5),
+                    (17.2, 1.1),
+                    (221.6, 15.5),
+                    (25.1, 2.6),
+                    (10.1, 1.0),
                 ],
-                geomean = 1.06,
-                heap = "2.04 / 3.51 / 2.08",
-                heap10k = 3.51,
-                transfer = "11.09 KB",
-                is_therapy = true,
-            ),
-            (
-                name = "Therapy.jl",
-                sub = "Batched · -O3",
-                ops = [
-                    (21.5, 0.8),
-                    (23.4, 1.5),
-                    (6.5, 0.8),
-                    (5.5, 0.8),
-                    (6.9, 0.5),
-                    (6.8, 1.1),
-                    (234.0, 13.1),
-                    (25.7, 2.3),
-                    (5.9, 0.6),
-                ],
-                geomean = 1.06,
-                heap = "2.05 / 3.88 / 2.08",
-                heap10k = 3.88,
-                transfer = "11.69 KB",
+                geomean = 1.09,
+                mem1k = 2.33,
+                mem_geo = 1.02,
+                mem_str = "1.11 / 2.33 / 1.20",
+                transfer = "10.9 KB",
+                fp = "76.7 ms",
                 is_therapy = true,
             ),
             (
                 name = "SolidJS 1.9",
                 sub = "Fine-grained JS",
                 ops = [
-                    (21.2, 0.3),
-                    (24.3, 0.4),
-                    (7.0, 0.2),
-                    (5.3, 0.6),
-                    (7.2, 0.8),
-                    (6.7, 1.1),
-                    (246.2, 9.0),
-                    (26.3, 0.5),
-                    (5.8, 0.3),
+                    (21.0, 0.6),
+                    (23.6, 0.5),
+                    (16.7, 3.1),
+                    (9.3, 0.9),
+                    (15.2, 0.5),
+                    (18.0, 1.4),
+                    (226.6, 8.6),
+                    (24.2, 0.5),
+                    (11.0, 0.8),
                 ],
-                geomean = 1.07,
-                heap = "2.80 / 10.89 / 1.92",
-                heap10k = 10.89,
-                transfer = "4.88 KB",
+                geomean = 1.13,
+                mem1k = 3.15,
+                mem_geo = 1.16,
+                mem_str = "1.09 / 3.15 / 1.29",
+                transfer = "4.5 KB",
+                fp = "38.3 ms",
                 is_therapy = false,
-            ),
-            (
-                name = "Therapy.jl",
-                sub = "Batched · -Os",
-                ops = [
-                    (20.9, 0.4),
-                    (23.4, 0.4),
-                    (6.8, 0.3),
-                    (5.6, 0.4),
-                    (7.3, 0.3),
-                    (7.5, 1.3),
-                    (230.5, 13.6),
-                    (26.4, 2.5),
-                    (6.2, 0.2),
-                ],
-                geomean = 1.09,
-                heap = "2.05 / 3.88 / 2.08",
-                heap10k = 3.88,
-                transfer = "11.64 KB",
-                is_therapy = true,
             ),
             (
                 name = "Svelte 5.42",
                 sub = "Compiled JS",
                 ops = [
-                    (23.1, 0.6),
-                    (26.8, 0.4),
-                    (6.7, 0.3),
-                    (5.6, 0.6),
-                    (7.3, 0.3),
-                    (6.5, 0.9),
-                    (243.0, 11.6),
-                    (27.8, 2.1),
-                    (5.2, 1.0),
+                    (21.1, 0.4),
+                    (24.4, 0.6),
+                    (16.2, 2.5),
+                    (10.0, 3.6),
+                    (15.6, 1.3),
+                    (18.0, 2.2),
+                    (227.1, 9.0),
+                    (25.0, 1.5),
+                    (10.7, 0.6),
                 ],
-                geomean = 1.09,
-                heap = "2.97 / 11.23 / 2.08",
-                heap10k = 11.23,
-                transfer = "10.62 KB",
+                geomean = 1.14,
+                mem1k = 3.33,
+                mem_geo = 1.22,
+                mem_str = "1.09 / 3.33 / 1.43",
+                transfer = "9.7 KB",
+                fp = "41.6 ms",
                 is_therapy = false,
             ),
             (
-                name = "Leptos 0.7",
-                sub = "Rust -> Wasm",
+                name = "NetWasm UI",
+                sub = "v0.16 · C# Wasm",
                 ops = [
-                    (25.7, 0.3),
-                    (31.9, 1.9),
-                    (6.7, 0.5),
-                    (5.1, 0.7),
-                    (7.2, 0.1),
-                    (6.2, 0.6),
-                    (280.5, 12.5),
-                    (29.7, 1.8),
-                    (6.1, 0.4),
+                    (22.1, 1.4),
+                    (22.9, 0.2),
+                    (18.5, 5.4),
+                    (9.2, 2.4),
+                    (14.7, 0.9),
+                    (18.0, 1.8),
+                    (237.6, 11.1),
+                    (25.0, 0.6),
+                    (9.7, 0.8),
                 ],
                 geomean = 1.15,
-                heap = "2.64 / 8.83* / 3.93",
-                heap10k = 8.83,
-                transfer = "62.74 KB",
+                mem1k = 3.47,
+                mem_geo = 1.87,
+                mem_str = "2.18 / 3.47 / 2.46",
+                transfer = "119.1 KB",
+                fp = "468.1 ms",
                 is_therapy = false,
             ),
             (
                 name = "Vue 3.5",
                 sub = "Virtual DOM JS",
                 ops = [
-                    (26.9, 1.3),
-                    (29.5, 1.7),
-                    (6.7, 0.4),
-                    (5.4, 0.3),
-                    (7.3, 0.7),
-                    (6.6, 0.2),
-                    (282.6, 8.2),
-                    (30.7, 1.4),
-                    (5.8, 0.5),
+                    (23.3, 0.5),
+                    (26.6, 2.6),
+                    (18.7, 2.7),
+                    (9.2, 3.2),
+                    (15.6, 1.0),
+                    (18.9, 6.9),
+                    (247.3, 9.2),
+                    (26.5, 0.2),
+                    (12.5, 0.8),
                 ],
-                geomean = 1.16,
-                heap = "3.97 / 19.71 / 2.25",
-                heap10k = 19.71,
-                transfer = "25.54 KB",
+                geomean = 1.24,
+                mem1k = 4.43,
+                mem_geo = 1.49,
+                mem_str = "1.35 / 4.43 / 1.58",
+                transfer = "23.3 KB",
+                fp = "100.3 ms",
                 is_therapy = false,
             ),
             (
-                name = "React 19",
-                sub = "Virtual DOM JS",
+                name = "Leptos 0.7",
+                sub = "Rust -> Wasm",
                 ops = [
-                    (27.6, 1.4),
-                    (32.6, 2.4),
-                    (6.9, 0.7),
-                    (5.5, 0.5),
-                    (22.8, 0.4),
-                    (6.7, 0.6),
-                    (458.6, 17.2),
-                    (32.1, 1.8),
-                    (6.0, 0.8),
+                    (26.4, 2.4),
+                    (29.6, 0.5),
+                    (15.5, 2.6),
+                    (4.7, 1.3),
+                    (14.1, 1.2),
+                    (18.7, 0.9),
+                    (272.4, 8.8),
+                    (28.4, 1.4),
+                    (15.2, 0.4),
                 ],
-                geomean = 1.43,
-                heap = "4.38 / 21.54 / 4.95",
-                heap10k = 21.54,
-                transfer = "59.89 KB",
+                geomean = 1.26,
+                mem1k = 3.19,
+                mem_geo = 1.24,
+                mem_str = "1.12 / 3.19 / 1.51",
+                transfer = "48.8 KB",
+                fp = "249.5 ms",
+                is_therapy = false,
+            ),
+            (
+                name = "React 19.2",
+                sub = "Hooks VDOM",
+                ops = [
+                    (24.6, 1.0),
+                    (28.3, 1.1),
+                    (21.0, 2.3),
+                    (6.3, 1.1),
+                    (90.3, 3.9),
+                    (15.5, 5.4),
+                    (344.7, 9.2),
+                    (27.9, 0.5),
+                    (16.5, 1.2),
+                ],
+                geomean = 1.41,
+                mem1k = 4.89,
+                mem_geo = 1.90,
+                mem_str = "1.64 / 4.89 / 2.43",
+                transfer = "51.4 KB",
+                fp = "204.0 ms",
                 is_therapy = false,
             ),
         ]
 
-        # ── Dataset 1b: Script / Wasm CPU Only (ms, excluding browser paint time, n = 15)
-        # Sorted fastest -> slowest by Script Geometric Mean
+        # ── Dataset 1b: Official krausest Script / Wasm CPU Only (Chrome 158, ms, excluding browser layout/paint)
         cpu_fws = [
             (
                 name = "Therapy.jl",
-                sub = "Batched · -Os",
+                sub = "v0.5.0 · WasmGC",
                 ops = [
-                    (1.58, 0.02),
-                    (3.4, 0.22),
-                    (0.15, 0.02),
-                    (0.05, 0.0),
-                    (0.09, 0.01),
-                    (0.1, 0.01),
-                    (15.71, 0.48),
-                    (1.51, 0.04),
-                    (1.96, 0.14),
+                    (1.5, 0.1),
+                    (3.3, 0.0),
+                    (0.9, 0.3),
+                    (0.1, 0.4),
+                    (0.6, 0.7),
+                    (0.1, 0.2),
+                    (15.1, 0.7),
+                    (1.5, 0.1),
+                    (7.9, 0.6),
                 ],
-                geomean = 1.06,
-                is_therapy = true,
-            ),
-            (
-                name = "Therapy.jl",
-                sub = "Per-row · -Os",
-                ops = [
-                    (1.62, 0.05),
-                    (3.65, 0.12),
-                    (0.15, 0.03),
-                    (0.05, 0.0),
-                    (0.09, 0.0),
-                    (0.1, 0.01),
-                    (15.85, 0.32),
-                    (1.57, 0.04),
-                    (1.99, 0.26),
-                ],
-                geomean = 1.08,
-                is_therapy = true,
-            ),
-            (
-                name = "Therapy.jl",
-                sub = "Batched · -O3",
-                ops = [
-                    (1.54, 0.07),
-                    (3.35, 0.26),
-                    (0.16, 0.01),
-                    (0.05, 0.01),
-                    (0.09, 0.01),
-                    (0.11, 0.01),
-                    (15.31, 0.7),
-                    (1.53, 0.06),
-                    (2.17, 0.32),
-                ],
-                geomean = 1.08,
+                geomean = 1.14,
                 is_therapy = true,
             ),
             (
                 name = "vanillajs",
                 sub = "Hand-written JS",
                 ops = [
-                    (1.55, 0.04),
-                    (3.24, 0.18),
-                    (0.15, 0.01),
-                    (0.07, 0.01),
-                    (0.06, 0.0),
-                    (0.13, 0.01),
-                    (15.88, 0.5),
-                    (1.63, 0.05),
-                    (2.01, 0.16),
+                    (1.4, 0.0),
+                    (2.9, 0.1),
+                    (0.8, 0.5),
+                    (0.2, 0.5),
+                    (0.1, 0.5),
+                    (0.4, 0.1),
+                    (13.7, 0.2),
+                    (1.4, 0.1),
+                    (7.4, 0.2),
                 ],
-                geomean = 1.09,
+                geomean = 1.23,
                 is_therapy = false,
             ),
             (
                 name = "SolidJS 1.9",
                 sub = "Fine-grained JS",
                 ops = [
-                    (2.37, 0.05),
-                    (4.91, 0.19),
-                    (0.23, 0.01),
-                    (0.17, 0.01),
-                    (0.28, 0.04),
-                    (0.18, 0.01),
-                    (23.1, 0.86),
-                    (2.76, 0.1),
-                    (2.36, 0.15),
+                    (2.3, 0.1),
+                    (5.1, 0.1),
+                    (1.4, 0.6),
+                    (0.6, 0.5),
+                    (0.9, 0.4),
+                    (0.4, 0.2),
+                    (20.5, 0.3),
+                    (2.3, 0.1),
+                    (8.9, 0.4),
                 ],
-                geomean = 1.91,
+                geomean = 2.01,
+                is_therapy = false,
+            ),
+            (
+                name = "NetWasm UI",
+                sub = "v0.16 · C# Wasm",
+                ops = [
+                    (2.2, 0.0),
+                    (4.3, 0.1),
+                    (2.0, 0.6),
+                    (1.0, 0.4),
+                    (0.8, 0.2),
+                    (0.5, 0.3),
+                    (23.8, 0.4),
+                    (2.5, 0.0),
+                    (7.7, 0.4),
+                ],
+                geomean = 2.18,
                 is_therapy = false,
             ),
             (
                 name = "Svelte 5.42",
                 sub = "Compiled JS",
                 ops = [
-                    (2.9, 0.06),
-                    (5.99, 0.21),
-                    (0.32, 0.01),
-                    (0.43, 0.04),
-                    (0.33, 0.02),
-                    (0.28, 0.02),
-                    (26.31, 0.68),
-                    (3.21, 0.19),
-                    (2.45, 0.11),
+                    (2.6, 0.1),
+                    (5.6, 0.1),
+                    (1.9, 0.5),
+                    (1.8, 0.4),
+                    (1.4, 0.5),
+                    (0.6, 0.0),
+                    (22.1, 0.6),
+                    (2.8, 0.1),
+                    (8.9, 0.3),
                 ],
-                geomean = 2.55,
+                geomean = 2.52,
                 is_therapy = false,
             ),
             (
                 name = "Leptos 0.7",
                 sub = "Rust -> Wasm",
                 ops = [
-                    (5.53, 0.14),
-                    (11.12, 0.94),
-                    (0.27, 0.02),
-                    (0.14, 0.02),
-                    (0.13, 0.01),
-                    (0.19, 0.01),
-                    (55.4, 2.63),
-                    (6.42, 0.1),
-                    (3.46, 0.26),
+                    (6.2, 1.0),
+                    (10.5, 0.5),
+                    (1.4, 0.4),
+                    (0.8, 0.4),
+                    (0.5, 0.3),
+                    (0.4, 0.0),
+                    (57.8, 1.3),
+                    (6.3, 0.2),
+                    (13.6, 0.5),
                 ],
-                geomean = 2.67,
+                geomean = 3.52,
                 is_therapy = false,
             ),
             (
                 name = "Vue 3.5",
                 sub = "Virtual DOM JS",
                 ops = [
-                    (6.49, 0.22),
-                    (8.23, 0.42),
-                    (0.55, 0.03),
-                    (0.3, 0.01),
-                    (0.37, 0.04),
-                    (1.1, 0.03),
-                    (48.7, 1.5),
-                    (5.25, 0.24),
-                    (3.23, 0.11),
+                    (4.8, 0.1),
+                    (7.3, 0.6),
+                    (2.6, 0.5),
+                    (1.2, 0.3),
+                    (1.4, 0.3),
+                    (1.5, 0.1),
+                    (38.4, 0.9),
+                    (4.4, 0.2),
+                    (10.7, 0.6),
                 ],
-                geomean = 4.05,
+                geomean = 3.84,
                 is_therapy = false,
             ),
             (
-                name = "React 19",
-                sub = "Virtual DOM JS",
+                name = "React 19.2",
+                sub = "Hooks VDOM",
                 ops = [
-                    (7.46, 0.3),
-                    (12.01, 1.1),
-                    (0.94, 0.06),
-                    (0.51, 0.02),
-                    (4.54, 0.22),
-                    (0.55, 0.01),
-                    (225.7, 6.63),
-                    (7.6, 0.29),
-                    (3.98, 0.64),
+                    (5.7, 0.2),
+                    (9.6, 0.8),
+                    (4.8, 1.0),
+                    (2.2, 0.3),
+                    (18.4, 0.7),
+                    (1.1, 0.1),
+                    (138.4, 2.2),
+                    (5.9, 0.2),
+                    (14.7, 1.0),
                 ],
-                geomean = 7.46,
+                geomean = 6.10,
                 is_therapy = false,
             ),
         ]
 
         op_labels = [
-            ("Create 1,000 rows", "Initial table render"),
-            ("Replace 1,000 rows", "Swap all rows for new IDs"),
-            ("Update every 10th", "Mutate 100 labels in place"),
-            ("Select row", "Highlight 1 clicked row"),
-            ("Swap 2 rows", "Move existing <tr> nodes"),
-            ("Remove 1 row", "Delete single row"),
-            ("Create 10,000 rows", "Large table stress test"),
-            ("Append 1,000 rows", "Add rows to end of table"),
-            ("Clear all rows", "Empty the table"),
+            ("Create 1,000 rows", "Initial table render (1x CPU)"),
+            ("Replace 1,000 rows", "Swap all rows for new IDs (1x CPU)"),
+            ("Update every 10th", "Mutate 100 labels in place (4x CPU)"),
+            ("Select row", "Highlight 1 clicked row (4x CPU)"),
+            ("Swap 2 rows", "Move existing <tr> nodes (4x CPU)"),
+            ("Remove 1 row", "Delete single row (2x CPU)"),
+            ("Create 10,000 rows", "Large table stress test (1x CPU)"),
+            ("Append 1,000 rows", "Add rows to end of table (1x CPU)"),
+            ("Clear all rows", "Empty the table (4x CPU)"),
         ]
 
         frame_mins = [minimum(fw.ops[i][1] for fw in frame_fws) for i in 1:9]
         cpu_mins = [minimum(fw.ops[i][1] for fw in cpu_fws) for i in 1:9]
         frame_min_geo = minimum(fw.geomean for fw in frame_fws)
         cpu_min_geo = minimum(fw.geomean for fw in cpu_fws)
-        frame_min_heap = minimum(fw.heap10k for fw in frame_fws)
 
         frame_bar_items = [
             (
@@ -548,43 +528,95 @@ let BENCH_TOGGLE_JS = """<script data-therapy-rerun>(function(){
             for fw in cpu_fws
         ]
 
-        # SSR + Islands payload bar items (sorted smallest -> largest)
+        # ── Dataset 2: 10k Total Browser Memory (measureUserAgentSpecificMemory) + V8 Heap + Batched vs --no-batch
+        # Source: benchmarks/results/keyed_cdp.json + krausest_official_chrome158.json (Chrome 158)
+        mem10k_rows = [
+            (name = "vanillajs", sub = "Hand-written JS", ua1k = "2.31 MB", v8_10k = 3.73, ua10k = 13.21, clr_ua = "1.10 MB", script10k = "13.32 ms", is_therapy = false),
+            (name = "Therapy.jl", sub = "Per-row (--no-batch)", ua1k = "2.33 MB*", v8_10k = 3.96, ua10k = 13.34, clr_ua = "1.29 MB", script10k = "14.21 ms", is_therapy = true),
+            (name = "Therapy.jl", sub = "Default (batched)", ua1k = "2.33 MB", v8_10k = 4.08, ua10k = 13.45, clr_ua = "1.23 MB", script10k = "14.08 ms", is_therapy = true),
+            (name = "NetWasm UI", sub = "v0.16 · C# Wasm", ua1k = "3.47 MB", v8_10k = 4.60, ua10k = 14.15, clr_ua = "2.46 MB", script10k = "23.32 ms", is_therapy = false),
+            (name = "Leptos 0.7", sub = "Rust linear Wasm", ua1k = "3.19 MB", v8_10k = 9.00, ua10k = 19.73, clr_ua = "1.74 MB", script10k = "56.14 ms", is_therapy = false),
+            (name = "SolidJS 1.9", sub = "Fine-grained JS", ua1k = "3.15 MB", v8_10k = 11.17, ua10k = 20.72, clr_ua = "1.29 MB", script10k = "20.33 ms", is_therapy = false),
+            (name = "Svelte 5.42", sub = "Compiled JS", ua1k = "3.33 MB", v8_10k = 11.53, ua10k = 21.10, clr_ua = "1.45 MB", script10k = "24.79 ms", is_therapy = false),
+            (name = "Vue 3.5", sub = "Virtual DOM JS", ua1k = "4.43 MB", v8_10k = 19.98, ua10k = 29.56, clr_ua = "1.65 MB", script10k = "38.4 ms†", is_therapy = false),
+            (name = "React 19.2", sub = "Hooks VDOM", ua1k = "4.89 MB", v8_10k = 21.81, ua10k = 31.56, clr_ua = "2.68 MB", script10k = "149.89 ms", is_therapy = false),
+        ]
+
+        mem10k_bar_items = [
+            (
+                label = "$(r.name) ($(r.sub))",
+                bar_val = r.ua10k,
+                ratio = r.ua10k / 13.21,
+                display = "$(fmt2(r.ua10k)) MB",
+                is_therapy = r.is_therapy,
+            )
+            for r in mem10k_rows
+        ]
+
+        # ── Dataset 3: SSR + Multi-Island Scaling (Chrome 158, n = 15 cold loads)
+        # Source: benchmarks/results/ssr_islands.json
         ssr_bar_items = [
             (
-                label = "Therapy.jl (external .wasm)",
-                bar_val = 2.63,
+                label = "Therapy.jl v0.5.0 (1 island)",
+                bar_val = 3.25,
                 ratio = 1.0,
-                display = "2.63 KB (1.0x)",
+                display = "3.25 KB (1.0x)",
                 is_therapy = true,
             ),
             (
-                label = "Astro 5 + Preact",
-                bar_val = 9.44,
-                ratio = 9.44 / 2.63,
-                display = "9.44 KB (3.6x)",
+                label = "Therapy.jl v0.5.0 (10 shared instances)",
+                bar_val = 3.31,
+                ratio = 3.31 / 3.25,
+                display = "3.31 KB (1.0x)",
+                is_therapy = true,
+            ),
+            (
+                label = "Astro 5 + Preact (1 island)",
+                bar_val = 9.56,
+                ratio = 9.56 / 3.25,
+                display = "9.56 KB (2.9x)",
                 is_therapy = false,
             ),
             (
-                label = "Astro 5 + SolidJS",
+                label = "Astro 5 + SolidJS (1 island)",
                 bar_val = 10.09,
-                ratio = 10.09 / 2.63,
-                display = "10.09 KB (3.8x)",
+                ratio = 10.09 / 3.25,
+                display = "10.09 KB (3.1x)",
                 is_therapy = false,
             ),
             (
-                label = "Astro 5 + Svelte 5",
-                bar_val = 15.43,
-                ratio = 15.43 / 2.63,
-                display = "15.43 KB (5.9x)",
+                label = "Astro 5 + Svelte 5 (1 island)",
+                bar_val = 15.46,
+                ratio = 15.46 / 3.25,
+                display = "15.46 KB (4.8x)",
                 is_therapy = false,
             ),
             (
                 label = "Qwik 1.12 (incl. prefetched runtime*)",
-                bar_val = 23.87,
-                ratio = 23.87 / 2.63,
-                display = "23.87 KB (9.1x)",
+                bar_val = 23.92,
+                ratio = 23.92 / 3.25,
+                display = "23.92 KB (7.4x)",
                 is_therapy = false,
             ),
+        ]
+
+        ssr_scaling_rows = [
+            (name = "Therapy.jl v0.5.0", sub = "Distinct @islands", n1 = 3.25, n3 = 6.32, n5 = 9.36, n10 = 16.96, delta = "+1.52 KB", ready1 = "19.1 ± 3.7 ms", click1 = "42.3 ± 6.9 ms", is_therapy = true),
+            (name = "Therapy.jl v0.5.0", sub = "Shared @island instances", n1 = 3.25, n3 = 3.27, n5 = 3.28, n10 = 3.31, delta = "+0.01 KB", ready1 = "21.0 ± 2.6 ms", click1 = "42.1 ± 4.0 ms", is_therapy = true),
+            (name = "Astro 5 + Preact", sub = "client:load", n1 = 9.56, n3 = 10.25, n5 = 10.92, n10 = 12.61, delta = "+0.34 KB", ready1 = "22.0 ± 1.4 ms", click1 = "38.9 ± 1.0 ms", is_therapy = false),
+            (name = "Astro 5 + SolidJS", sub = "client:load", n1 = 10.09, n3 = 10.82, n5 = 11.54, n10 = 13.34, delta = "+0.36 KB", ready1 = "21.4 ± 3.5 ms", click1 = "39.8 ± 5.4 ms", is_therapy = false),
+            (name = "Astro 5 + Svelte 5", sub = "client:load", n1 = 15.46, n3 = 16.29, n5 = 17.11, n10 = 19.14, delta = "+0.41 KB", ready1 = "24.6 ± 6.6 ms", click1 = "38.1 ± 2.0 ms", is_therapy = false),
+            (name = "Qwik 1.12", sub = "Resumable SSR*", n1 = 23.92, n3 = 24.03, n5 = 24.13, n10 = 24.36, delta = "+0.05 KB", ready1 = "22.9 ± 2.4 ms", click1 = "106.6 ± 28.8 ms", is_therapy = false),
+        ]
+
+        # ── Dataset 4: Cross-Browser (Chromium 158 V8 + WebKit 26.5 JavaScriptCore)
+        # Source: benchmarks/results/cross_browser.json (n = 10 runs, click -> MessageChannel + sync layout)
+        xb_rows = [
+            (name = "Therapy.jl v0.5.0", is_therapy = true, c1k = "22.65", cRepl = "19.75", cUpd = "2.15", c10k = "215.0", w1k = "55.5", wRepl = "51.5", wUpd = "3.0", w10k = "773.5"),
+            (name = "VanillaJS", is_therapy = false, c1k = "22.50", cRepl = "19.80", cUpd = "2.30", c10k = "208.0", w1k = "52.0", wRepl = "50.0", wUpd = "2.0", w10k = "740.0"),
+            (name = "SolidJS 1.9", is_therapy = false, c1k = "24.00", cRepl = "21.10", cUpd = "2.00", c10k = "227.0", w1k = "53.0", wRepl = "53.0", wUpd = "2.0", w10k = "729.0"),
+            (name = "Svelte 5.42", is_therapy = false, c1k = "27.05", cRepl = "23.55", cUpd = "2.75", c10k = "196.2", w1k = "53.5", wRepl = "60.0", wUpd = "2.0", w10k = "768.0"),
+            (name = "Leptos 0.7 (Rust)", is_therapy = false, c1k = "33.60", cRepl = "29.70", cUpd = "2.55", c10k = "240.7", w1k = "61.0", wRepl = "62.0", wUpd = "3.0", w10k = "803.0"),
         ]
 
         PageWithTOC(
@@ -597,7 +629,7 @@ let BENCH_TOGGLE_JS = """<script data-therapy-rerun>(function(){
                     :class => "space-y-4 scroll-mt-24",
                     P(
                         :class => "tv-eyebrow",
-                        "Benchmarks · Chromium 149 · 15 trials per test",
+                        "Benchmarks · Chrome 158 & WebKit 26.5 · Official krausest PR #2181",
                     ),
                     H1(
                         :class => "tv-display text-4xl sm:text-5xl",
@@ -607,48 +639,61 @@ let BENCH_TOGGLE_JS = """<script data-therapy-rerun>(function(){
                         :class => "tv-lede max-w-3xl",
                         "Therapy.jl sends static HTML immediately for everything on the page and compiles only interactive ",
                         c("@island"),
-                        " widgets from pure Julia to WebAssembly (using WasmGC, the browser's garbage-collected WebAssembly target) so controls wire up in the background. Below are full ",
-                        Strong(:class => "text-[var(--text)]", "15-trial"),
-                        " measurements alongside unmodified builds of VanillaJS, SolidJS, Svelte, Vue, Leptos, React, Astro, and Qwik, plus the exact workloads where other frameworks beat Therapy.jl today.",
+                        " widgets from pure Julia to WebAssembly (WasmGC) so controls wire up in the background. Below are complete measurements from the official ",
+                        A(
+                            :href => pr_url,
+                            :target => "_blank",
+                            :class => "tv-link",
+                            "krausest/js-framework-benchmark (PR #2181)",
+                        ),
+                        " runner on Chrome 158, 10,000-row total browser memory accounting, 1-to-10 multi-island scaling alongside Astro 5 and Qwik 1.12, and cross-browser verification on WebKit 26.5 (Safari), plus the exact workloads where other frameworks beat Therapy.jl today.",
                     ),
                     Div(
                         :class => "grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2",
                         metric_card(
-                            "Keyed Table Speed",
-                            "1.06x",
-                            "Tied with hand-written VanillaJS across 9 table operations while keeping every existing DOM row in place.",
+                            "Official Keyed Speed",
+                            "1.09x",
+                            "Official krausest weighted CPU geomean in Chrome 158 (VanillaJS 1.04x, SolidJS 1.13x, Svelte 1.14x, NetWasm 1.15x, Vue 1.24x, Leptos 1.26x, React 1.41x).",
                         ),
                         metric_card(
-                            "Page + Island Transfer",
-                            "2.63 KB",
-                            "Total gzipped download for 40 static HTML sections plus 1 interactive counter (3.6x smaller than Astro + Preact).",
+                            "Total Browser Memory",
+                            "1.02x",
+                            "Official measureUserAgentSpecificMemory geomean (2.33 MB at 1k rows, 13.34 to 13.45 MB at 10k rows including Blink DOM, matching VanillaJS at 2.31 / 13.21 MB).",
                         ),
                         metric_card(
-                            "10,000-Row Browser Memory",
-                            "3.51 MB",
-                            "Total Chrome V8 heap (both JS and WebAssembly objects): 3.1x smaller than SolidJS and 6.1x smaller than React 19.",
+                            "Single-Island Page Size",
+                            "3.25 KB",
+                            "Total gzipped download for 40 static sections + 1 counter (2.9x smaller than Astro + Preact; flat 3.31 KB for 10 shared instances, crossover at 6 to 7 distinct islands).",
                         ),
                     ),
                 ),
-                # ── Keyed Table Speed ──
+                # ── Official krausest Keyed Table Speed ──
                 Section(
                     :class => sec_cls,
-                    H2(:id => "keyed-reactivity", :class => h2_cls, "Keyed Table Speed"),
+                    H2(:id => "keyed-reactivity", :class => h2_cls, "Official Keyed Table Speed (krausest Chrome 158)"),
                     p(
-                        "How fast can a web framework create, update, highlight, swap, append, and remove rows in a large HTML table? We tested Therapy.jl on Apple Silicon (macOS arm64) against unmodified official ",
+                        "How fast can a web framework create, update, highlight, swap, append, and remove rows in a large HTML table? We submitted ",
+                        c("frameworks/keyed/therapy"),
+                        " to ",
                         A(
-                            :href => "https://github.com/krausest/js-framework-benchmark",
+                            :href => pr_url,
                             :target => "_blank",
                             :class => "tv-link",
-                            "krausest/js-framework-benchmark",
+                            "krausest/js-framework-benchmark (PR #2181)",
                         ),
-                        " builds of VanillaJS, SolidJS 1.9.3, Svelte 5.42.1, Vue 3.5.39, Leptos 0.7.0, and React 19.0.0 on the exact same Chromium 149 browser. Using Chrome DevTools Protocol traces, ",
+                        ", passed upstream ",
+                        c("npm run rebuild-ci keyed/therapy"),
+                        " (smoketest, strict keyed DOM identity ",
+                        c("isKeyed"),
+                        ", and Content Security Policy checks), and ran the unmodified official ",
+                        c("webdriver-ts"),
+                        " runner on Google Chrome 158.0.8127.108 (macOS arm64 Apple Silicon) with official CPU throttling (2x to 4x on fast clicks) and 15 runs per test (25 on row selection). ",
                         Strong(:class => "text-[var(--text)]", "Total Frame"),
-                        " measures the full time from button click to final pixels painted on screen, while ",
+                        " measures button click to painted pixels, while ",
                         Strong(:class => "text-[var(--text)]", "Script / Wasm CPU"),
-                        " isolates only the framework's own JavaScript or WebAssembly execution time. Every cell shows the median plus/minus interquartile range (middle 50% spread across 15 fresh browser tabs) and its multiplier relative to the fastest framework in that row (",
+                        " isolates the framework's own JavaScript or WebAssembly trace slices. Every cell shows median ± IQR and its ratio relative to the fastest framework in that row (",
                         c("1.00x"),
-                        " = fastest; lower is better).",
+                        " = fastest, lower is better).",
                     ),
                     # Controls + 3-stop continuous heatmap legend
                     Div(
@@ -660,7 +705,7 @@ let BENCH_TOGGLE_JS = """<script data-therapy-rerun>(function(){
                                 :type => "button",
                                 Symbol("aria-pressed") => "true",
                                 :class => "tv-pill tv-pill-sm tv-pill-on",
-                                "Total Frame (click to paint)",
+                                "Total Frame (official weighted)",
                             ),
                             Button(
                                 :id => "bench-mode-cpu",
@@ -680,18 +725,18 @@ let BENCH_TOGGLE_JS = """<script data-therapy-rerun>(function(){
                             Span("2.5x+ slower"),
                         ),
                     ),
-                    # Horizontal Bar Summary (switches live with toggle!)
+                    # Horizontal Bar Summary (switches live with toggle)
                     render_bar_block(
                         "bench-bars-frame",
-                        "Geometric Mean Slowdown: Total Frame (click to paint)",
-                        "Lower is faster · 1.00x = fastest across all 9 operations (includes Chrome layout & paint floor)",
+                        "Official Weighted Geometric Mean: Total Frame Duration",
+                        "Lower is faster · Exact krausest webdriver-ts weights & throttling · Chrome 158",
                         frame_bar_items;
                         hidden = false,
                     ),
                     render_bar_block(
                         "bench-bars-cpu",
-                        "Geometric Mean Slowdown: Script / Wasm CPU Only",
-                        "Lower is faster · Isolates pure JS/Wasm framework work (excludes Chrome paint time)",
+                        "Official Weighted Geometric Mean: Script / Wasm CPU Only",
+                        "Lower is faster · Isolates pure JS/Wasm execution from Chrome layout & paint",
                         cpu_bar_items;
                         hidden = true,
                     ),
@@ -746,15 +791,14 @@ let BENCH_TOGGLE_JS = """<script data-therapy-rerun>(function(){
                                     )
                                     for i in 1:9
                                 ]...,
-                                # GeoMean Summary Row
                                 Tr(
                                     Td(
                                         :class =>
                                             "tv-op-col font-sans font-semibold text-[var(--text)] whitespace-nowrap",
-                                        "Geometric Mean",
+                                        "Weighted GeoMean",
                                         Div(
                                             :class => "text-[10px] font-normal tv-muted",
-                                            "Overall slowdown",
+                                            "Official krausest score",
                                         ),
                                     ),
                                     [
@@ -766,35 +810,33 @@ let BENCH_TOGGLE_JS = """<script data-therapy-rerun>(function(){
                                         for fw in frame_fws
                                     ]...,
                                 ),
-                                # Heap Row (10k peak colored continuously)
                                 Tr(
                                     Td(
                                         :class => "tv-op-col font-sans whitespace-nowrap",
                                         Div(
                                             :class => "font-semibold text-[var(--text)]",
-                                            "Memory (MB)",
+                                            "Official Memory (MB)",
                                         ),
                                         Div(
                                             :class => "text-[10px] tv-muted",
-                                            "1k / 10k / after clear",
+                                            "ready / 1k / clear (UA)",
                                         ),
                                     ),
                                     [
                                         heat_ratio_cell(
-                                            fw.heap,
-                                            fw.heap10k / frame_min_heap;
+                                            fw.mem_str,
+                                            fw.mem_geo;
                                             show_ratio = true,
                                         )
                                         for fw in frame_fws
                                     ]...,
                                 ),
-                                # Transfer Row
                                 Tr(
                                     Td(
                                         :class => "tv-op-col font-sans whitespace-nowrap",
                                         Div(
                                             :class => "font-semibold text-[var(--text)]",
-                                            "Bundle (gzip)",
+                                            "Compressed Size",
                                         ),
                                         Div(
                                             :class => "text-[10px] tv-muted",
@@ -806,6 +848,27 @@ let BENCH_TOGGLE_JS = """<script data-therapy-rerun>(function(){
                                             :class =>
                                                 "text-right whitespace-nowrap tv-body",
                                             fw.transfer,
+                                        )
+                                        for fw in frame_fws
+                                    ]...,
+                                ),
+                                Tr(
+                                    Td(
+                                        :class => "tv-op-col font-sans whitespace-nowrap",
+                                        Div(
+                                            :class => "font-semibold text-[var(--text)]",
+                                            "First Paint",
+                                        ),
+                                        Div(
+                                            :class => "text-[10px] tv-muted",
+                                            "Cold startup (ms)",
+                                        ),
+                                    ),
+                                    [
+                                        Td(
+                                            :class =>
+                                                "text-right whitespace-nowrap tv-body",
+                                            fw.fp,
                                         )
                                         for fw in frame_fws
                                     ]...,
@@ -858,7 +921,7 @@ let BENCH_TOGGLE_JS = """<script data-therapy-rerun>(function(){
                                                 fw.ops[i][1],
                                                 fw.ops[i][2],
                                                 cpu_mins[i];
-                                                digits = 2,
+                                                digits = 1,
                                             )
                                             for fw in cpu_fws
                                         ]...,
@@ -872,7 +935,7 @@ let BENCH_TOGGLE_JS = """<script data-therapy-rerun>(function(){
                                         "Script GeoMean",
                                         Div(
                                             :class => "text-[10px] font-normal tv-muted",
-                                            "Pure CPU slowdown",
+                                            "Official weighted CPU",
                                         ),
                                     ),
                                     [
@@ -890,7 +953,7 @@ let BENCH_TOGGLE_JS = """<script data-therapy-rerun>(function(){
                     Details(
                         :class => "tv-note",
                         Summary(
-                            "How we keep the benchmark fair: strict row identity and memory accounting",
+                            "How official krausest compliance works: keyed DOM identity, CSP, and Wasm notes",
                         ),
                         Div(
                             :class => "tv-note-body space-y-2.5 text-sm tv-body",
@@ -901,78 +964,136 @@ let BENCH_TOGGLE_JS = """<script data-therapy-rerun>(function(){
                                 ),
                                 "In a keyed list, each data item owns a specific browser ",
                                 c("<tr>"),
-                                " row element. Swapping two rows must physically move those existing ",
+                                " element. Swapping two rows must move those existing ",
                                 c("<tr>"),
                                 " nodes rather than overwriting text in place, updating every 10th label must leave untouched rows alone, and replacing 1,000 rows with new IDs must allocate fresh ",
                                 c("<tr>"),
-                                " elements. Therapy.jl uses longest increasing subsequence diffing in WebAssembly to keep existing DOM rows in place with minimal moves, and every row label is a freshly allocated runtime Julia ",
-                                c("String"),
-                                " (no static lookup table).",
-                            ),
-                            P(
-                                Strong(
-                                    :class => "text-[var(--text)]",
-                                    "Per-row vs batched creation: ",
-                                ),
-                                "Both paths are shown side by side. The general ",
-                                c("Per-row"),
-                                " build inserts rows one at a time with zero batch packing (1.06x total frame / 1.08x script CPU), while the ",
-                                c("Batched"),
-                                " build packs newly inserted rows into a single string call for 10,000-row inserts. Most of the speed comes from cloning a pre-parsed HTML ",
-                                c("<template>"),
-                                " element, running zero-allocation diffing in WasmGC, and highlighting only the old and new selected rows in O(1) time via ",
-                                c("create_selector"),
-                                ". On ",
-                                c("WasmTarget.jl"),
-                                ", ",
-                                c("opt_level = :O3"),
-                                " is supported directly in ",
-                                c("compile_island"),
+                                " elements. Therapy.jl passed upstream ",
+                                c("isKeyed"),
                                 " and ",
-                                c("to_js_string"),
-                                " reuses a cached UTF-16 buffer, bringing warmed ",
-                                c("Per-row · -Os"),
-                                " CPU to 1.57 ms (1k) / 15.23 ms (10k) and ",
-                                c("Batched · -O3"),
-                                " to 1.58 ms (1k) / 15.33 ms (10k).",
+                                c("checkCSP"),
+                                " in PR #2181, and declares issue ",
+                                c("#1139"),
+                                " (pre-built ",
+                                c(".wasm"),
+                                " artifact shipped in ",
+                                c("bundled-dist/"),
+                                ", matching Leptos and NetWasm UI).",
                             ),
                             P(
                                 Strong(
                                     :class => "text-[var(--text)]",
-                                    "*Memory accounting note: ",
+                                    "How Therapy.jl compares with NetWasm UI and Leptos: ",
                                 ),
-                                "Because WasmGC objects live directly on Chrome's V8 garbage-collected heap, Chrome's ",
-                                c("JSHeapUsedSize"),
-                                " metric includes both JavaScript and WebAssembly memory for Therapy.jl (3.51 MB at 10,000 rows, dropping back to 2.08 MB on clear). For Leptos (which stores Rust data in a separate linear WebAssembly memory buffer), 8.83 MB counts only the JS ",
-                                c("wasm-bindgen"),
-                                " handles and excludes Rust's linear heap.",
+                                "We included two other compiled WebAssembly frameworks from upstream ",
+                                c("krausest"),
+                                ": ",
+                                Strong(:class => "text-[var(--text)]", "NetWasm UI 0.16"),
+                                " (C# compiled to WebAssembly) and ",
+                                Strong(:class => "text-[var(--text)]", "Leptos 0.7"),
+                                " (Rust compiled to linear-memory WebAssembly). Therapy.jl finished ahead of both on weighted CPU speed (1.09x compared with 1.15x and 1.26x), official memory (1.02x compared with 1.87x and 1.24x), compressed bundle size (10.9 KB compared with 119.1 KB and 48.8 KB), and first paint (76.7 ms compared with 468.1 ms and 249.5 ms). Leptos 0.7 did win single-row selection (4.7 ms compared with 9.0 ms), and SolidJS and Svelte 5 both beat Therapy.jl on compressed size and first paint.",
                             ),
                         ),
                     ),
                 ),
-                # ── Page Size & Startup (SSR + Islands) ──
+                # ── 10k Total Browser Memory & Ablation ──
+                Section(
+                    :class => sec_cls,
+                    H2(
+                        :id => "memory-ablation",
+                        :class => h2_cls,
+                        "10,000-Row Total Browser Memory & Per-Row Ablation",
+                    ),
+                    p(
+                        "Chrome's V8 heap counter (",
+                        c("JSHeapUsedSize"),
+                        ") counts JavaScript objects and WasmGC structs, but leaves out Blink's shared DOM layer and Rust's separate linear WebAssembly memory. To compare all frameworks on one apples-to-apples scale at 10,000 rows, we measured Chrome's cross-origin-isolated ",
+                        c("performance.measureUserAgentSpecificMemory()"),
+                        " (the exact same API used by official ",
+                        c("krausest"),
+                        ") alongside ",
+                        c("JSHeapUsedSize"),
+                        " in Chrome 158. At 10,000 rows, Blink's DOM layer adds ~9.4 to 9.6 MB equally for every framework, and Therapy.jl's total browser memory (",
+                        Strong(:class => "text-[var(--text)]", "13.34 to 13.45 MB"),
+                        ") stays right next to VanillaJS (13.21 MB) while saving 32% compared with Leptos (19.73 MB), 35% to 36% compared with SolidJS (20.72 MB) and Svelte 5 (21.10 MB), and 55% to 57% compared with Vue 3 (29.56 MB) and React 19 (31.56 MB). Both the default batched build and the general ",
+                        c("--no-batch"),
+                        " per-row build perform nearly identically.",
+                    ),
+                    render_bar_block(
+                        "bench-bars-mem10k",
+                        "Total Browser Memory at 10,000 Rows (measureUserAgentSpecificMemory, MB)",
+                        "Lower is better · Captures V8 JS + WasmGC + Blink DOM + Rust/C# linear Wasm memory together",
+                        mem10k_bar_items;
+                        hidden = false,
+                    ),
+                    Div(
+                        :class => "tv-table-wrap",
+                        Table(
+                            :class => "tv-table tv-bench-table text-xs font-mono",
+                            Thead(Tr(
+                                Th(:class => "font-sans", "Framework"),
+                                Th(:class => "text-right", "1k Total UA"),
+                                Th(:class => "text-right", "10k V8 Heap"),
+                                Th(:class => "text-right", "10k Total UA"),
+                                Th(:class => "text-right", "Clear Total UA"),
+                                Th(:class => "text-right", "10k Script CPU"),
+                            )),
+                            Tbody(
+                                [
+                                    Tr(
+                                        :class => r.is_therapy ? "tv-row-highlight" : "",
+                                        Td(
+                                            :class => "font-sans whitespace-nowrap",
+                                            Div(
+                                                :class =>
+                                                    r.is_therapy ?
+                                                        "font-semibold text-[var(--text)]" :
+                                                        "font-medium text-[var(--text)]",
+                                                r.name,
+                                            ),
+                                            Div(:class => "text-[10px] tv-muted", r.sub),
+                                        ),
+                                        Td(:class => "text-right whitespace-nowrap", r.ua1k),
+                                        heat_ratio_cell("$(fmt2(r.v8_10k)) MB", r.v8_10k / 3.73; show_ratio = false),
+                                        heat_ratio_cell("$(fmt2(r.ua10k)) MB", r.ua10k / 13.21; show_ratio = true),
+                                        Td(:class => "text-right whitespace-nowrap", r.clr_ua),
+                                        Td(:class => "text-right whitespace-nowrap", r.script10k),
+                                    )
+                                    for r in mem10k_rows
+                                ]...,
+                            ),
+                        ),
+                    ),
+                    P(
+                        :class => "text-xs tv-muted leading-relaxed",
+                        "Notes: 1k Total UA values come from official krausest Chrome 158 runs (*Therapy --no-batch matched default 1k V8 heap at 2.05 MB). 10k V8 Heap, 10k Total UA, and Clear Total UA come from ",
+                        c("benchmarks/run_keyed_cdp.mjs"),
+                        " in Chrome 158. †Vue 3 schedules 10k DOM work asynchronously across microtasks, so Vue's 10k Script CPU column reports the official krausest trace value (38.4 ms).",
+                    ),
+                ),
+                # ── Page Size & Multi-Island Scaling (SSR + Islands) ──
                 Section(
                     :class => sec_cls,
                     H2(
                         :id => "ssr-islands",
                         :class => h2_cls,
-                        "Page Size & Startup (SSR + Islands)",
+                        "Page Size & Multi-Island Scaling (1 to 10 Islands)",
                     ),
                     p(
-                        "Server-side rendering (SSR) sends readable HTML right away so visitors see the page immediately, while interactive islands wire up their click handlers in the background (a step called hydration). Here every framework serves the exact same page: 40 static ",
-                        c("<article>"),
-                        " sections (~136 DOM nodes) plus 1 interactive Counter widget, built with each framework's official production toolchain across 15 cold, empty-cache loads (",
+                        "Server-side rendering sends readable HTML right away while interactive islands wire up click handlers in the background. A single counter island favors Therapy.jl, while pages with many separate widgets favor frameworks that share one JavaScript runtime. To measure the exact crossover point, we built identical 40-section static pages (",
                         c("Cache-Control: no-store"),
-                        "). ",
-                        Strong(:class => "text-[var(--text)]", "First Paint (FCP)"),
-                        " is when text first appears; ",
-                        Strong(:class => "text-[var(--text)]", "Interactive"),
-                        " is when the counter finishes loading and binds its click handler.",
+                        ", 15 uncached Chrome 158 loads) with ",
+                        Strong(:class => "text-[var(--text)]", "1, 3, 5, and 10 distinct counter islands"),
+                        ", plus a page with ",
+                        Strong(:class => "text-[var(--text)]", "10 reused instances"),
+                        " of one Therapy.jl ",
+                        c("@island"),
+                        ".",
                     ),
                     render_bar_block(
                         "bench-bars-ssr",
-                        "Total Gzipped Page Payload (HTML + JS + Wasm)",
-                        "Lower is smaller · 40 static sections + 1 interactive Counter island",
+                        "Total Gzipped Page Payload: 40 Static Sections + 1 Counter (plus 10 Shared)",
+                        "Lower is smaller · Chrome 158 cold loads (n = 15) · benchmarks/results/ssr_islands.json",
                         ssr_bar_items;
                         hidden = false,
                     ),
@@ -981,182 +1102,131 @@ let BENCH_TOGGLE_JS = """<script data-therapy-rerun>(function(){
                         Table(
                             :class => "tv-table tv-bench-table text-xs font-mono",
                             Thead(Tr(
-                                Th(:class => "font-sans", "Framework & Strategy"),
-                                Th(:class => "text-right", "HTML (gz)"),
-                                Th(:class => "text-right", "JS + Wasm (gz)"),
-                                Th(:class => "text-right", "Total Page (gz)"),
-                                Th(:class => "text-right", "First Paint"),
-                                Th(:class => "text-right", "Interactive"),
+                                Th(:class => "font-sans", "Framework & Mode"),
+                                Th(:class => "text-right", "1 Island"),
+                                Th(:class => "text-right", "3 Islands"),
+                                Th(:class => "text-right", "5 Islands"),
+                                Th(:class => "text-right", "10 Islands"),
+                                Th(:class => "text-right", "Per Added"),
+                                Th(:class => "text-right", "1-Island Ready"),
                                 Th(:class => "text-right", "1st Click"),
                             )),
                             Tbody(
-                                Tr(
-                                    :class => "tv-row-highlight",
-                                    Td(
-                                        :class => "font-sans whitespace-nowrap",
-                                        Div(
-                                            :class => "font-semibold text-[var(--text)]",
-                                            "Therapy.jl",
+                                [
+                                    Tr(
+                                        :class => r.is_therapy ? "tv-row-highlight" : "",
+                                        Td(
+                                            :class => "font-sans whitespace-nowrap",
+                                            Div(
+                                                :class =>
+                                                    r.is_therapy ?
+                                                        "font-semibold text-[var(--text)]" :
+                                                        "font-medium text-[var(--text)]",
+                                                r.name,
+                                            ),
+                                            Div(:class => "text-[10px] tv-muted", r.sub),
                                         ),
-                                        Div(
-                                            :class => "text-[10px] tv-muted",
-                                            "external .wasm · eager",
-                                        ),
-                                    ),
-                                    Td(:class => "text-right whitespace-nowrap", "0.79 KB"),
-                                    heat_ratio_cell("1.83 KB", 1.0; show_ratio = true),
-                                    heat_ratio_cell("2.63 KB", 1.0; show_ratio = true),
-                                    heat_ratio_cell(
-                                        "68 ms",
-                                        68.0 / 64.0;
-                                        show_ratio = false,
-                                    ),
-                                    heat_cell(58.8, 4.1, 58.2; digits = 1),
-                                    heat_cell(17.7, 1.4, 15.6; digits = 1),
-                                ),
-                                Tr(
-                                    Td(
-                                        :class => "font-sans whitespace-nowrap",
-                                        Div(
-                                            :class => "font-medium text-[var(--text)]",
-                                            "Astro 5 + Preact",
-                                        ),
-                                        Div(
-                                            :class => "text-[10px] tv-muted",
-                                            "client:load",
-                                        ),
-                                    ),
-                                    Td(:class => "text-right whitespace-nowrap", "2.31 KB"),
-                                    heat_ratio_cell(
-                                        "7.13 KB",
-                                        7.13 / 1.83;
-                                        show_ratio = true,
-                                    ),
-                                    heat_ratio_cell(
-                                        "9.44 KB",
-                                        9.44 / 2.63;
-                                        show_ratio = true,
-                                    ),
-                                    heat_ratio_cell(
-                                        "72 ms",
-                                        72.0 / 64.0;
-                                        show_ratio = false,
-                                    ),
-                                    heat_cell(63.3, 4.8, 58.2; digits = 1),
-                                    heat_cell(19.2, 2.1, 15.6; digits = 1),
-                                ),
-                                Tr(
-                                    Td(
-                                        :class => "font-sans whitespace-nowrap",
-                                        Div(
-                                            :class => "font-medium text-[var(--text)]",
-                                            "Astro 5 + SolidJS",
-                                        ),
-                                        Div(
-                                            :class => "text-[10px] tv-muted",
-                                            "client:load",
-                                        ),
-                                    ),
-                                    Td(:class => "text-right whitespace-nowrap", "2.51 KB"),
-                                    heat_ratio_cell(
-                                        "7.58 KB",
-                                        7.58 / 1.83;
-                                        show_ratio = true,
-                                    ),
-                                    heat_ratio_cell(
-                                        "10.09 KB",
-                                        10.09 / 2.63;
-                                        show_ratio = true,
-                                    ),
-                                    heat_ratio_cell(
-                                        "68 ms",
-                                        68.0 / 64.0;
-                                        show_ratio = false,
-                                    ),
-                                    heat_cell(60.7, 3.5, 58.2; digits = 1),
-                                    heat_cell(21.5, 2.4, 15.6; digits = 1),
-                                ),
-                                Tr(
-                                    Td(
-                                        :class => "font-sans whitespace-nowrap",
-                                        Div(
-                                            :class => "font-medium text-[var(--text)]",
-                                            "Astro 5 + Svelte 5",
-                                        ),
-                                        Div(
-                                            :class => "text-[10px] tv-muted",
-                                            "client:load",
-                                        ),
-                                    ),
-                                    Td(:class => "text-right whitespace-nowrap", "2.32 KB"),
-                                    heat_ratio_cell(
-                                        "13.11 KB",
-                                        13.11 / 1.83;
-                                        show_ratio = true,
-                                    ),
-                                    heat_ratio_cell(
-                                        "15.43 KB",
-                                        15.43 / 2.63;
-                                        show_ratio = true,
-                                    ),
-                                    heat_ratio_cell("64 ms", 1.0; show_ratio = false),
-                                    heat_cell(58.2, 3.8, 58.2; digits = 1),
-                                    heat_cell(15.6, 1.9, 15.6; digits = 1),
-                                ),
-                                Tr(
-                                    Td(
-                                        :class => "font-sans whitespace-nowrap",
-                                        Div(
-                                            :class => "font-medium text-[var(--text)]",
-                                            "Qwik 1.12",
-                                        ),
-                                        Div(
-                                            :class => "text-[10px] tv-muted",
-                                            "Resumable SSR",
-                                        ),
-                                    ),
-                                    Td(:class => "text-right whitespace-nowrap", "1.50 KB"),
-                                    heat_ratio_cell(
-                                        "22.38 KB*",
-                                        22.38 / 1.83;
-                                        show_ratio = true,
-                                    ),
-                                    heat_ratio_cell(
-                                        "23.87 KB*",
-                                        23.87 / 2.63;
-                                        show_ratio = true,
-                                    ),
-                                    heat_ratio_cell(
-                                        "72 ms",
-                                        72.0 / 64.0;
-                                        show_ratio = false,
-                                    ),
-                                    heat_cell(64.9, 4.2, 58.2; digits = 1),
-                                    heat_cell(28.7, 3.1, 15.6; digits = 1),
-                                ),
+                                        heat_ratio_cell("$(fmt2(r.n1)) KB", r.n1 / 3.25; show_ratio = false),
+                                        heat_ratio_cell("$(fmt2(r.n3)) KB", r.n3 / 3.27; show_ratio = false),
+                                        heat_ratio_cell("$(fmt2(r.n5)) KB", r.n5 / 3.28; show_ratio = false),
+                                        heat_ratio_cell("$(fmt2(r.n10)) KB", r.n10 / 3.31; show_ratio = false),
+                                        Td(:class => "text-right whitespace-nowrap tv-body", r.delta),
+                                        Td(:class => "text-right whitespace-nowrap tv-body", r.ready1),
+                                        Td(:class => "text-right whitespace-nowrap tv-body", r.click1),
+                                    )
+                                    for r in ssr_scaling_rows
+                                ]...,
                             ),
                         ),
                     ),
                     Details(
                         :class => "tv-note",
                         Summary(
-                            "Context on Qwik resumability and Astro multi-island sharing",
+                            "Exact multi-island crossover, v0.5.0 shared runtime, and Qwik resumability",
                         ),
                         Div(
                             :class => "tv-note-body space-y-2.5 text-sm tv-body",
                             P(
-                                Strong(:class => "text-[var(--text)]", "Qwik 1.12: "),
-                                "Qwik avoids running setup code on page load by serializing listener state into HTML and running only a tiny ~1.5 KB inline loader until the user clicks. Its default production build prefetches the core runtime (18.74 KB gzipped) in the background so the first click stays responsive. On very large pages with dozens of unclicked widgets, resumability avoids startup work completely.",
+                                Strong(:class => "text-[var(--text)]", "Measured crossover (6 to 7 distinct islands): "),
+                                "In Therapy.jl v0.5.0, the 1-island page totals 3.25 KB gzipped (0.79 KB HTML + 0.97 KB shared runtime + 0.96 KB island loader + 0.53 KB ",
+                                c(".wasm"),
+                                "). Each additional ",
+                                Strong(:class => "text-[var(--text)]", "distinct"),
+                                " island adds ~1.52 KB gzipped (0.96 KB loader + 0.53 KB ",
+                                c(".wasm"),
+                                "), whereas Astro 5 adds only ~0.34 to 0.36 KB per island on Preact or SolidJS. As a result, Astro + Preact and Astro + SolidJS become smaller than Therapy.jl between 6 and 7 distinct islands (12.61 and 13.34 KB compared with 16.96 KB at 10 distinct islands). Therapy.jl stays smaller than Astro + Svelte 5 (19.14 KB) and Qwik 1.12 (24.36 KB*) through 10 distinct islands.",
                             ),
                             P(
-                                Strong(:class => "text-[var(--text)]", "Astro 5: "),
-                                "For a single island, Therapy.jl's 0.53 KB gzipped ",
-                                c(".wasm"),
-                                " gives a 3.6x to 5.9x smaller total download than Astro + Preact, Solid, or Svelte. On pages with 10+ distinct islands, Astro shares one JavaScript runtime across every island, whereas Therapy.jl currently emits a standalone ",
-                                c(".wasm"),
-                                " file for each ",
+                                Strong(:class => "text-[var(--text)]", "Reused islands stay flat: "),
+                                "When a page mounts 10 independent instances of the same ",
                                 c("@island"),
-                                ".",
+                                " component (such as repeated buttons or cards), Therapy.jl downloads the ",
+                                c(".wasm"),
+                                " and loader once and keeps total page size flat at 3.31 KB gzipped.",
+                            ),
+                            P(
+                                Strong(:class => "text-[var(--text)]", "Qwik 1.12 resumability: "),
+                                "Qwik skips startup work by serializing listener state into HTML (1.49 KB at 1 island) and prefetching its 22.43 KB core runtime in the background. Total transfer rises by only 0.05 KB per added island (23.92 to 24.36 KB*), though cold first-click latency was 106.6 to 131.2 ms in our uncached localhost run.",
+                            ),
+                        ),
+                    ),
+                ),
+                # ── Cross-Browser Verification ──
+                Section(
+                    :class => sec_cls,
+                    H2(
+                        :id => "cross-browser",
+                        :class => h2_cls,
+                        "Cross-Browser WasmGC Verification (Chrome & WebKit / Safari)",
+                    ),
+                    p(
+                        "To test beyond V8, we ran the keyed table suite across both ",
+                        Strong(:class => "text-[var(--text)]", "Chromium 158 (V8)"),
+                        " and ",
+                        Strong(:class => "text-[var(--text)]", "WebKit 26.5 (Safari / JavaScriptCore)"),
+                        " using an identical in-page timer (click through microtask flush and synchronous layout, 10 runs after 2 warmups, zero Playwright polling overhead). Therapy.jl v0.5.0 compiled and passed strict keyed ",
+                        c("<tr>"),
+                        " DOM identity checks natively on both engines. On WebKit 26.5, Therapy.jl stayed right in the leading cluster alongside VanillaJS, SolidJS, and Svelte 5, beating Leptos on 1k create, 1k replace, 10k create, and clear, while VanillaJS and SolidJS edged slightly ahead on 10k create (740 and 729 ms compared with 773.5 ms). Headless Firefox could not launch inside our sandboxed macOS automation runner, so Firefox timing remains untested here and can be run locally with ",
+                        c("benchmarks/run_cross_browser.mjs"),
+                        ".",
+                    ),
+                    Div(
+                        :class => "tv-table-wrap",
+                        Table(
+                            :class => "tv-table tv-bench-table text-xs font-mono",
+                            Thead(Tr(
+                                Th(:class => "font-sans", "Framework (keyed verified)"),
+                                Th(:class => "text-right", "Chrome 1k"),
+                                Th(:class => "text-right", "Chrome Repl"),
+                                Th(:class => "text-right", "Chrome Upd"),
+                                Th(:class => "text-right", "Chrome 10k"),
+                                Th(:class => "text-right", "WebKit 1k"),
+                                Th(:class => "text-right", "WebKit Repl"),
+                                Th(:class => "text-right", "WebKit Upd"),
+                                Th(:class => "text-right", "WebKit 10k"),
+                            )),
+                            Tbody(
+                                [
+                                    Tr(
+                                        :class => r.is_therapy ? "tv-row-highlight" : "",
+                                        Td(
+                                            :class =>
+                                                r.is_therapy ?
+                                                    "font-sans font-semibold text-[var(--text)] whitespace-nowrap" :
+                                                    "font-sans font-medium text-[var(--text)] whitespace-nowrap",
+                                            r.name,
+                                        ),
+                                        Td(:class => "text-right whitespace-nowrap", r.c1k * " ms"),
+                                        Td(:class => "text-right whitespace-nowrap", r.cRepl * " ms"),
+                                        Td(:class => "text-right whitespace-nowrap", r.cUpd * " ms"),
+                                        Td(:class => "text-right whitespace-nowrap", r.c10k * " ms"),
+                                        Td(:class => "text-right whitespace-nowrap", r.w1k * " ms"),
+                                        Td(:class => "text-right whitespace-nowrap", r.wRepl * " ms"),
+                                        Td(:class => "text-right whitespace-nowrap", r.wUpd * " ms"),
+                                        Td(:class => "text-right whitespace-nowrap", r.w10k * " ms"),
+                                    )
+                                    for r in xb_rows
+                                ]...,
                             ),
                         ),
                     ),
@@ -1166,11 +1236,9 @@ let BENCH_TOGGLE_JS = """<script data-therapy-rerun>(function(){
                     :class => sec_cls,
                     H2(:id => "stress-tests", :class => h2_cls, "Adversarial Stress Tests"),
                     p(
-                        "Standard benchmarks only tell part of the story. To avoid cherry-picking favorable tests, we designed four stress workloads specifically to test where WebAssembly string boundaries, binary data encoding, and compile-time static analysis struggle (Chromium 149, ",
+                        "Standard benchmarks only tell part of the story. We designed four targeted stress workloads specifically to test where WebAssembly string boundaries, binary data encoding, and compile-time static analysis struggle (Chromium 149, ",
                         Strong(:class => "text-[var(--text)]", "15 trials"),
-                        ", refreshed on ",
-                        c("Therapy.jl + WasmTarget.jl"),
-                        ").",
+                        ", medians).",
                     ),
                     Div(
                         :class => "tv-table-wrap",
@@ -1213,7 +1281,7 @@ let BENCH_TOGGLE_JS = """<script data-therapy-rerun>(function(){
                                     ),
                                     Td("8.07 / 7.83 ms total"),
                                     Td(
-                                        "Both VanillaJS and SolidJS finish slightly faster when nearly every row (940 to 999 DOM nodes) must be repositioned in a single frame.",
+                                        "Both VanillaJS and SolidJS finish slightly faster when nearly every row (940 to 999 DOM nodes) moves in a single frame.",
                                     ),
                                 ),
                                 Tr(
@@ -1226,7 +1294,7 @@ let BENCH_TOGGLE_JS = """<script data-therapy-rerun>(function(){
                                         "Growable bitset lifts the old 64-effect cap (65- and 130-effect islands pass); runtime loops unsupported",
                                     ),
                                     Td(
-                                        "Therapy.jl tracks dirty effects with a growable multi-word bitset so large static islands (Cap65Island, Cap130Island) compile cleanly, but SolidJS wins whenever signals must be created dynamically inside runtime loops.",
+                                        "Therapy.jl tracks dirty effects with a growable multi-word bitset so large static islands (Cap65Island, Cap130Island) compile cleanly, while SolidJS wins whenever signals must be created dynamically inside runtime loops.",
                                     ),
                                 ),
                                 Tr(
@@ -1245,7 +1313,7 @@ let BENCH_TOGGLE_JS = """<script data-therapy-rerun>(function(){
                                         "(256.4 KB raw .wasm), 50.4 ms ready",
                                     ),
                                     Td(
-                                        "WasmTarget stores constant numeric arrays in passive binary data segments (array.new_data) instead of initialization instructions, shrinking raw .wasm by 54% and speeding cold startup 2.8x (from 317.1 KB gz, 143.2 ms). Therapy.jl now transfers 12.5% less gzipped data than Pure JS and starts within 3 ms.",
+                                        "WasmTarget stores constant numeric arrays in passive binary data segments (array.new_data) instead of initialization instructions, transferring 12.5% less compressed data than inline JavaScript numbers while starting 3.3 ms slower.",
                                     ),
                                 ),
                             ),
@@ -1269,6 +1337,34 @@ let BENCH_TOGGLE_JS = """<script data-therapy-rerun>(function(){
                             :class => "tv-stage p-5 space-y-2",
                             H3(
                                 :class => "text-base font-semibold text-[var(--text)]",
+                                "7+ Distinct Islands on One Page",
+                            ),
+                            P(
+                                :class => "text-sm tv-body m-0",
+                                Strong(:class => "text-[var(--text)]", "Astro 5 with Preact or SolidJS"),
+                                " crosses below Therapy.jl in total download size between 6 and 7 distinct islands (12.61 and 13.34 KB compared with 16.96 KB at 10 distinct islands) because Astro shares one JavaScript runtime across every island, whereas Therapy.jl currently ships a separate ",
+                                c(".wasm"),
+                                " file and loader per distinct ",
+                                c("@island"),
+                                ".",
+                            ),
+                        ),
+                        Div(
+                            :class => "tv-stage p-5 space-y-2",
+                            H3(
+                                :class => "text-base font-semibold text-[var(--text)]",
+                                "Table Bundle Size & First Paint",
+                            ),
+                            P(
+                                :class => "text-sm tv-body m-0",
+                                Strong(:class => "text-[var(--text)]", "VanillaJS, SolidJS, and Svelte 5"),
+                                " all ship smaller bundles for the 10,000-row table (2.5, 4.5, and 9.7 KB compressed compared with 10.9 KB for Therapy.jl) and paint faster on cold startup (38.3 to 49.1 ms compared with 76.7 ms). Ahead-of-time Julia compilation also takes seconds per complex island.",
+                            ),
+                        ),
+                        Div(
+                            :class => "tv-stage p-5 space-y-2",
+                            H3(
+                                :class => "text-base font-semibold text-[var(--text)]",
                                 "Dynamic Runtime Reactive Graphs",
                             ),
                             P(
@@ -1285,7 +1381,7 @@ let BENCH_TOGGLE_JS = """<script data-therapy-rerun>(function(){
                             :class => "tv-stage p-5 space-y-2",
                             H3(
                                 :class => "text-base font-semibold text-[var(--text)]",
-                                "Full-List Shuffles & Pure-JS String Loops",
+                                "Full-List Shuffles & WebKit 10k Edge",
                             ),
                             P(
                                 :class => "text-sm tv-body m-0",
@@ -1293,36 +1389,9 @@ let BENCH_TOGGLE_JS = """<script data-therapy-rerun>(function(){
                                     :class => "text-[var(--text)]",
                                     "VanillaJS and SolidJS",
                                 ),
-                                " stay slightly ahead when shuffling 1,000 existing DOM nodes in a single frame (7.52 ms vs 8.07 ms) and avoid UTF-8 to UTF-16 boundary conversion entirely on JS-native string workloads, even after WasmTarget narrowed the UTF-8 CPU gap to 4%.",
-                            ),
-                        ),
-                        Div(
-                            :class => "tv-stage p-5 space-y-2",
-                            H3(
-                                :class => "text-base font-semibold text-[var(--text)]",
-                                "Ahead-of-Time Compile Time & Table Bundle Floor",
-                            ),
-                            P(
-                                :class => "text-sm tv-body m-0",
-                                "Compiling a complex ",
-                                c("@island"),
-                                " from Julia to optimized WasmGC takes seconds at build time (compared to sub-second JS bundlers), and complex islands carry a ~11 KB gzipped WasmGC baseline compared to ~3 KB for hand-written VanillaJS or ~5 KB for SolidJS.",
-                            ),
-                        ),
-                        Div(
-                            :class => "tv-stage p-5 space-y-2",
-                            H3(
-                                :class => "text-base font-semibold text-[var(--text)]",
-                                "Multi-Island JS Sharing & Zero-Exec Resumability",
-                            ),
-                            P(
-                                :class => "text-sm tv-body m-0",
-                                Strong(:class => "text-[var(--text)]", "Astro 5"),
-                                " shares a single JS framework runtime across 10+ islands on one page, and ",
-                                Strong(:class => "text-[var(--text)]", "Qwik"),
-                                " skips running startup code on load for huge pages full of unclicked widgets. Therapy.jl currently ships one standalone ",
-                                c(".wasm"),
-                                " module per island.",
+                                " stay slightly ahead when shuffling 1,000 existing DOM nodes in one frame (7.52 and 7.87 ms compared with 8.07 ms), edge slightly faster on WebKit 10k row creation (740 and 729 ms compared with 773.5 ms), and work on older browsers without requiring WasmGC and ",
+                                c("wasm:js-string"),
+                                ".",
                             ),
                         ),
                     ),
@@ -1332,19 +1401,27 @@ let BENCH_TOGGLE_JS = """<script data-therapy-rerun>(function(){
                     :class => sec_cls,
                     H2(:id => "reproduce", :class => h2_cls, "Reproduce From Scratch"),
                     p(
-                        "Every benchmark island, keyed DOM compliance verifier, and permanent differential fuzzer lives directly in the Therapy.jl repository so anyone can build, inspect, and verify every number locally:",
+                        "Every benchmark island, official krausest submission, multi-island SSR runner, cross-browser runner, raw JSON output, and permanent differential fuzzer lives directly in public GitHub repositories:",
                     ),
                     CodeBlock(
-                        """# 1. Build the keyed krausest benchmark island (external .wasm + streaming loader)
+                        """# 1. Build the keyed krausest benchmark island (default batched + per-row --no-batch)
 julia --project=. benchmarks/krausest_island.jl
-
-# Optional: build the general per-row variant (no batch packing)
 julia --project=. benchmarks/krausest_island.jl benchmarks/dist/krausest-perrow --no-batch
 
 # 2. Verify all 9 keyed operations and strict <tr> DOM identity in Chromium
 node benchmarks/verify_keyed_compliance.mjs benchmarks/dist/krausest
 
-# 3. Run the permanent differential fuzzer and adversarial island suites
+# 3. Run 10k total browser memory (measureUserAgentSpecificMemory) + ablation
+node benchmarks/run_keyed_cdp.mjs --runs 10 --krausest-dir ../js-framework-benchmark
+
+# 4. Run cross-browser verification (Chromium, WebKit, and Firefox locally)
+node benchmarks/run_cross_browser.mjs --runs 10 --krausest-dir ../js-framework-benchmark
+
+# 5. Run the 1/3/5/10 multi-island SSR scaling benchmark
+julia --project=. benchmarks/ssr/build_therapy_ssr.jl
+node benchmarks/run_ssr_islands.mjs --runs 15
+
+# 6. Run the permanent differential fuzzer and adversarial island suites
 julia --project=. -e 'using Pkg; Pkg.test()'""";
                         lang = "bash",
                     ),
@@ -1390,9 +1467,18 @@ end""";
                     ),
                     Div(
                         :class => "tv-stage p-5 space-y-2.5",
-                        P(:class => "tv-eyebrow m-0", "Source Files on GitHub"),
+                        P(:class => "tv-eyebrow m-0", "Source Files & Raw Results on GitHub"),
                         Ul(
                             :class => "list-disc pl-5 space-y-1.5 text-sm tv-body m-0",
+                            Li(
+                                A(
+                                    :href => pr_url,
+                                    :target => "_blank",
+                                    :class => "tv-link",
+                                    "krausest/js-framework-benchmark PR #2181",
+                                ),
+                                ": official upstream keyed/therapy submission passing rebuild-ci (smoketest, isKeyed, checkCSP).",
+                            ),
                             Li(
                                 A(
                                     :href => "$(gh_base)/benchmarks/README.md",
@@ -1413,13 +1499,35 @@ end""";
                             ),
                             Li(
                                 A(
-                                    :href =>
-                                        "$(gh_base)/benchmarks/verify_keyed_compliance.mjs",
+                                    :href => "$(gh_base)/benchmarks/run_keyed_cdp.mjs",
                                     :target => "_blank",
                                     :class => "tv-link",
-                                    "benchmarks/verify_keyed_compliance.mjs",
+                                    "benchmarks/run_keyed_cdp.mjs",
                                 ),
-                                ": Playwright verifier for all 9 keyed operations and strict DOM row identity.",
+                                ", ",
+                                A(
+                                    :href => "$(gh_base)/benchmarks/run_ssr_islands.mjs",
+                                    :target => "_blank",
+                                    :class => "tv-link",
+                                    "run_ssr_islands.mjs",
+                                ),
+                                ", and ",
+                                A(
+                                    :href => "$(gh_base)/benchmarks/run_cross_browser.mjs",
+                                    :target => "_blank",
+                                    :class => "tv-link",
+                                    "run_cross_browser.mjs",
+                                ),
+                                ": Playwright benchmark harnesses for 10k total browser memory, 1/3/5/10 multi-island SSR scaling, and cross-browser verification.",
+                            ),
+                            Li(
+                                A(
+                                    :href => "$(gh_base)/benchmarks/results",
+                                    :target => "_blank",
+                                    :class => "tv-link",
+                                    "benchmarks/results/",
+                                ),
+                                ": raw JSON outputs for Chrome 158 official krausest, 10k CDP memory, multi-island SSR scaling, and Chromium/WebKit cross-browser runs.",
                             ),
                             Li(
                                 A(
@@ -1428,16 +1536,14 @@ end""";
                                     :class => "tv-link",
                                     "test/test_keyed_for_fuzz.jl",
                                 ),
-                                ": permanent seeded differential fuzzer (480 randomized steps, UTF-8/Emoji strings, and multi-field structs).",
-                            ),
-                            Li(
+                                " & ",
                                 A(
                                     :href => "$(gh_base)/test/test_adversarial_islands.jl",
                                     :target => "_blank",
                                     :class => "tv-link",
                                     "test/test_adversarial_islands.jl",
                                 ),
-                                ": adversarial tests for 65- and 130-effect tracking, mixed static/reactive text, hydration strategies, cached diamond memos, and the preview() server.",
+                                ": permanent seeded differential fuzzer and adversarial island test suites.",
                             ),
                         ),
                     ),

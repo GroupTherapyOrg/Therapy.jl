@@ -1,0 +1,25 @@
+---
+import SvelteCounter1 from '../components/SvelteCounter1.svelte';
+import SvelteCounter2 from '../components/SvelteCounter2.svelte';
+import SvelteCounter3 from '../components/SvelteCounter3.svelte';
+const sections = Array.from({ length: 40 }, (_, i) => ({
+  id: i + 1,
+  title: `Section ${i + 1}: Architecture & Reactivity Notes`,
+  body: `Static server-rendered content block ${i + 1} with zero client-side JavaScript overhead. Islands architecture hydrates only interactive subtrees while leaving static prose untouched.`,
+}));
+---
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8" /><title>Astro 5 + svelte (3 distinct islands)</title></head>
+<body>
+  <header><h1>SSR + Islands Benchmark (3 distinct islands)</h1></header>
+  <main>
+    <section id="interactive-zone">
+      <SvelteCounter1 client:load />
+      <SvelteCounter2 client:load />
+      <SvelteCounter3 client:load />
+    </section>
+    {sections.map((s) => (<article><h2>{s.title}</h2><p>{s.body}</p></article>))}
+  </main>
+</body>
+</html>

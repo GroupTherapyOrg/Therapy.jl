@@ -213,7 +213,7 @@ end
             :class => "jumbotron",
             Div(
                 :class => "row",
-                Div(:class => "col-md-6", H1("Therapy.jl v0.4.0 (Keyed WasmGC)")),
+                Div(:class => "col-md-6", H1("Therapy.jl v0.5.0 (Keyed WasmGC)")),
                 Div(
                     :class => "col-md-6",
                     Div(
@@ -338,12 +338,14 @@ function build_krausest_bench(
     rt_js = Therapy.therapy_wasm_runtime_js()
     write(joinpath(out_dir, "runtime.js"), rt_js)
     write(joinpath(out_dir, "island.js"), compiled.js)
+    ver = pkgversion(Therapy)
     html = """<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8"/>
-  <title>Therapy.jl v0.4.0 (Keyed WasmGC)</title>
+  <title>Therapy.jl v$(ver) (Keyed WasmGC)</title>
   <link href="/css/currentStyle.css" rel="stylesheet"/>
+  <link rel="preload" href="island.wasm" as="fetch" type="application/wasm" crossorigin/>
 </head>
 <body>
 <div id="main">

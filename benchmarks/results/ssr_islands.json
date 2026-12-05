@@ -1,0 +1,1418 @@
+{
+  "meta": {
+    "timestamp": "2026-12-05T04:41:08.366Z",
+    "browser": "Chrome 158.0.8127.108",
+    "runs": 15,
+    "warmups": 2,
+    "platform": "darwin/arm64"
+  },
+  "results": {
+    "therapy-n1": {
+      "id": "therapy-n1",
+      "label": "Therapy.jl v0.5.0 (1 island)",
+      "framework": "therapy",
+      "islands": 1,
+      "distinct": true,
+      "runs": 15,
+      "dom_nodes": 136,
+      "initial_payload": {
+        "html": {
+          "raw": 11914,
+          "gzip": 807,
+          "count": 1
+        },
+        "js": {
+          "raw": 5589,
+          "gzip": 1976,
+          "count": 2
+        },
+        "wasm": {
+          "raw": 1128,
+          "gzip": 545,
+          "count": 1
+        },
+        "client_total": {
+          "raw": 6717,
+          "gzip": 2521
+        },
+        "page_total": {
+          "raw": 18631,
+          "gzip": 3328
+        }
+      },
+      "post_click_payload": {
+        "html": {
+          "raw": 11914,
+          "gzip": 807,
+          "count": 1
+        },
+        "js": {
+          "raw": 5589,
+          "gzip": 1976,
+          "count": 2
+        },
+        "wasm": {
+          "raw": 1128,
+          "gzip": 545,
+          "count": 1
+        },
+        "client_total": {
+          "raw": 6717,
+          "gzip": 2521
+        },
+        "page_total": {
+          "raw": 18631,
+          "gzip": 3328
+        }
+      },
+      "timings": {
+        "fcp_ms": 28,
+        "dcl_ms": 8.2,
+        "ready_ms": 19.13,
+        "ready_iqr_ms": 3.73,
+        "first_click_ms": 42.27,
+        "first_click_iqr_ms": 6.91
+      }
+    },
+    "therapy-n3": {
+      "id": "therapy-n3",
+      "label": "Therapy.jl v0.5.0 (3 distinct)",
+      "framework": "therapy",
+      "islands": 3,
+      "distinct": true,
+      "runs": 15,
+      "dom_nodes": 148,
+      "initial_payload": {
+        "html": {
+          "raw": 12660,
+          "gzip": 880,
+          "count": 1
+        },
+        "js": {
+          "raw": 11103,
+          "gzip": 3958,
+          "count": 4
+        },
+        "wasm": {
+          "raw": 3384,
+          "gzip": 1637,
+          "count": 3
+        },
+        "client_total": {
+          "raw": 14487,
+          "gzip": 5595
+        },
+        "page_total": {
+          "raw": 27147,
+          "gzip": 6475
+        }
+      },
+      "post_click_payload": {
+        "html": {
+          "raw": 12660,
+          "gzip": 880,
+          "count": 1
+        },
+        "js": {
+          "raw": 11103,
+          "gzip": 3958,
+          "count": 4
+        },
+        "wasm": {
+          "raw": 3384,
+          "gzip": 1637,
+          "count": 3
+        },
+        "client_total": {
+          "raw": 14487,
+          "gzip": 5595
+        },
+        "page_total": {
+          "raw": 27147,
+          "gzip": 6475
+        }
+      },
+      "timings": {
+        "fcp_ms": 28,
+        "dcl_ms": 8.8,
+        "ready_ms": 20.96,
+        "ready_iqr_ms": 2.77,
+        "first_click_ms": 42.82,
+        "first_click_iqr_ms": 11.14
+      }
+    },
+    "therapy-n5": {
+      "id": "therapy-n5",
+      "label": "Therapy.jl v0.5.0 (5 distinct)",
+      "framework": "therapy",
+      "islands": 5,
+      "distinct": true,
+      "runs": 15,
+      "dom_nodes": 160,
+      "initial_payload": {
+        "html": {
+          "raw": 13368,
+          "gzip": 918,
+          "count": 1
+        },
+        "js": {
+          "raw": 16583,
+          "gzip": 5937,
+          "count": 6
+        },
+        "wasm": {
+          "raw": 5640,
+          "gzip": 2729,
+          "count": 5
+        },
+        "client_total": {
+          "raw": 22223,
+          "gzip": 8666
+        },
+        "page_total": {
+          "raw": 35591,
+          "gzip": 9584
+        }
+      },
+      "post_click_payload": {
+        "html": {
+          "raw": 13368,
+          "gzip": 918,
+          "count": 1
+        },
+        "js": {
+          "raw": 16583,
+          "gzip": 5937,
+          "count": 6
+        },
+        "wasm": {
+          "raw": 5640,
+          "gzip": 2729,
+          "count": 5
+        },
+        "client_total": {
+          "raw": 22223,
+          "gzip": 8666
+        },
+        "page_total": {
+          "raw": 35591,
+          "gzip": 9584
+        }
+      },
+      "timings": {
+        "fcp_ms": 32,
+        "dcl_ms": 9,
+        "ready_ms": 22.13,
+        "ready_iqr_ms": 2.7,
+        "first_click_ms": 40.67,
+        "first_click_iqr_ms": 4.26
+      }
+    },
+    "therapy-n10": {
+      "id": "therapy-n10",
+      "label": "Therapy.jl v0.5.0 (10 distinct)",
+      "framework": "therapy",
+      "islands": 10,
+      "distinct": true,
+      "runs": 15,
+      "dom_nodes": 190,
+      "initial_payload": {
+        "html": {
+          "raw": 15146,
+          "gzip": 1023,
+          "count": 1
+        },
+        "js": {
+          "raw": 30295,
+          "gzip": 10886,
+          "count": 11
+        },
+        "wasm": {
+          "raw": 11280,
+          "gzip": 5460,
+          "count": 10
+        },
+        "client_total": {
+          "raw": 41575,
+          "gzip": 16346
+        },
+        "page_total": {
+          "raw": 56721,
+          "gzip": 17369
+        }
+      },
+      "post_click_payload": {
+        "html": {
+          "raw": 15146,
+          "gzip": 1023,
+          "count": 1
+        },
+        "js": {
+          "raw": 30295,
+          "gzip": 10886,
+          "count": 11
+        },
+        "wasm": {
+          "raw": 11280,
+          "gzip": 5460,
+          "count": 10
+        },
+        "client_total": {
+          "raw": 41575,
+          "gzip": 16346
+        },
+        "page_total": {
+          "raw": 56721,
+          "gzip": 17369
+        }
+      },
+      "timings": {
+        "fcp_ms": 32,
+        "dcl_ms": 10.3,
+        "ready_ms": 25.07,
+        "ready_iqr_ms": 3.2,
+        "first_click_ms": 40.87,
+        "first_click_iqr_ms": 31.21
+      }
+    },
+    "therapy-n10-shared": {
+      "id": "therapy-n10-shared",
+      "label": "Therapy.jl v0.5.0 (10 shared)",
+      "framework": "therapy",
+      "islands": 10,
+      "distinct": false,
+      "runs": 15,
+      "dom_nodes": 181,
+      "initial_payload": {
+        "html": {
+          "raw": 14701,
+          "gzip": 864,
+          "count": 1
+        },
+        "js": {
+          "raw": 5589,
+          "gzip": 1976,
+          "count": 2
+        },
+        "wasm": {
+          "raw": 1128,
+          "gzip": 545,
+          "count": 1
+        },
+        "client_total": {
+          "raw": 6717,
+          "gzip": 2521
+        },
+        "page_total": {
+          "raw": 21418,
+          "gzip": 3385
+        }
+      },
+      "post_click_payload": {
+        "html": {
+          "raw": 14701,
+          "gzip": 864,
+          "count": 1
+        },
+        "js": {
+          "raw": 5589,
+          "gzip": 1976,
+          "count": 2
+        },
+        "wasm": {
+          "raw": 1128,
+          "gzip": 545,
+          "count": 1
+        },
+        "client_total": {
+          "raw": 6717,
+          "gzip": 2521
+        },
+        "page_total": {
+          "raw": 21418,
+          "gzip": 3385
+        }
+      },
+      "timings": {
+        "fcp_ms": 28,
+        "dcl_ms": 8,
+        "ready_ms": 20.98,
+        "ready_iqr_ms": 2.63,
+        "first_click_ms": 42.07,
+        "first_click_iqr_ms": 3.96
+      }
+    },
+    "qwik-n1": {
+      "id": "qwik-n1",
+      "label": "Qwik 1.12 (1 island)",
+      "framework": "qwik",
+      "islands": 1,
+      "distinct": true,
+      "runs": 15,
+      "dom_nodes": 143,
+      "initial_payload": {
+        "html": {
+          "raw": 12597,
+          "gzip": 1530,
+          "count": 1
+        },
+        "js": {
+          "raw": 54765,
+          "gzip": 22965,
+          "count": 4
+        },
+        "wasm": {
+          "raw": 0,
+          "gzip": 0,
+          "count": 0
+        },
+        "client_total": {
+          "raw": 54765,
+          "gzip": 22965
+        },
+        "page_total": {
+          "raw": 67362,
+          "gzip": 24495
+        }
+      },
+      "post_click_payload": {
+        "html": {
+          "raw": 12597,
+          "gzip": 1530,
+          "count": 1
+        },
+        "js": {
+          "raw": 54765,
+          "gzip": 22965,
+          "count": 4
+        },
+        "wasm": {
+          "raw": 0,
+          "gzip": 0,
+          "count": 0
+        },
+        "client_total": {
+          "raw": 54765,
+          "gzip": 22965
+        },
+        "page_total": {
+          "raw": 67362,
+          "gzip": 24495
+        }
+      },
+      "timings": {
+        "fcp_ms": 28,
+        "dcl_ms": 4.4,
+        "ready_ms": 22.91,
+        "ready_iqr_ms": 2.43,
+        "first_click_ms": 106.64,
+        "first_click_iqr_ms": 28.79
+      }
+    },
+    "qwik-n3": {
+      "id": "qwik-n3",
+      "label": "Qwik 1.12 (3 distinct)",
+      "framework": "qwik",
+      "islands": 3,
+      "distinct": true,
+      "runs": 15,
+      "dom_nodes": 151,
+      "initial_payload": {
+        "html": {
+          "raw": 13458,
+          "gzip": 1633,
+          "count": 1
+        },
+        "js": {
+          "raw": 54783,
+          "gzip": 22977,
+          "count": 4
+        },
+        "wasm": {
+          "raw": 0,
+          "gzip": 0,
+          "count": 0
+        },
+        "client_total": {
+          "raw": 54783,
+          "gzip": 22977
+        },
+        "page_total": {
+          "raw": 68241,
+          "gzip": 24610
+        }
+      },
+      "post_click_payload": {
+        "html": {
+          "raw": 13458,
+          "gzip": 1633,
+          "count": 1
+        },
+        "js": {
+          "raw": 54783,
+          "gzip": 22977,
+          "count": 4
+        },
+        "wasm": {
+          "raw": 0,
+          "gzip": 0,
+          "count": 0
+        },
+        "client_total": {
+          "raw": 54783,
+          "gzip": 22977
+        },
+        "page_total": {
+          "raw": 68241,
+          "gzip": 24610
+        }
+      },
+      "timings": {
+        "fcp_ms": 28,
+        "dcl_ms": 4.3,
+        "ready_ms": 23.9,
+        "ready_iqr_ms": 2.65,
+        "first_click_ms": 131.23,
+        "first_click_iqr_ms": 16.31
+      }
+    },
+    "qwik-n5": {
+      "id": "qwik-n5",
+      "label": "Qwik 1.12 (5 distinct)",
+      "framework": "qwik",
+      "islands": 5,
+      "distinct": true,
+      "runs": 15,
+      "dom_nodes": 159,
+      "initial_payload": {
+        "html": {
+          "raw": 14318,
+          "gzip": 1727,
+          "count": 1
+        },
+        "js": {
+          "raw": 54783,
+          "gzip": 22977,
+          "count": 4
+        },
+        "wasm": {
+          "raw": 0,
+          "gzip": 0,
+          "count": 0
+        },
+        "client_total": {
+          "raw": 54783,
+          "gzip": 22977
+        },
+        "page_total": {
+          "raw": 69101,
+          "gzip": 24704
+        }
+      },
+      "post_click_payload": {
+        "html": {
+          "raw": 14318,
+          "gzip": 1727,
+          "count": 1
+        },
+        "js": {
+          "raw": 54783,
+          "gzip": 22977,
+          "count": 4
+        },
+        "wasm": {
+          "raw": 0,
+          "gzip": 0,
+          "count": 0
+        },
+        "client_total": {
+          "raw": 54783,
+          "gzip": 22977
+        },
+        "page_total": {
+          "raw": 69101,
+          "gzip": 24704
+        }
+      },
+      "timings": {
+        "fcp_ms": 32,
+        "dcl_ms": 5.9,
+        "ready_ms": 27.17,
+        "ready_iqr_ms": 5.38,
+        "first_click_ms": 128.47,
+        "first_click_iqr_ms": 20.78
+      }
+    },
+    "qwik-n10": {
+      "id": "qwik-n10",
+      "label": "Qwik 1.12 (10 distinct)",
+      "framework": "qwik",
+      "islands": 10,
+      "distinct": true,
+      "runs": 15,
+      "dom_nodes": 179,
+      "initial_payload": {
+        "html": {
+          "raw": 16478,
+          "gzip": 1972,
+          "count": 1
+        },
+        "js": {
+          "raw": 54783,
+          "gzip": 22977,
+          "count": 4
+        },
+        "wasm": {
+          "raw": 0,
+          "gzip": 0,
+          "count": 0
+        },
+        "client_total": {
+          "raw": 54783,
+          "gzip": 22977
+        },
+        "page_total": {
+          "raw": 71261,
+          "gzip": 24949
+        }
+      },
+      "post_click_payload": {
+        "html": {
+          "raw": 16478,
+          "gzip": 1972,
+          "count": 1
+        },
+        "js": {
+          "raw": 54783,
+          "gzip": 22977,
+          "count": 4
+        },
+        "wasm": {
+          "raw": 0,
+          "gzip": 0,
+          "count": 0
+        },
+        "client_total": {
+          "raw": 54783,
+          "gzip": 22977
+        },
+        "page_total": {
+          "raw": 71261,
+          "gzip": 24949
+        }
+      },
+      "timings": {
+        "fcp_ms": 32,
+        "dcl_ms": 4.5,
+        "ready_ms": 23.55,
+        "ready_iqr_ms": 3.11,
+        "first_click_ms": 131.21,
+        "first_click_iqr_ms": 16.09
+      }
+    },
+    "astro-solid-n1": {
+      "id": "astro-solid-n1",
+      "label": "Astro 5 + SolidJS (1 island)",
+      "framework": "astro-solid",
+      "islands": 1,
+      "distinct": true,
+      "runs": 15,
+      "dom_nodes": 138,
+      "initial_payload": {
+        "html": {
+          "raw": 15299,
+          "gzip": 2572,
+          "count": 1
+        },
+        "js": {
+          "raw": 18659,
+          "gzip": 7763,
+          "count": 3
+        },
+        "wasm": {
+          "raw": 0,
+          "gzip": 0,
+          "count": 0
+        },
+        "client_total": {
+          "raw": 18659,
+          "gzip": 7763
+        },
+        "page_total": {
+          "raw": 33958,
+          "gzip": 10335
+        }
+      },
+      "post_click_payload": {
+        "html": {
+          "raw": 15299,
+          "gzip": 2572,
+          "count": 1
+        },
+        "js": {
+          "raw": 18659,
+          "gzip": 7763,
+          "count": 3
+        },
+        "wasm": {
+          "raw": 0,
+          "gzip": 0,
+          "count": 0
+        },
+        "client_total": {
+          "raw": 18659,
+          "gzip": 7763
+        },
+        "page_total": {
+          "raw": 33958,
+          "gzip": 10335
+        }
+      },
+      "timings": {
+        "fcp_ms": 28,
+        "dcl_ms": 5.1,
+        "ready_ms": 21.36,
+        "ready_iqr_ms": 3.45,
+        "first_click_ms": 39.81,
+        "first_click_iqr_ms": 5.38
+      }
+    },
+    "astro-solid-n3": {
+      "id": "astro-solid-n3",
+      "label": "Astro 5 + SolidJS (3 distinct)",
+      "framework": "astro-solid",
+      "islands": 3,
+      "distinct": true,
+      "runs": 15,
+      "dom_nodes": 148,
+      "initial_payload": {
+        "html": {
+          "raw": 16275,
+          "gzip": 2684,
+          "count": 1
+        },
+        "js": {
+          "raw": 19565,
+          "gzip": 8395,
+          "count": 5
+        },
+        "wasm": {
+          "raw": 0,
+          "gzip": 0,
+          "count": 0
+        },
+        "client_total": {
+          "raw": 19565,
+          "gzip": 8395
+        },
+        "page_total": {
+          "raw": 35840,
+          "gzip": 11079
+        }
+      },
+      "post_click_payload": {
+        "html": {
+          "raw": 16275,
+          "gzip": 2684,
+          "count": 1
+        },
+        "js": {
+          "raw": 19565,
+          "gzip": 8395,
+          "count": 5
+        },
+        "wasm": {
+          "raw": 0,
+          "gzip": 0,
+          "count": 0
+        },
+        "client_total": {
+          "raw": 19565,
+          "gzip": 8395
+        },
+        "page_total": {
+          "raw": 35840,
+          "gzip": 11079
+        }
+      },
+      "timings": {
+        "fcp_ms": 28,
+        "dcl_ms": 5.3,
+        "ready_ms": 20.96,
+        "ready_iqr_ms": 3.31,
+        "first_click_ms": 39.6,
+        "first_click_iqr_ms": 3.03
+      }
+    },
+    "astro-solid-n5": {
+      "id": "astro-solid-n5",
+      "label": "Astro 5 + SolidJS (5 distinct)",
+      "framework": "astro-solid",
+      "islands": 5,
+      "distinct": true,
+      "runs": 15,
+      "dom_nodes": 158,
+      "initial_payload": {
+        "html": {
+          "raw": 17356,
+          "gzip": 2781,
+          "count": 1
+        },
+        "js": {
+          "raw": 20485,
+          "gzip": 9039,
+          "count": 7
+        },
+        "wasm": {
+          "raw": 0,
+          "gzip": 0,
+          "count": 0
+        },
+        "client_total": {
+          "raw": 20485,
+          "gzip": 9039
+        },
+        "page_total": {
+          "raw": 37841,
+          "gzip": 11820
+        }
+      },
+      "post_click_payload": {
+        "html": {
+          "raw": 17356,
+          "gzip": 2781,
+          "count": 1
+        },
+        "js": {
+          "raw": 20485,
+          "gzip": 9039,
+          "count": 7
+        },
+        "wasm": {
+          "raw": 0,
+          "gzip": 0,
+          "count": 0
+        },
+        "client_total": {
+          "raw": 20485,
+          "gzip": 9039
+        },
+        "page_total": {
+          "raw": 37841,
+          "gzip": 11820
+        }
+      },
+      "timings": {
+        "fcp_ms": 28,
+        "dcl_ms": 5.5,
+        "ready_ms": 21.47,
+        "ready_iqr_ms": 2.49,
+        "first_click_ms": 38.48,
+        "first_click_iqr_ms": 3.07
+      }
+    },
+    "astro-solid-n10": {
+      "id": "astro-solid-n10",
+      "label": "Astro 5 + SolidJS (10 distinct)",
+      "framework": "astro-solid",
+      "islands": 10,
+      "distinct": true,
+      "runs": 15,
+      "dom_nodes": 183,
+      "initial_payload": {
+        "html": {
+          "raw": 20064,
+          "gzip": 3017,
+          "count": 1
+        },
+        "js": {
+          "raw": 22791,
+          "gzip": 10645,
+          "count": 12
+        },
+        "wasm": {
+          "raw": 0,
+          "gzip": 0,
+          "count": 0
+        },
+        "client_total": {
+          "raw": 22791,
+          "gzip": 10645
+        },
+        "page_total": {
+          "raw": 42855,
+          "gzip": 13662
+        }
+      },
+      "post_click_payload": {
+        "html": {
+          "raw": 20064,
+          "gzip": 3017,
+          "count": 1
+        },
+        "js": {
+          "raw": 22791,
+          "gzip": 10645,
+          "count": 12
+        },
+        "wasm": {
+          "raw": 0,
+          "gzip": 0,
+          "count": 0
+        },
+        "client_total": {
+          "raw": 22791,
+          "gzip": 10645
+        },
+        "page_total": {
+          "raw": 42855,
+          "gzip": 13662
+        }
+      },
+      "timings": {
+        "fcp_ms": 28,
+        "dcl_ms": 5.8,
+        "ready_ms": 20.59,
+        "ready_iqr_ms": 3.26,
+        "first_click_ms": 40.29,
+        "first_click_iqr_ms": 5.02
+      }
+    },
+    "astro-preact-n1": {
+      "id": "astro-preact-n1",
+      "label": "Astro 5 + Preact (1 island)",
+      "framework": "astro-preact",
+      "islands": 1,
+      "distinct": true,
+      "runs": 15,
+      "dom_nodes": 137,
+      "initial_payload": {
+        "html": {
+          "raw": 14734,
+          "gzip": 2365,
+          "count": 1
+        },
+        "js": {
+          "raw": 16183,
+          "gzip": 7423,
+          "count": 5
+        },
+        "wasm": {
+          "raw": 0,
+          "gzip": 0,
+          "count": 0
+        },
+        "client_total": {
+          "raw": 16183,
+          "gzip": 7423
+        },
+        "page_total": {
+          "raw": 30917,
+          "gzip": 9788
+        }
+      },
+      "post_click_payload": {
+        "html": {
+          "raw": 14734,
+          "gzip": 2365,
+          "count": 1
+        },
+        "js": {
+          "raw": 16183,
+          "gzip": 7423,
+          "count": 5
+        },
+        "wasm": {
+          "raw": 0,
+          "gzip": 0,
+          "count": 0
+        },
+        "client_total": {
+          "raw": 16183,
+          "gzip": 7423
+        },
+        "page_total": {
+          "raw": 30917,
+          "gzip": 9788
+        }
+      },
+      "timings": {
+        "fcp_ms": 28,
+        "dcl_ms": 5,
+        "ready_ms": 22.03,
+        "ready_iqr_ms": 1.39,
+        "first_click_ms": 38.9,
+        "first_click_iqr_ms": 1.03
+      }
+    },
+    "astro-preact-n3": {
+      "id": "astro-preact-n3",
+      "label": "Astro 5 + Preact (3 distinct)",
+      "framework": "astro-preact",
+      "islands": 3,
+      "distinct": true,
+      "runs": 15,
+      "dom_nodes": 147,
+      "initial_payload": {
+        "html": {
+          "raw": 15764,
+          "gzip": 2463,
+          "count": 1
+        },
+        "js": {
+          "raw": 17133,
+          "gzip": 8033,
+          "count": 7
+        },
+        "wasm": {
+          "raw": 0,
+          "gzip": 0,
+          "count": 0
+        },
+        "client_total": {
+          "raw": 17133,
+          "gzip": 8033
+        },
+        "page_total": {
+          "raw": 32897,
+          "gzip": 10496
+        }
+      },
+      "post_click_payload": {
+        "html": {
+          "raw": 15764,
+          "gzip": 2463,
+          "count": 1
+        },
+        "js": {
+          "raw": 17133,
+          "gzip": 8033,
+          "count": 7
+        },
+        "wasm": {
+          "raw": 0,
+          "gzip": 0,
+          "count": 0
+        },
+        "client_total": {
+          "raw": 17133,
+          "gzip": 8033
+        },
+        "page_total": {
+          "raw": 32897,
+          "gzip": 10496
+        }
+      },
+      "timings": {
+        "fcp_ms": 28,
+        "dcl_ms": 5.2,
+        "ready_ms": 21.76,
+        "ready_iqr_ms": 4.16,
+        "first_click_ms": 40.58,
+        "first_click_iqr_ms": 5.28
+      }
+    },
+    "astro-preact-n5": {
+      "id": "astro-preact-n5",
+      "label": "Astro 5 + Preact (5 distinct)",
+      "framework": "astro-preact",
+      "islands": 5,
+      "distinct": true,
+      "runs": 15,
+      "dom_nodes": 157,
+      "initial_payload": {
+        "html": {
+          "raw": 16763,
+          "gzip": 2543,
+          "count": 1
+        },
+        "js": {
+          "raw": 18083,
+          "gzip": 8643,
+          "count": 9
+        },
+        "wasm": {
+          "raw": 0,
+          "gzip": 0,
+          "count": 0
+        },
+        "client_total": {
+          "raw": 18083,
+          "gzip": 8643
+        },
+        "page_total": {
+          "raw": 34846,
+          "gzip": 11186
+        }
+      },
+      "post_click_payload": {
+        "html": {
+          "raw": 16763,
+          "gzip": 2543,
+          "count": 1
+        },
+        "js": {
+          "raw": 18083,
+          "gzip": 8643,
+          "count": 9
+        },
+        "wasm": {
+          "raw": 0,
+          "gzip": 0,
+          "count": 0
+        },
+        "client_total": {
+          "raw": 18083,
+          "gzip": 8643
+        },
+        "page_total": {
+          "raw": 34846,
+          "gzip": 11186
+        }
+      },
+      "timings": {
+        "fcp_ms": 28,
+        "dcl_ms": 5.2,
+        "ready_ms": 20.14,
+        "ready_iqr_ms": 2.67,
+        "first_click_ms": 41.11,
+        "first_click_iqr_ms": 6.11
+      }
+    },
+    "astro-preact-n10": {
+      "id": "astro-preact-n10",
+      "label": "Astro 5 + Preact (10 distinct)",
+      "framework": "astro-preact",
+      "islands": 10,
+      "distinct": true,
+      "runs": 15,
+      "dom_nodes": 182,
+      "initial_payload": {
+        "html": {
+          "raw": 19267,
+          "gzip": 2743,
+          "count": 1
+        },
+        "js": {
+          "raw": 20464,
+          "gzip": 10169,
+          "count": 14
+        },
+        "wasm": {
+          "raw": 0,
+          "gzip": 0,
+          "count": 0
+        },
+        "client_total": {
+          "raw": 20464,
+          "gzip": 10169
+        },
+        "page_total": {
+          "raw": 39731,
+          "gzip": 12912
+        }
+      },
+      "post_click_payload": {
+        "html": {
+          "raw": 19267,
+          "gzip": 2743,
+          "count": 1
+        },
+        "js": {
+          "raw": 20464,
+          "gzip": 10169,
+          "count": 14
+        },
+        "wasm": {
+          "raw": 0,
+          "gzip": 0,
+          "count": 0
+        },
+        "client_total": {
+          "raw": 20464,
+          "gzip": 10169
+        },
+        "page_total": {
+          "raw": 39731,
+          "gzip": 12912
+        }
+      },
+      "timings": {
+        "fcp_ms": 28,
+        "dcl_ms": 5.7,
+        "ready_ms": 23.12,
+        "ready_iqr_ms": 2.87,
+        "first_click_ms": 38.85,
+        "first_click_iqr_ms": 1.85
+      }
+    },
+    "astro-svelte-n1": {
+      "id": "astro-svelte-n1",
+      "label": "Astro 5 + Svelte 5 (1 island)",
+      "framework": "astro-svelte",
+      "islands": 1,
+      "distinct": true,
+      "runs": 15,
+      "dom_nodes": 137,
+      "initial_payload": {
+        "html": {
+          "raw": 14762,
+          "gzip": 2378,
+          "count": 1
+        },
+        "js": {
+          "raw": 33695,
+          "gzip": 13451,
+          "count": 4
+        },
+        "wasm": {
+          "raw": 0,
+          "gzip": 0,
+          "count": 0
+        },
+        "client_total": {
+          "raw": 33695,
+          "gzip": 13451
+        },
+        "page_total": {
+          "raw": 48457,
+          "gzip": 15829
+        }
+      },
+      "post_click_payload": {
+        "html": {
+          "raw": 14762,
+          "gzip": 2378,
+          "count": 1
+        },
+        "js": {
+          "raw": 33695,
+          "gzip": 13451,
+          "count": 4
+        },
+        "wasm": {
+          "raw": 0,
+          "gzip": 0,
+          "count": 0
+        },
+        "client_total": {
+          "raw": 33695,
+          "gzip": 13451
+        },
+        "page_total": {
+          "raw": 48457,
+          "gzip": 15829
+        }
+      },
+      "timings": {
+        "fcp_ms": 32,
+        "dcl_ms": 5.2,
+        "ready_ms": 24.61,
+        "ready_iqr_ms": 6.61,
+        "first_click_ms": 38.07,
+        "first_click_iqr_ms": 2.03
+      }
+    },
+    "astro-svelte-n3": {
+      "id": "astro-svelte-n3",
+      "label": "Astro 5 + Svelte 5 (3 distinct)",
+      "framework": "astro-svelte",
+      "islands": 3,
+      "distinct": true,
+      "runs": 15,
+      "dom_nodes": 147,
+      "initial_payload": {
+        "html": {
+          "raw": 15836,
+          "gzip": 2478,
+          "count": 1
+        },
+        "js": {
+          "raw": 34846,
+          "gzip": 14205,
+          "count": 6
+        },
+        "wasm": {
+          "raw": 0,
+          "gzip": 0,
+          "count": 0
+        },
+        "client_total": {
+          "raw": 34846,
+          "gzip": 14205
+        },
+        "page_total": {
+          "raw": 50682,
+          "gzip": 16683
+        }
+      },
+      "post_click_payload": {
+        "html": {
+          "raw": 15836,
+          "gzip": 2478,
+          "count": 1
+        },
+        "js": {
+          "raw": 34846,
+          "gzip": 14205,
+          "count": 6
+        },
+        "wasm": {
+          "raw": 0,
+          "gzip": 0,
+          "count": 0
+        },
+        "client_total": {
+          "raw": 34846,
+          "gzip": 14205
+        },
+        "page_total": {
+          "raw": 50682,
+          "gzip": 16683
+        }
+      },
+      "timings": {
+        "fcp_ms": 28,
+        "dcl_ms": 5.3,
+        "ready_ms": 22.25,
+        "ready_iqr_ms": 2.95,
+        "first_click_ms": 39.97,
+        "first_click_iqr_ms": 2.69
+      }
+    },
+    "astro-svelte-n5": {
+      "id": "astro-svelte-n5",
+      "label": "Astro 5 + Svelte 5 (5 distinct)",
+      "framework": "astro-svelte",
+      "islands": 5,
+      "distinct": true,
+      "runs": 15,
+      "dom_nodes": 157,
+      "initial_payload": {
+        "html": {
+          "raw": 16885,
+          "gzip": 2563,
+          "count": 1
+        },
+        "js": {
+          "raw": 35986,
+          "gzip": 14957,
+          "count": 8
+        },
+        "wasm": {
+          "raw": 0,
+          "gzip": 0,
+          "count": 0
+        },
+        "client_total": {
+          "raw": 35986,
+          "gzip": 14957
+        },
+        "page_total": {
+          "raw": 52871,
+          "gzip": 17520
+        }
+      },
+      "post_click_payload": {
+        "html": {
+          "raw": 16885,
+          "gzip": 2563,
+          "count": 1
+        },
+        "js": {
+          "raw": 35986,
+          "gzip": 14957,
+          "count": 8
+        },
+        "wasm": {
+          "raw": 0,
+          "gzip": 0,
+          "count": 0
+        },
+        "client_total": {
+          "raw": 35986,
+          "gzip": 14957
+        },
+        "page_total": {
+          "raw": 52871,
+          "gzip": 17520
+        }
+      },
+      "timings": {
+        "fcp_ms": 28,
+        "dcl_ms": 5.2,
+        "ready_ms": 21.23,
+        "ready_iqr_ms": 2.07,
+        "first_click_ms": 39.83,
+        "first_click_iqr_ms": 4.07
+      }
+    },
+    "astro-svelte-n10": {
+      "id": "astro-svelte-n10",
+      "label": "Astro 5 + Svelte 5 (10 distinct)",
+      "framework": "astro-svelte",
+      "islands": 10,
+      "distinct": true,
+      "runs": 15,
+      "dom_nodes": 182,
+      "initial_payload": {
+        "html": {
+          "raw": 19512,
+          "gzip": 2765,
+          "count": 1
+        },
+        "js": {
+          "raw": 38842,
+          "gzip": 16839,
+          "count": 13
+        },
+        "wasm": {
+          "raw": 0,
+          "gzip": 0,
+          "count": 0
+        },
+        "client_total": {
+          "raw": 38842,
+          "gzip": 16839
+        },
+        "page_total": {
+          "raw": 58354,
+          "gzip": 19604
+        }
+      },
+      "post_click_payload": {
+        "html": {
+          "raw": 19512,
+          "gzip": 2765,
+          "count": 1
+        },
+        "js": {
+          "raw": 38842,
+          "gzip": 16839,
+          "count": 13
+        },
+        "wasm": {
+          "raw": 0,
+          "gzip": 0,
+          "count": 0
+        },
+        "client_total": {
+          "raw": 38842,
+          "gzip": 16839
+        },
+        "page_total": {
+          "raw": 58354,
+          "gzip": 19604
+        }
+      },
+      "timings": {
+        "fcp_ms": 28,
+        "dcl_ms": 5.4,
+        "ready_ms": 22.87,
+        "ready_iqr_ms": 1.67,
+        "first_click_ms": 38,
+        "first_click_iqr_ms": 2.24
+      }
+    }
+  }
+}

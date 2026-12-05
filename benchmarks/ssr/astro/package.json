@@ -1,0 +1,17 @@
+{
+  "name": "astro-island-bench",
+  "type": "module",
+  "version": "1.0.0",
+  "scripts": {
+    "build": "astro build"
+  },
+  "dependencies": {
+    "@astrojs/preact": "^4.1.3",
+    "@astrojs/solid-js": "^5.0.0",
+    "@astrojs/svelte": "^7.2.5",
+    "astro": "^5.0.0",
+    "preact": "^10.29.8",
+    "solid-js": "^1.9.3",
+    "svelte": "^5.60.0"
+  }
+}

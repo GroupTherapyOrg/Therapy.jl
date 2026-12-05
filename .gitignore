@@ -10,6 +10,9 @@ deps/build.log
 dist/
 docs/dist/
 benchmarks/dist/
+benchmarks/ssr/dist/
+benchmarks/ssr/qwik/server/
+.astro/
 .therapy/
 
 # IDE

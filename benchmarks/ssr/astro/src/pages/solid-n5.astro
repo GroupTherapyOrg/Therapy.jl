@@ -1,0 +1,29 @@
+---
+import SolidCounter1 from '../components/SolidCounter1.jsx';
+import SolidCounter2 from '../components/SolidCounter2.jsx';
+import SolidCounter3 from '../components/SolidCounter3.jsx';
+import SolidCounter4 from '../components/SolidCounter4.jsx';
+import SolidCounter5 from '../components/SolidCounter5.jsx';
+const sections = Array.from({ length: 40 }, (_, i) => ({
+  id: i + 1,
+  title: `Section ${i + 1}: Architecture & Reactivity Notes`,
+  body: `Static server-rendered content block ${i + 1} with zero client-side JavaScript overhead. Islands architecture hydrates only interactive subtrees while leaving static prose untouched.`,
+}));
+---
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8" /><title>Astro 5 + solid (5 distinct islands)</title></head>
+<body>
+  <header><h1>SSR + Islands Benchmark (5 distinct islands)</h1></header>
+  <main>
+    <section id="interactive-zone">
+      <SolidCounter1 client:load />
+      <SolidCounter2 client:load />
+      <SolidCounter3 client:load />
+      <SolidCounter4 client:load />
+      <SolidCounter5 client:load />
+    </section>
+    {sections.map((s) => (<article><h2>{s.title}</h2><p>{s.body}</p></article>))}
+  </main>
+</body>
+</html>

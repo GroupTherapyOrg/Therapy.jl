@@ -1,0 +1,907 @@
+{
+  "meta": {
+    "runner": "official krausest/js-framework-benchmark webdriver-ts (playwright headless)",
+    "browser": "Google Chrome 158.0.8127.108",
+    "platform": "macOS arm64 (Apple Silicon)",
+    "throttling": "official krausest (2x-4x on 03,04,05,06,08,09)",
+    "iterations": "15 (25 on 04_select1k)"
+  },
+  "frameworks": {
+    "leptos-v0.7.0-keyed": {
+      "cpu_weighted_geomean": 1.26,
+      "cpu_weighted_geomean_raw": 1.2606,
+      "cpu_unweighted_geomean": 1.23,
+      "script_weighted_geomean": 3.52,
+      "mem_geomean": 1.24,
+      "size_geomean": 12.87,
+      "cpu_total": {
+        "01_run1k": {
+          "median": 26.4,
+          "ci95": 2.1,
+          "iqr": 2.4
+        },
+        "02_replace1k": {
+          "median": 29.6,
+          "ci95": 0.4,
+          "iqr": 0.5
+        },
+        "03_update10th1k_x16": {
+          "median": 15.5,
+          "ci95": 1.0,
+          "iqr": 2.6
+        },
+        "04_select1k": {
+          "median": 4.7,
+          "ci95": 0.7,
+          "iqr": 1.3
+        },
+        "05_swap1k": {
+          "median": 14.1,
+          "ci95": 1.1,
+          "iqr": 1.2
+        },
+        "06_remove-one-1k": {
+          "median": 18.7,
+          "ci95": 1.3,
+          "iqr": 0.9
+        },
+        "07_create10k": {
+          "median": 272.4,
+          "ci95": 4.9,
+          "iqr": 8.8
+        },
+        "08_create1k-after1k_x2": {
+          "median": 28.4,
+          "ci95": 0.7,
+          "iqr": 1.4
+        },
+        "09_clear1k_x8": {
+          "median": 15.2,
+          "ci95": 0.3,
+          "iqr": 0.4
+        }
+      },
+      "cpu_script": {
+        "01_run1k": {
+          "median": 6.2,
+          "ci95": 0.4,
+          "iqr": 1.0
+        },
+        "02_replace1k": {
+          "median": 10.5,
+          "ci95": 0.2,
+          "iqr": 0.5
+        },
+        "03_update10th1k_x16": {
+          "median": 1.4,
+          "ci95": 0.2,
+          "iqr": 0.4
+        },
+        "04_select1k": {
+          "median": 0.8,
+          "ci95": 0.1,
+          "iqr": 0.4
+        },
+        "05_swap1k": {
+          "median": 0.5,
+          "ci95": 0.1,
+          "iqr": 0.3
+        },
+        "06_remove-one-1k": {
+          "median": 0.4,
+          "ci95": 0.1,
+          "iqr": 0.0
+        },
+        "07_create10k": {
+          "median": 57.8,
+          "ci95": 1.3,
+          "iqr": 1.3
+        },
+        "08_create1k-after1k_x2": {
+          "median": 6.3,
+          "ci95": 0.1,
+          "iqr": 0.2
+        },
+        "09_clear1k_x8": {
+          "median": 13.6,
+          "ci95": 0.2,
+          "iqr": 0.5
+        }
+      },
+      "memory_mb": {
+        "21_ready-memory": 1.12,
+        "22_run-memory": 3.19,
+        "25_run-clear-memory": 1.51
+      },
+      "sizes": {
+        "41_size-uncompressed": 189.6,
+        "42_size-compressed": 48.8,
+        "43_first-paint": 249.5
+      }
+    },
+    "netwasm-ui-v0.16.0-keyed": {
+      "cpu_weighted_geomean": 1.15,
+      "cpu_weighted_geomean_raw": 1.1503,
+      "cpu_unweighted_geomean": 1.19,
+      "script_weighted_geomean": 2.18,
+      "mem_geomean": 1.87,
+      "size_geomean": 28.57,
+      "cpu_total": {
+        "01_run1k": {
+          "median": 22.1,
+          "ci95": 0.5,
+          "iqr": 1.4
+        },
+        "02_replace1k": {
+          "median": 22.9,
+          "ci95": 0.2,
+          "iqr": 0.2
+        },
+        "03_update10th1k_x16": {
+          "median": 18.5,
+          "ci95": 1.7,
+          "iqr": 5.4
+        },
+        "04_select1k": {
+          "median": 9.2,
+          "ci95": 0.7,
+          "iqr": 2.4
+        },
+        "05_swap1k": {
+          "median": 14.7,
+          "ci95": 1.5,
+          "iqr": 0.9
+        },
+        "06_remove-one-1k": {
+          "median": 18,
+          "ci95": 1.4,
+          "iqr": 1.8
+        },
+        "07_create10k": {
+          "median": 237.6,
+          "ci95": 7.8,
+          "iqr": 11.1
+        },
+        "08_create1k-after1k_x2": {
+          "median": 25,
+          "ci95": 0.4,
+          "iqr": 0.6
+        },
+        "09_clear1k_x8": {
+          "median": 9.7,
+          "ci95": 0.3,
+          "iqr": 0.8
+        }
+      },
+      "cpu_script": {
+        "01_run1k": {
+          "median": 2.2,
+          "ci95": 0.0,
+          "iqr": 0.0
+        },
+        "02_replace1k": {
+          "median": 4.3,
+          "ci95": 0.1,
+          "iqr": 0.1
+        },
+        "03_update10th1k_x16": {
+          "median": 2,
+          "ci95": 0.3,
+          "iqr": 0.6
+        },
+        "04_select1k": {
+          "median": 1,
+          "ci95": 0.2,
+          "iqr": 0.4
+        },
+        "05_swap1k": {
+          "median": 0.8,
+          "ci95": 0.2,
+          "iqr": 0.2
+        },
+        "06_remove-one-1k": {
+          "median": 0.5,
+          "ci95": 0.1,
+          "iqr": 0.3
+        },
+        "07_create10k": {
+          "median": 23.8,
+          "ci95": 0.5,
+          "iqr": 0.4
+        },
+        "08_create1k-after1k_x2": {
+          "median": 2.5,
+          "ci95": 0.0,
+          "iqr": 0.0
+        },
+        "09_clear1k_x8": {
+          "median": 7.7,
+          "ci95": 0.2,
+          "iqr": 0.4
+        }
+      },
+      "memory_mb": {
+        "21_ready-memory": 2.18,
+        "22_run-memory": 3.47,
+        "25_run-clear-memory": 2.46
+      },
+      "sizes": {
+        "41_size-uncompressed": 452.4,
+        "42_size-compressed": 119.1,
+        "43_first-paint": 468.1
+      }
+    },
+    "react-hooks-v19.2.0-keyed": {
+      "cpu_weighted_geomean": 1.41,
+      "cpu_weighted_geomean_raw": 1.4084,
+      "cpu_unweighted_geomean": 1.61,
+      "script_weighted_geomean": 6.1,
+      "mem_geomean": 1.9,
+      "size_geomean": 12.26,
+      "cpu_total": {
+        "01_run1k": {
+          "median": 24.6,
+          "ci95": 0.4,
+          "iqr": 1.0
+        },
+        "02_replace1k": {
+          "median": 28.3,
+          "ci95": 0.3,
+          "iqr": 1.1
+        },
+        "03_update10th1k_x16": {
+          "median": 21,
+          "ci95": 1.1,
+          "iqr": 2.3
+        },
+        "04_select1k": {
+          "median": 6.3,
+          "ci95": 0.7,
+          "iqr": 1.1
+        },
+        "05_swap1k": {
+          "median": 90.3,
+          "ci95": 3.1,
+          "iqr": 3.9
+        },
+        "06_remove-one-1k": {
+          "median": 15.5,
+          "ci95": 1.4,
+          "iqr": 5.4
+        },
+        "07_create10k": {
+          "median": 344.7,
+          "ci95": 4.3,
+          "iqr": 9.2
+        },
+        "08_create1k-after1k_x2": {
+          "median": 27.9,
+          "ci95": 0.8,
+          "iqr": 0.5
+        },
+        "09_clear1k_x8": {
+          "median": 16.5,
+          "ci95": 0.6,
+          "iqr": 1.2
+        }
+      },
+      "cpu_script": {
+        "01_run1k": {
+          "median": 5.7,
+          "ci95": 0.1,
+          "iqr": 0.2
+        },
+        "02_replace1k": {
+          "median": 9.6,
+          "ci95": 0.3,
+          "iqr": 0.8
+        },
+        "03_update10th1k_x16": {
+          "median": 4.8,
+          "ci95": 0.4,
+          "iqr": 1.0
+        },
+        "04_select1k": {
+          "median": 2.2,
+          "ci95": 0.1,
+          "iqr": 0.3
+        },
+        "05_swap1k": {
+          "median": 18.4,
+          "ci95": 0.3,
+          "iqr": 0.7
+        },
+        "06_remove-one-1k": {
+          "median": 1.1,
+          "ci95": 0.1,
+          "iqr": 0.1
+        },
+        "07_create10k": {
+          "median": 138.4,
+          "ci95": 1.0,
+          "iqr": 2.2
+        },
+        "08_create1k-after1k_x2": {
+          "median": 5.9,
+          "ci95": 0.1,
+          "iqr": 0.2
+        },
+        "09_clear1k_x8": {
+          "median": 14.7,
+          "ci95": 0.5,
+          "iqr": 1.0
+        }
+      },
+      "memory_mb": {
+        "21_ready-memory": 1.64,
+        "22_run-memory": 4.89,
+        "25_run-clear-memory": 2.43
+      },
+      "sizes": {
+        "41_size-uncompressed": 190.3,
+        "42_size-compressed": 51.4,
+        "43_first-paint": 204
+      }
+    },
+    "solid-v1.9.3-keyed": {
+      "cpu_weighted_geomean": 1.13,
+      "cpu_weighted_geomean_raw": 1.1341,
+      "cpu_unweighted_geomean": 1.18,
+      "script_weighted_geomean": 2.01,
+      "mem_geomean": 1.16,
+      "size_geomean": 1.22,
+      "cpu_total": {
+        "01_run1k": {
+          "median": 21,
+          "ci95": 0.2,
+          "iqr": 0.6
+        },
+        "02_replace1k": {
+          "median": 23.6,
+          "ci95": 0.2,
+          "iqr": 0.5
+        },
+        "03_update10th1k_x16": {
+          "median": 16.7,
+          "ci95": 1.0,
+          "iqr": 3.1
+        },
+        "04_select1k": {
+          "median": 9.3,
+          "ci95": 0.4,
+          "iqr": 0.9
+        },
+        "05_swap1k": {
+          "median": 15.2,
+          "ci95": 0.6,
+          "iqr": 0.5
+        },
+        "06_remove-one-1k": {
+          "median": 18,
+          "ci95": 1.1,
+          "iqr": 1.4
+        },
+        "07_create10k": {
+          "median": 226.6,
+          "ci95": 4.4,
+          "iqr": 8.6
+        },
+        "08_create1k-after1k_x2": {
+          "median": 24.2,
+          "ci95": 0.2,
+          "iqr": 0.5
+        },
+        "09_clear1k_x8": {
+          "median": 11,
+          "ci95": 0.4,
+          "iqr": 0.8
+        }
+      },
+      "cpu_script": {
+        "01_run1k": {
+          "median": 2.3,
+          "ci95": 0.0,
+          "iqr": 0.1
+        },
+        "02_replace1k": {
+          "median": 5.1,
+          "ci95": 0.1,
+          "iqr": 0.1
+        },
+        "03_update10th1k_x16": {
+          "median": 1.4,
+          "ci95": 0.2,
+          "iqr": 0.6
+        },
+        "04_select1k": {
+          "median": 0.6,
+          "ci95": 0.1,
+          "iqr": 0.5
+        },
+        "05_swap1k": {
+          "median": 0.9,
+          "ci95": 0.1,
+          "iqr": 0.4
+        },
+        "06_remove-one-1k": {
+          "median": 0.4,
+          "ci95": 0.1,
+          "iqr": 0.2
+        },
+        "07_create10k": {
+          "median": 20.5,
+          "ci95": 0.3,
+          "iqr": 0.3
+        },
+        "08_create1k-after1k_x2": {
+          "median": 2.3,
+          "ci95": 0.0,
+          "iqr": 0.1
+        },
+        "09_clear1k_x8": {
+          "median": 8.9,
+          "ci95": 0.2,
+          "iqr": 0.4
+        }
+      },
+      "memory_mb": {
+        "21_ready-memory": 1.09,
+        "22_run-memory": 3.15,
+        "25_run-clear-memory": 1.29
+      },
+      "sizes": {
+        "41_size-uncompressed": 11.5,
+        "42_size-compressed": 4.5,
+        "43_first-paint": 38.3
+      }
+    },
+    "svelte-v5.42.1-keyed": {
+      "cpu_weighted_geomean": 1.14,
+      "cpu_weighted_geomean_raw": 1.1422,
+      "cpu_unweighted_geomean": 1.2,
+      "script_weighted_geomean": 2.52,
+      "mem_geomean": 1.22,
+      "size_geomean": 2.15,
+      "cpu_total": {
+        "01_run1k": {
+          "median": 21.1,
+          "ci95": 0.2,
+          "iqr": 0.4
+        },
+        "02_replace1k": {
+          "median": 24.4,
+          "ci95": 0.2,
+          "iqr": 0.6
+        },
+        "03_update10th1k_x16": {
+          "median": 16.2,
+          "ci95": 0.9,
+          "iqr": 2.5
+        },
+        "04_select1k": {
+          "median": 10,
+          "ci95": 0.8,
+          "iqr": 3.6
+        },
+        "05_swap1k": {
+          "median": 15.6,
+          "ci95": 1.1,
+          "iqr": 1.3
+        },
+        "06_remove-one-1k": {
+          "median": 18,
+          "ci95": 1.2,
+          "iqr": 2.2
+        },
+        "07_create10k": {
+          "median": 227.1,
+          "ci95": 5.7,
+          "iqr": 9.0
+        },
+        "08_create1k-after1k_x2": {
+          "median": 25,
+          "ci95": 0.9,
+          "iqr": 1.5
+        },
+        "09_clear1k_x8": {
+          "median": 10.7,
+          "ci95": 0.5,
+          "iqr": 0.6
+        }
+      },
+      "cpu_script": {
+        "01_run1k": {
+          "median": 2.6,
+          "ci95": 0.0,
+          "iqr": 0.1
+        },
+        "02_replace1k": {
+          "median": 5.6,
+          "ci95": 0.0,
+          "iqr": 0.1
+        },
+        "03_update10th1k_x16": {
+          "median": 1.9,
+          "ci95": 0.2,
+          "iqr": 0.5
+        },
+        "04_select1k": {
+          "median": 1.8,
+          "ci95": 0.1,
+          "iqr": 0.4
+        },
+        "05_swap1k": {
+          "median": 1.4,
+          "ci95": 0.2,
+          "iqr": 0.5
+        },
+        "06_remove-one-1k": {
+          "median": 0.6,
+          "ci95": 0.0,
+          "iqr": 0.0
+        },
+        "07_create10k": {
+          "median": 22.1,
+          "ci95": 0.7,
+          "iqr": 0.6
+        },
+        "08_create1k-after1k_x2": {
+          "median": 2.8,
+          "ci95": 0.1,
+          "iqr": 0.1
+        },
+        "09_clear1k_x8": {
+          "median": 8.9,
+          "ci95": 0.3,
+          "iqr": 0.3
+        }
+      },
+      "memory_mb": {
+        "21_ready-memory": 1.09,
+        "22_run-memory": 3.33,
+        "25_run-clear-memory": 1.43
+      },
+      "sizes": {
+        "41_size-uncompressed": 26.6,
+        "42_size-compressed": 9.7,
+        "43_first-paint": 41.6
+      }
+    },
+    "therapy-v0.5.0-keyed": {
+      "cpu_weighted_geomean": 1.09,
+      "cpu_weighted_geomean_raw": 1.0919,
+      "cpu_unweighted_geomean": 1.13,
+      "script_weighted_geomean": 1.14,
+      "mem_geomean": 1.02,
+      "size_geomean": 3.12,
+      "cpu_total": {
+        "01_run1k": {
+          "median": 20,
+          "ci95": 0.2,
+          "iqr": 0.4
+        },
+        "02_replace1k": {
+          "median": 22,
+          "ci95": 0.3,
+          "iqr": 0.9
+        },
+        "03_update10th1k_x16": {
+          "median": 16.2,
+          "ci95": 0.9,
+          "iqr": 3.0
+        },
+        "04_select1k": {
+          "median": 9,
+          "ci95": 0.6,
+          "iqr": 1.2
+        },
+        "05_swap1k": {
+          "median": 14,
+          "ci95": 1.3,
+          "iqr": 1.5
+        },
+        "06_remove-one-1k": {
+          "median": 17.2,
+          "ci95": 1.2,
+          "iqr": 1.1
+        },
+        "07_create10k": {
+          "median": 221.6,
+          "ci95": 5.7,
+          "iqr": 15.5
+        },
+        "08_create1k-after1k_x2": {
+          "median": 25.1,
+          "ci95": 0.9,
+          "iqr": 2.6
+        },
+        "09_clear1k_x8": {
+          "median": 10.1,
+          "ci95": 0.3,
+          "iqr": 1.0
+        }
+      },
+      "cpu_script": {
+        "01_run1k": {
+          "median": 1.5,
+          "ci95": 0.0,
+          "iqr": 0.1
+        },
+        "02_replace1k": {
+          "median": 3.3,
+          "ci95": 0.0,
+          "iqr": 0.0
+        },
+        "03_update10th1k_x16": {
+          "median": 0.9,
+          "ci95": 0.1,
+          "iqr": 0.3
+        },
+        "04_select1k": {
+          "median": 0.1,
+          "ci95": 0.1,
+          "iqr": 0.4
+        },
+        "05_swap1k": {
+          "median": 0.6,
+          "ci95": 0.2,
+          "iqr": 0.7
+        },
+        "06_remove-one-1k": {
+          "median": 0.1,
+          "ci95": 0.1,
+          "iqr": 0.2
+        },
+        "07_create10k": {
+          "median": 15.1,
+          "ci95": 0.3,
+          "iqr": 0.7
+        },
+        "08_create1k-after1k_x2": {
+          "median": 1.5,
+          "ci95": 0.0,
+          "iqr": 0.1
+        },
+        "09_clear1k_x8": {
+          "median": 7.9,
+          "ci95": 0.2,
+          "iqr": 0.6
+        }
+      },
+      "memory_mb": {
+        "21_ready-memory": 1.11,
+        "22_run-memory": 2.33,
+        "25_run-clear-memory": 1.2
+      },
+      "sizes": {
+        "41_size-uncompressed": 39.2,
+        "42_size-compressed": 10.9,
+        "43_first-paint": 76.7
+      }
+    },
+    "vanillajs-keyed": {
+      "cpu_weighted_geomean": 1.04,
+      "cpu_weighted_geomean_raw": 1.0447,
+      "cpu_unweighted_geomean": 1.09,
+      "script_weighted_geomean": 1.23,
+      "mem_geomean": 1.0,
+      "size_geomean": 1.09,
+      "cpu_total": {
+        "01_run1k": {
+          "median": 19.5,
+          "ci95": 0.2,
+          "iqr": 0.5
+        },
+        "02_replace1k": {
+          "median": 21.4,
+          "ci95": 0.5,
+          "iqr": 1.0
+        },
+        "03_update10th1k_x16": {
+          "median": 15.2,
+          "ci95": 1.1,
+          "iqr": 1.3
+        },
+        "04_select1k": {
+          "median": 8.8,
+          "ci95": 1.1,
+          "iqr": 5.2
+        },
+        "05_swap1k": {
+          "median": 13.4,
+          "ci95": 0.8,
+          "iqr": 1.2
+        },
+        "06_remove-one-1k": {
+          "median": 17.4,
+          "ci95": 1.1,
+          "iqr": 0.9
+        },
+        "07_create10k": {
+          "median": 207,
+          "ci95": 3.4,
+          "iqr": 8.9
+        },
+        "08_create1k-after1k_x2": {
+          "median": 23.2,
+          "ci95": 1.5,
+          "iqr": 1.1
+        },
+        "09_clear1k_x8": {
+          "median": 9.4,
+          "ci95": 0.3,
+          "iqr": 0.9
+        }
+      },
+      "cpu_script": {
+        "01_run1k": {
+          "median": 1.4,
+          "ci95": 0.0,
+          "iqr": 0.0
+        },
+        "02_replace1k": {
+          "median": 2.9,
+          "ci95": 0.0,
+          "iqr": 0.1
+        },
+        "03_update10th1k_x16": {
+          "median": 0.8,
+          "ci95": 0.2,
+          "iqr": 0.5
+        },
+        "04_select1k": {
+          "median": 0.2,
+          "ci95": 0.1,
+          "iqr": 0.5
+        },
+        "05_swap1k": {
+          "median": 0.1,
+          "ci95": 0.1,
+          "iqr": 0.5
+        },
+        "06_remove-one-1k": {
+          "median": 0.4,
+          "ci95": 0.1,
+          "iqr": 0.1
+        },
+        "07_create10k": {
+          "median": 13.7,
+          "ci95": 0.2,
+          "iqr": 0.2
+        },
+        "08_create1k-after1k_x2": {
+          "median": 1.4,
+          "ci95": 0.1,
+          "iqr": 0.1
+        },
+        "09_clear1k_x8": {
+          "median": 7.4,
+          "ci95": 0.1,
+          "iqr": 0.2
+        }
+      },
+      "memory_mb": {
+        "21_ready-memory": 1.07,
+        "22_run-memory": 2.31,
+        "25_run-clear-memory": 1.16
+      },
+      "sizes": {
+        "41_size-uncompressed": 11.3,
+        "42_size-compressed": 2.5,
+        "43_first-paint": 49.1
+      }
+    },
+    "vue-v3.5.39-keyed": {
+      "cpu_weighted_geomean": 1.24,
+      "cpu_weighted_geomean_raw": 1.2421,
+      "cpu_unweighted_geomean": 1.28,
+      "script_weighted_geomean": 3.84,
+      "mem_geomean": 1.49,
+      "size_geomean": 5.18,
+      "cpu_total": {
+        "01_run1k": {
+          "median": 23.3,
+          "ci95": 0.2,
+          "iqr": 0.5
+        },
+        "02_replace1k": {
+          "median": 26.6,
+          "ci95": 0.7,
+          "iqr": 2.6
+        },
+        "03_update10th1k_x16": {
+          "median": 18.7,
+          "ci95": 2.1,
+          "iqr": 2.7
+        },
+        "04_select1k": {
+          "median": 9.2,
+          "ci95": 0.8,
+          "iqr": 3.2
+        },
+        "05_swap1k": {
+          "median": 15.6,
+          "ci95": 0.5,
+          "iqr": 1.0
+        },
+        "06_remove-one-1k": {
+          "median": 18.9,
+          "ci95": 1.8,
+          "iqr": 6.9
+        },
+        "07_create10k": {
+          "median": 247.3,
+          "ci95": 6.4,
+          "iqr": 9.2
+        },
+        "08_create1k-after1k_x2": {
+          "median": 26.5,
+          "ci95": 0.8,
+          "iqr": 0.2
+        },
+        "09_clear1k_x8": {
+          "median": 12.5,
+          "ci95": 0.2,
+          "iqr": 0.8
+        }
+      },
+      "cpu_script": {
+        "01_run1k": {
+          "median": 4.8,
+          "ci95": 0.1,
+          "iqr": 0.1
+        },
+        "02_replace1k": {
+          "median": 7.3,
+          "ci95": 0.2,
+          "iqr": 0.6
+        },
+        "03_update10th1k_x16": {
+          "median": 2.6,
+          "ci95": 0.4,
+          "iqr": 0.5
+        },
+        "04_select1k": {
+          "median": 1.2,
+          "ci95": 0.1,
+          "iqr": 0.3
+        },
+        "05_swap1k": {
+          "median": 1.4,
+          "ci95": 0.1,
+          "iqr": 0.3
+        },
+        "06_remove-one-1k": {
+          "median": 1.5,
+          "ci95": 0.1,
+          "iqr": 0.1
+        },
+        "07_create10k": {
+          "median": 38.4,
+          "ci95": 0.3,
+          "iqr": 0.9
+        },
+        "08_create1k-after1k_x2": {
+          "median": 4.4,
+          "ci95": 0.2,
+          "iqr": 0.2
+        },
+        "09_clear1k_x8": {
+          "median": 10.7,
+          "ci95": 0.2,
+          "iqr": 0.6
+        }
+      },
+      "memory_mb": {
+        "21_ready-memory": 1.35,
+        "22_run-memory": 4.43,
+        "25_run-clear-memory": 1.58
+      },
+      "sizes": {
+        "41_size-uncompressed": 64.3,
+        "42_size-compressed": 23.3,
+        "43_first-paint": 100.3
+      }
+    }
+  }
+}
