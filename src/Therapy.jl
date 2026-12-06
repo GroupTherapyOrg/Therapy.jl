@@ -22,6 +22,9 @@ include("Components/Lifecycle.jl")
 include("Components/Suspense.jl")
 include("Components/ErrorBoundary.jl")
 
+# Secrets & ENV guardrails (must load before SSR/Render.jl and App/App.jl)
+include("Secrets.jl")
+
 # SSR
 include("SSR/Render.jl")
 
@@ -179,6 +182,11 @@ export ALIGN_START, ALIGN_CENTER, ALIGN_END, VIEWPORT_PAD
 
 # Exports - Static Site Generator
 export SiteConfig, PageRoute, BuildResult, build_static_site
+
+# Exports - Secrets & ENV Guardrails
+export SecretValue, SecretError, SecretLeakError
+export secret, reveal, with_secret, shred!, is_shredded
+export public_env, load_dotenv!, scan_build_for_secrets
 
 # Exports - App Framework
 export App, InteractiveComponent, DevServerHandle
