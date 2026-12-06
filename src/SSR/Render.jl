@@ -117,6 +117,14 @@ end
 """
 Internal: Render a node to the IO buffer.
 """
+function render_html!(io::IO, s::Union{SecretValue, Base.SecretBuffer}, ctx::SSRContext)
+    label = s isa SecretValue ? " `$(s.name)`" : ""
+    throw(SecretLeakError(
+        "Refused to render server-only secret$(label) into HTML output. " *
+        "Keep secrets strictly on the server and use `public_env(\"PUBLIC_...\")` for browser-safe config."
+    ))
+end
+
 function render_html!(io::IO, node::VNode, ctx::SSRContext)
     tag = string(node.tag)
 
@@ -487,6 +495,13 @@ This allows unified syntax: always use :on_click => "action()" or :on_click => (
 """
 function render_props!(io::IO, props::Dict{Symbol, Any}, ctx::SSRContext)
     for (key, value) in props
+        if value isa SecretValue || value isa Base.SecretBuffer
+            label = value isa SecretValue ? " `$(value.name)`" : ""
+            throw(SecretLeakError(
+                "Refused to render server-only secret$(label) into HTML attribute `$(key)`. " *
+                "Never pass secrets into DOM attributes or client props."
+            ))
+        end
         key_str = string(key)
 
         # Handle event handlers with unified :on_click syntax
@@ -591,6 +606,14 @@ function _json_value(io::IO, v::AbstractVector)
         _json_value(io, x)
     end
     print(io, "]")
+end
+
+function _json_value(io::IO, s::Union{SecretValue, Base.SecretBuffer})
+    label = s isa SecretValue ? " `$(s.name)`" : ""
+    throw(SecretLeakError(
+        "Refused to serialize server-only secret$(label) into `@island` hydration props. " *
+        "Secrets must never cross from the server into browser WebAssembly or JavaScript."
+    ))
 end
 
 function _json_value(io::IO, s::AbstractString)

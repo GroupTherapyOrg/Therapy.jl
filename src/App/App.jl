@@ -3341,7 +3341,11 @@ function dev(
     eager::Bool = false,
     async::Bool = false,
     watch_app_file::Bool = true,
+    dotenv::Bool = true,
 )
+    if dotenv && isfile(".env")
+        load_dotenv!(".env"; override = false)
+    end
     return _serve(
         app;
         port = port,
@@ -3397,7 +3401,12 @@ modules) from a Therapy.jl application. Optimizes WasmGC bundles with Binaryen
 `optimize_wasm = false` (or `--no-optim` on the CLI) to skip optimization for
 faster local builds.
 """
-function build(app::App; optimize_wasm::Bool = true, opt_level::Symbol = :Os)
+function build(
+    app::App;
+    optimize_wasm::Bool = true,
+    opt_level::Symbol = :Os,
+    fail_on_secret::Bool = true,
+)
     println("\n━━━ Therapy.jl Standalone Build ━━━")
     println("Output: $(app.output_dir)")
 
@@ -3594,6 +3603,20 @@ function build(app::App; optimize_wasm::Bool = true, opt_level::Symbol = :Os)
 
     # Create .nojekyll for GitHub Pages
     write(joinpath(app.output_dir, ".nojekyll"), "")
+
+    # Fail-closed secret scan over built static text assets
+    secret_hits = scan_build_for_secrets(app.output_dir)
+    if !isempty(secret_hits)
+        summary = join(["$(h.file) ($(h.pattern))" for h in secret_hits], ", ")
+        if fail_on_secret
+            throw(SecretLeakError(
+                "Build refused: potential secret token detected in static output: $(summary). " *
+                "Remove server-only credentials from static pages and islands."
+            ))
+        else
+            @warn "Potential secret token detected in static build output" findings = summary
+        end
+    end
 
     println("\n━━━ Build Complete! ━━━")
     println("Files:")
