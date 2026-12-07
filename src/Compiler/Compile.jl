@@ -336,19 +336,8 @@ function compile_island(
 
     has_disk_source = !isempty(island_def.source_file) && isfile(island_def.source_file)
     cp_desc = _canvas_provider_fingerprint(active_canvas_provider())
-    ext_desc = sprint() do io
-        for ext in active_host_extensions()
-            print(io, ext.name, ":", join(ext.host_modules, ","), ";")
-            for fn in (ext.runtime_js, ext.phase2_exprs, ext.hydrate_js)
-                for m in methods(fn)
-                    f = string(m.file)
-                    if isfile(f)
-                        print(io, f, ":", bytes2hex(sha256(read(f))), ";")
-                    end
-                end
-            end
-        end
-    end
+    active_exts = active_host_extensions()
+    ext_desc = _host_extensions_fingerprint(active_exts)
     t1_key = ""
     if has_disk_source
         t1_key = _compute_tier1_island_key(;
@@ -418,7 +407,11 @@ function compile_island(
         hydrate = effective_hydrate,
         hydrate_overrides = hydrate_overrides,
         source_fn = island_def.render_fn,
-        extra_files = has_disk_source ? String[island_def.source_file] : String[],
+        extra_files = begin
+            ef = has_disk_source ? String[island_def.source_file] : String[]
+            append!(ef, _expand_host_extension_watch_files(active_exts))
+            ef
+        end,
         extra_cache_salt = extra_salt,
         telemetry = inner_tel,
     )
@@ -1875,15 +1868,20 @@ function generate_island_js(
         f.key_fn !== nothing && push!(source_fns, f.key_fn)
     end
     for ext in host_exts
+        push!(source_fns, ext.runtime_js)
         push!(source_fns, ext.phase2_exprs)
         push!(source_fns, ext.hydrate_js)
     end
-    dep_files = _collect_source_files(source_fns; extra_files = extra_files)
+    all_extra_files = vcat(extra_files, _expand_host_extension_watch_files(host_exts))
+    dep_files = _collect_source_files(source_fns; extra_files = all_extra_files)
+    host_ext_desc = _host_extensions_fingerprint(host_exts)
     cache_key = _compute_island_cache_key(;
         component_name = component_name,
         island_mod_name = nameof(island_mod),
         phase2_exprs = phase2_exprs,
+        keep_exprs = keep_export_calls,
         host_modules = host_mods,
+        host_extensions_desc = host_ext_desc,
         optimize = optimize_wasm,
         opt_level = effective_opt_level,
         exception_mode = exception_mode,

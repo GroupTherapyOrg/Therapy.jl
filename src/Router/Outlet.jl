@@ -153,7 +153,7 @@ function render_outlet(node::OutletNode)
     if child === nothing
         # No child route content - use fallback if provided
         if node.fallback !== nothing
-            return node.fallback isa Function ? node.fallback() : node.fallback
+            return node.fallback isa Function ? Base.invokelatest(node.fallback) : node.fallback
         else
             # Return an empty div placeholder
             return VNode(:div, Dict{Symbol, Any}(:data_outlet => "empty"), Any[])
@@ -162,7 +162,7 @@ function render_outlet(node::OutletNode)
 
     # Render the child content
     if child isa Function
-        return child()
+        return Base.invokelatest(child)
     else
         return child
     end
@@ -355,7 +355,7 @@ function render_nested_routes(matched_stack::Vector, params::Dict{Symbol, String
 
             # Render this level's component
             if route.component isa Function
-                return route.component()
+                return Base.invokelatest(route.component)
             else
                 return route.component
             end

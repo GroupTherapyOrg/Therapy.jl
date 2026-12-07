@@ -1,12 +1,14 @@
-# WebSocket.jl - WebSocket connection handling for real-time features
+# WebSocket.jl - Thread-safe, binary-capable WebSocket server for Therapy.jl
 #
 # Provides WebSocket server functionality for Therapy.jl apps.
-# Handles connection lifecycle, message routing, and broadcast.
+# Handles connection lifecycle, O(room_size) channel pub/sub, JSON text frames,
+# RFC 6455 binary frames (opcode 0x02), and route-based custom WebSocket handlers.
 #
 # Two modes:
-# 1. Managed connections (existing): handle_websocket() with WSConnection,
-#    lifecycle callbacks, JSON message dispatch — used by default /ws endpoint.
-# 2. Route-based (new, Oxygen pattern): websocket(path, handler) for custom
+# 1. Managed connections: handle_websocket() with WSConnection, lifecycle
+#    callbacks, channel pub/sub, JSON text dispatch, and binary frame dispatch
+#    on the default /ws endpoint.
+# 2. Route-based (Oxygen pattern): websocket(path, handler) for custom
 #    WebSocket endpoints with raw WebSocket access.
 
 using HTTP
@@ -17,18 +19,22 @@ using UUIDs
 mutable struct WSConnection
     id::String
     socket::Union{HTTP.WebSockets.WebSocket, Nothing}
-    subscriptions::Set{String}  # Channel names this connection is subscribed to
+    subscriptions::Set{String}  # Channel names this connection is subscribed to (guarded by _WS_LOCK)
     metadata::Dict{String, Any} # Custom data (e.g., user info)
 end
 
-# Global connection registry (guarded by _WS_LOCK)
+# Global connection and channel subscriber registries (all guarded by _WS_LOCK)
 const _WS_LOCK = ReentrantLock()
 const WS_CONNECTIONS = Dict{String, WSConnection}()
+const CHANNEL_SUBSCRIBERS = Dict{String, Set{WSConnection}}()
 
-# Callbacks for connection lifecycle
+# Callbacks for connection lifecycle and message dispatch (all guarded by _WS_LOCK)
 const ON_CONNECT_CALLBACKS = Function[]
 const ON_DISCONNECT_CALLBACKS = Function[]
 const ON_DEV_RUNTIME_ERROR_CALLBACKS = Function[]
+const ON_CHANNEL_MESSAGE_CALLBACKS = Function[]
+const ON_CHANNEL_BINARY_CALLBACKS = Function[]
+const ON_WS_BINARY_CALLBACKS = Function[]
 
 """
 Register a callback to run when a WebSocket connects.
@@ -37,12 +43,14 @@ function on_ws_connect(fn::Function)
     lock(_WS_LOCK) do
         push!(ON_CONNECT_CALLBACKS, fn)
     end
+    return nothing
 end
 
 function off_ws_connect(fn::Function)
     lock(_WS_LOCK) do
         filter!(cb -> cb !== fn, ON_CONNECT_CALLBACKS)
     end
+    return nothing
 end
 
 """
@@ -52,17 +60,86 @@ function on_ws_disconnect(fn::Function)
     lock(_WS_LOCK) do
         push!(ON_DISCONNECT_CALLBACKS, fn)
     end
+    return nothing
+end
+
+function off_ws_disconnect(fn::Function)
+    lock(_WS_LOCK) do
+        filter!(cb -> cb !== fn, ON_DISCONNECT_CALLBACKS)
+    end
+    return nothing
 end
 
 function on_dev_runtime_error(fn::Function)
     lock(_WS_LOCK) do
         push!(ON_DEV_RUNTIME_ERROR_CALLBACKS, fn)
     end
+    return nothing
 end
 
 function off_dev_runtime_error(fn::Function)
     lock(_WS_LOCK) do
         filter!(cb -> cb !== fn, ON_DEV_RUNTIME_ERROR_CALLBACKS)
+    end
+    return nothing
+end
+
+# Internal helper: remove a connection from WS_CONNECTIONS and CHANNEL_SUBSCRIBERS.
+# Caller MUST hold _WS_LOCK. Does NOT empty conn.subscriptions when clear_subs=false
+# so on_ws_disconnect callbacks can inspect the channels the connection belonged to.
+function _remove_connection_locked!(conn::WSConnection; clear_subs::Bool = true)
+    if get(WS_CONNECTIONS, conn.id, nothing) === conn
+        delete!(WS_CONNECTIONS, conn.id)
+    end
+    for ch in conn.subscriptions
+        subs = get(CHANNEL_SUBSCRIBERS, ch, nothing)
+        if subs !== nothing
+            delete!(subs, conn)
+            isempty(subs) && delete!(CHANNEL_SUBSCRIBERS, ch)
+        end
+    end
+    if clear_subs
+        empty!(conn.subscriptions)
+    end
+    return nothing
+end
+
+# Internal helper: clean up a dead/closed connection discovered during send/broadcast.
+# Never holds _WS_LOCK while closing the socket.
+function _cleanup_dead_connection!(conn::WSConnection)
+    lock(_WS_LOCK) do
+        _remove_connection_locked!(conn; clear_subs = true)
+    end
+    sock = conn.socket
+    if sock !== nothing
+        try
+            if !HTTP.WebSockets.isclosed(sock)
+                close(sock)
+            end
+        catch
+        end
+    end
+    return nothing
+end
+
+# Internal helper: send a text (String) or binary (Vector{UInt8}) frame cleanly.
+# Never called while holding _WS_LOCK. Cleans up dead sockets without throwing.
+function _send_ws_raw(conn::WSConnection, payload)::Bool
+    sock = conn.socket
+    sock === nothing && return false
+    if HTTP.WebSockets.isclosed(sock)
+        _cleanup_dead_connection!(conn)
+        return false
+    end
+    try
+        HTTP.WebSockets.send(sock, payload)
+        return true
+    catch e
+        if !(e isa EOFError || e isa Base.IOError || e isa HTTP.WebSockets.WebSocketError)
+            @warn "Failed to send WebSocket frame" exception = e connection = conn.id
+        end
+        _cleanup_dead_connection!(conn)
+        return false
     end
 end
 
@@ -91,11 +168,14 @@ function handle_websocket(stream::HTTP.Stream)
                 end
             end
 
-            # Message loop
+            # Message loop (supports both RFC 6455 text frames and binary frames)
             while !HTTP.WebSockets.isclosed(ws)
                 try
                     data = HTTP.WebSockets.receive(ws)
-                    if !isempty(data)
+                    if data isa AbstractVector{UInt8}
+                        bytes = data isa Vector{UInt8} ? data : Vector{UInt8}(data)
+                        handle_ws_binary(conn, bytes)
+                    elseif !isempty(data)
                         msg_str = String(data)
                         try
                             msg = JSON.parse(msg_str)
@@ -106,7 +186,7 @@ function handle_websocket(stream::HTTP.Stream)
                         end
                     end
                 catch e
-                    if e isa HTTP.WebSockets.WebSocketError
+                    if e isa HTTP.WebSockets.WebSocketError || e isa EOFError
                         break # Clean close
                     end
                     rethrow(e)
@@ -118,10 +198,10 @@ function handle_websocket(stream::HTTP.Stream)
             end
         finally
             disconnect_cbs = lock(_WS_LOCK) do
-                delete!(WS_CONNECTIONS, conn_id)
+                _remove_connection_locked!(conn; clear_subs = false)
                 copy(ON_DISCONNECT_CALLBACKS)
             end
-            # Run disconnect callbacks
+            # Run disconnect callbacks outside _WS_LOCK
             for cb in disconnect_cbs
                 try
                     cb(conn)
@@ -129,15 +209,57 @@ function handle_websocket(stream::HTTP.Stream)
                     @warn "WebSocket on_disconnect callback error" exception = e
                 end
             end
+            lock(_WS_LOCK) do
+                empty!(conn.subscriptions)
+            end
         end
     end
 end
 
 """
-Handle an incoming WebSocket message.
+Handle an incoming binary WebSocket frame (RFC 6455 opcode 0x02).
+Dispatches to all `on_ws_binary` callbacks with `(conn, data)` and to all
+`on_channel_binary` callbacks with `(channel, conn, data)` for each channel
+`conn` is currently subscribed to. Callbacks are snapshotted under `_WS_LOCK`
+and invoked outside the lock.
+"""
+function handle_ws_binary(conn::WSConnection, data::AbstractVector{UInt8})
+    bytes = data isa Vector{UInt8} ? data : Vector{UInt8}(data)
+    ws_cbs, ch_cbs, subs = lock(_WS_LOCK) do
+        (
+            copy(ON_WS_BINARY_CALLBACKS),
+            copy(ON_CHANNEL_BINARY_CALLBACKS),
+            collect(conn.subscriptions),
+        )
+    end
+
+    for cb in ws_cbs
+        try
+            cb(conn, bytes)
+        catch e
+            @warn "WebSocket binary callback error" exception = e connection = conn.id
+        end
+    end
+
+    if !isempty(ch_cbs) && !isempty(subs)
+        for ch in subs
+            for cb in ch_cbs
+                try
+                    cb(ch, conn, bytes)
+                catch e
+                    @warn "Channel binary callback error" exception = e channel = ch connection = conn.id
+                end
+            end
+        end
+    end
+    return nothing
+end
+
+"""
+Handle an incoming JSON WebSocket text message.
 Dispatches by message type. Extensible via custom action handlers.
 """
-function handle_ws_message(conn::WSConnection, msg::AbstractDict{String, Any})
+function handle_ws_message(conn::WSConnection, msg::AbstractDict)
     msg_type = get(msg, "type", nothing)
 
     if msg_type == "action"
@@ -162,8 +284,9 @@ function handle_ws_message(conn::WSConnection, msg::AbstractDict{String, Any})
         # Subscribe to a channel
         channel = get(msg, "channel", nothing)
         if channel !== nothing
-            subscribe(conn, String(channel))
-            send_ws_message(conn, Dict("type" => "subscribed", "channel" => channel))
+            ch = String(channel)
+            subscribe(conn, ch)
+            send_ws_message(conn, Dict("type" => "subscribed", "channel" => ch))
         else
             send_ws_error(conn, "subscribe requires 'channel' field")
         end
@@ -171,24 +294,31 @@ function handle_ws_message(conn::WSConnection, msg::AbstractDict{String, Any})
         # Unsubscribe from a channel
         channel = get(msg, "channel", nothing)
         if channel !== nothing
-            unsubscribe(conn, String(channel))
-            send_ws_message(conn, Dict("type" => "unsubscribed", "channel" => channel))
+            ch = String(channel)
+            unsubscribe(conn, ch)
+            send_ws_message(conn, Dict("type" => "unsubscribed", "channel" => ch))
         else
             send_ws_error(conn, "unsubscribe requires 'channel' field")
         end
     elseif msg_type == "channel_message"
-        # Message to a channel — dispatch to callbacks
+        # Message to a channel: check subscription and copy callbacks under lock
         channel = get(msg, "channel", nothing)
-        if channel !== nothing && channel in conn.subscriptions
-            for cb in ON_CHANNEL_MESSAGE_CALLBACKS
-                try
-                    cb(String(channel), conn, msg)
-                catch e
-                    @warn "Channel message callback error" exception = e channel = channel
-                end
+        if channel !== nothing
+            ch = String(channel)
+            is_sub, cbs = lock(_WS_LOCK) do
+                (ch in conn.subscriptions, copy(ON_CHANNEL_MESSAGE_CALLBACKS))
             end
-        elseif channel !== nothing
-            send_ws_error(conn, "Not subscribed to channel: $channel")
+            if is_sub
+                for cb in cbs
+                    try
+                        cb(ch, conn, msg)
+                    catch e
+                        @warn "Channel message callback error" exception = e channel = ch
+                    end
+                end
+            else
+                send_ws_error(conn, "Not subscribed to channel: $ch")
+            end
         else
             send_ws_error(conn, "channel_message requires 'channel' field")
         end
@@ -201,7 +331,7 @@ end
 """
 Handle a client action.
 """
-function handle_client_action(conn::WSConnection, msg::AbstractDict{String, Any})
+function handle_client_action(conn::WSConnection, msg::AbstractDict)
     action = get(msg, "action", nothing)
     payload = get(msg, "payload", nothing)
 
@@ -210,35 +340,83 @@ function handle_client_action(conn::WSConnection, msg::AbstractDict{String, Any}
 end
 
 """
-Send a message to a specific WebSocket connection.
+    send_ws_message(conn::WSConnection, msg::AbstractDict) -> Bool
+
+Send a JSON-encoded text frame (RFC 6455 opcode 0x01) to a specific WebSocket
+connection. Returns `true` if sent, `false` if the connection is closed or
+unavailable.
 """
-function send_ws_message(conn::WSConnection, msg::Dict)
-    conn.socket === nothing && return
-    try
-        json_msg = JSON.json(msg)
-        HTTP.WebSockets.send(conn.socket, json_msg)
-    catch e
-        @warn "Failed to send WebSocket message" exception = e connection = conn.id
-    end
+function send_ws_message(conn::WSConnection, msg::AbstractDict)::Bool
+    conn.socket === nothing && return false
+    json_msg = JSON.json(msg)
+    return _send_ws_raw(conn, json_msg)
+end
+
+"""
+    send_ws_binary(conn::WSConnection, data::AbstractVector{UInt8}) -> Bool
+
+Send a raw binary frame (RFC 6455 opcode 0x02) to a specific WebSocket
+connection. Returns `true` if sent, `false` if the connection is closed or
+unavailable.
+"""
+function send_ws_binary(conn::WSConnection, data::AbstractVector{UInt8})::Bool
+    conn.socket === nothing && return false
+    bytes = data isa Vector{UInt8} ? data : Vector{UInt8}(data)
+    return _send_ws_raw(conn, bytes)
 end
 
 """
 Send an error message to a WebSocket connection.
 """
-function send_ws_error(conn::WSConnection, error_msg::String)
-    send_ws_message(conn, Dict("type" => "error", "message" => error_msg))
+function send_ws_error(conn::WSConnection, error_msg::AbstractString)
+    send_ws_message(conn, Dict("type" => "error", "message" => String(error_msg)))
 end
 
 """
-Broadcast a message to all connected WebSockets.
+Broadcast a JSON message to all connected WebSockets.
+Serializes JSON once and releases `_WS_LOCK` before performing socket I/O.
 """
-function broadcast_all(msg::Dict)
+function broadcast_all(msg::AbstractDict)::Int
     conns = lock(_WS_LOCK) do
         collect(values(WS_CONNECTIONS))
     end
+    isempty(conns) && return 0
+    json_msg = JSON.json(msg)
+    sent = 0
     for conn in conns
-        send_ws_message(conn, msg)
+        if _send_ws_raw(conn, json_msg)
+            sent += 1
+        end
     end
+    return sent
+end
+
+"""
+    broadcast_all_binary(data::AbstractVector{UInt8}; exclude=nothing) -> Int
+
+Broadcast a binary WebSocket frame (RFC 6455 opcode 0x02) to all connected
+WebSockets, optionally excluding one connection.
+"""
+function broadcast_all_binary(
+    data::AbstractVector{UInt8};
+    exclude::Union{WSConnection, Nothing} = nothing,
+)::Int
+    conns = lock(_WS_LOCK) do
+        if exclude === nothing
+            collect(values(WS_CONNECTIONS))
+        else
+            WSConnection[c for c in values(WS_CONNECTIONS) if c.id != exclude.id]
+        end
+    end
+    isempty(conns) && return 0
+    bytes = data isa Vector{UInt8} ? data : Vector{UInt8}(data)
+    sent = 0
+    for conn in conns
+        if _send_ws_raw(conn, bytes)
+            sent += 1
+        end
+    end
+    return sent
 end
 
 """
@@ -260,116 +438,285 @@ function ws_connection_ids()
 end
 
 # =============================================================================
-# Channel/Room Subscriptions — first-class Therapy feature
+# Channel/Room Subscriptions - O(room_size), thread-safe first-class feature
 # =============================================================================
-#
-# WSConnection.subscriptions stores channel names. These functions make
-# Sessions.jl's MESSAGE_CHANNELS + on_channel_message pattern a clean
-# first-class feature instead of monkey-patching.
-
-# Channel message callbacks: fn(channel::String, conn::WSConnection, msg::Dict)
-const ON_CHANNEL_MESSAGE_CALLBACKS = Function[]
 
 """
-    subscribe(conn::WSConnection, channel::String)
+    subscribe(conn::WSConnection, channel::AbstractString)
 
-Subscribe a connection to a channel. The connection will receive messages
-broadcast to that channel via `broadcast_channel`.
+Subscribe a connection to a channel. Updates both `conn.subscriptions` and
+`CHANNEL_SUBSCRIBERS[channel]` atomically under `_WS_LOCK`.
 """
-function subscribe(conn::WSConnection, channel::String)
-    push!(conn.subscriptions, channel)
+function subscribe(conn::WSConnection, channel::AbstractString)
+    ch = String(channel)
+    lock(_WS_LOCK) do
+        push!(conn.subscriptions, ch)
+        subs = get!(CHANNEL_SUBSCRIBERS, ch) do
+            Set{WSConnection}()
+        end
+        push!(subs, conn)
+    end
+    return nothing
 end
 
 """
-    unsubscribe(conn::WSConnection, channel::String)
+    unsubscribe(conn::WSConnection, channel::AbstractString)
 
-Unsubscribe a connection from a channel.
+Unsubscribe a connection from a channel. Removes the channel entry from
+`CHANNEL_SUBSCRIBERS` once its last subscriber leaves.
 """
-function unsubscribe(conn::WSConnection, channel::String)
-    delete!(conn.subscriptions, channel)
+function unsubscribe(conn::WSConnection, channel::AbstractString)
+    ch = String(channel)
+    lock(_WS_LOCK) do
+        delete!(conn.subscriptions, ch)
+        subs = get(CHANNEL_SUBSCRIBERS, ch, nothing)
+        if subs !== nothing
+            delete!(subs, conn)
+            isempty(subs) && delete!(CHANNEL_SUBSCRIBERS, ch)
+        end
+    end
+    return nothing
 end
 
 """
     get_subscriptions(conn::WSConnection) -> Set{String}
 
-Get the set of channels a connection is subscribed to.
+Return a thread-safe snapshot copy of the channels a connection is subscribed to.
 """
-get_subscriptions(conn::WSConnection) = conn.subscriptions
-
-"""
-    broadcast_channel(channel::String, msg::Dict)
-
-Broadcast a message to all connections subscribed to the given channel.
-"""
-function broadcast_channel(channel::String, msg::Dict)
-    conns = lock(_WS_LOCK) do
-        collect(values(WS_CONNECTIONS))
+function get_subscriptions(conn::WSConnection)::Set{String}
+    lock(_WS_LOCK) do
+        copy(conn.subscriptions)
     end
-    for conn in conns
-        if channel in conn.subscriptions
-            send_ws_message(conn, msg)
+end
+
+# Internal helper: O(room_size) snapshot of live subscribers for a channel.
+# Lazily prunes any connections removed directly from WS_CONNECTIONS.
+function _channel_subscribers_snapshot(
+    channel::AbstractString;
+    exclude::Union{WSConnection, Nothing} = nothing,
+)::Vector{WSConnection}
+    ch = String(channel)
+    lock(_WS_LOCK) do
+        subs = get(CHANNEL_SUBSCRIBERS, ch, nothing)
+        subs === nothing && return WSConnection[]
+        result = WSConnection[]
+        sizehint!(result, length(subs))
+        stale = nothing
+        for conn in subs
+            if get(WS_CONNECTIONS, conn.id, nothing) !== conn
+                if stale === nothing
+                    stale = WSConnection[]
+                end
+                push!(stale, conn)
+                continue
+            end
+            if exclude === nothing || conn.id != exclude.id
+                push!(result, conn)
+            end
         end
+        if stale !== nothing
+            for c in stale
+                delete!(subs, c)
+            end
+            isempty(subs) && delete!(CHANNEL_SUBSCRIBERS, ch)
+        end
+        return result
     end
 end
 
 """
-    broadcast_channel(channel::String, msg::Dict, exclude::WSConnection)
+    broadcast_channel(channel::AbstractString, msg::AbstractDict; exclude=nothing) -> Int
+
+Broadcast a JSON message to all connections subscribed to `channel` in
+O(room_size) time. Serializes JSON once, releases `_WS_LOCK` before socket I/O,
+and isolates/cleans up closed sockets without stalling healthy subscribers.
+"""
+function broadcast_channel(
+    channel::AbstractString,
+    msg::AbstractDict;
+    exclude::Union{WSConnection, Nothing} = nothing,
+)::Int
+    conns = _channel_subscribers_snapshot(channel; exclude = exclude)
+    isempty(conns) && return 0
+    json_msg = JSON.json(msg)
+    sent = 0
+    for conn in conns
+        if _send_ws_raw(conn, json_msg)
+            sent += 1
+        end
+    end
+    return sent
+end
+
+"""
+    broadcast_channel(channel::AbstractString, msg::AbstractDict, exclude::WSConnection) -> Int
 
 Broadcast to all subscribers of a channel, excluding one connection.
 """
-function broadcast_channel(channel::String, msg::Dict, exclude::WSConnection)
-    conns = lock(_WS_LOCK) do
-        collect(values(WS_CONNECTIONS))
-    end
+function broadcast_channel(
+    channel::AbstractString,
+    msg::AbstractDict,
+    exclude::WSConnection,
+)::Int
+    return broadcast_channel(channel, msg; exclude = exclude)
+end
+
+"""
+    broadcast_channel_binary(channel::AbstractString, data::AbstractVector{UInt8}; exclude=nothing) -> Int
+
+Broadcast a raw binary frame (RFC 6455 opcode 0x02) to all connections
+subscribed to `channel` in O(room_size) time, optionally excluding one
+connection. Releases `_WS_LOCK` before socket I/O and cleans up closed sockets.
+"""
+function broadcast_channel_binary(
+    channel::AbstractString,
+    data::AbstractVector{UInt8};
+    exclude::Union{WSConnection, Nothing} = nothing,
+)::Int
+    conns = _channel_subscribers_snapshot(channel; exclude = exclude)
+    isempty(conns) && return 0
+    bytes = data isa Vector{UInt8} ? data : Vector{UInt8}(data)
+    sent = 0
     for conn in conns
-        if channel in conn.subscriptions && conn.id != exclude.id
-            send_ws_message(conn, msg)
+        if _send_ws_raw(conn, bytes)
+            sent += 1
         end
     end
+    return sent
+end
+
+function broadcast_channel_binary(
+    channel::AbstractString,
+    data::AbstractVector{UInt8},
+    exclude::WSConnection,
+)::Int
+    return broadcast_channel_binary(channel, data; exclude = exclude)
 end
 
 """
-    channel_connections(channel::String) -> Vector{WSConnection}
+    channel_connections(channel::AbstractString) -> Vector{WSConnection}
 
-Get all connections subscribed to a channel.
+Get all active connections subscribed to a channel in O(room_size) time.
 """
-function channel_connections(channel::String)
-    lock(_WS_LOCK) do
-        [conn for (_, conn) in WS_CONNECTIONS if channel in conn.subscriptions]
-    end
+function channel_connections(channel::AbstractString)::Vector{WSConnection}
+    return _channel_subscribers_snapshot(channel)
 end
 
 """
-    channel_count(channel::String) -> Int
+    channel_count(channel::AbstractString) -> Int
 
-Get the number of connections subscribed to a channel.
+Get the number of active connections subscribed to a channel in O(room_size) time.
 """
-function channel_count(channel::String)
+function channel_count(channel::AbstractString)::Int
+    ch = String(channel)
     lock(_WS_LOCK) do
-        count(p -> channel in p.second.subscriptions, WS_CONNECTIONS)
+        subs = get(CHANNEL_SUBSCRIBERS, ch, nothing)
+        subs === nothing && return 0
+        n = 0
+        stale = nothing
+        for conn in subs
+            if get(WS_CONNECTIONS, conn.id, nothing) !== conn
+                if stale === nothing
+                    stale = WSConnection[]
+                end
+                push!(stale, conn)
+            else
+                n += 1
+            end
+        end
+        if stale !== nothing
+            for c in stale
+                delete!(subs, c)
+            end
+            isempty(subs) && delete!(CHANNEL_SUBSCRIBERS, ch)
+        end
+        return n
     end
 end
 
 """
     on_channel_message(fn::Function)
 
-Register a callback for channel messages. The callback receives
-`(channel::String, conn::WSConnection, msg::Dict)`.
+Register a callback for JSON channel messages. The callback receives
+`(channel::String, conn::WSConnection, msg::AbstractDict)`.
 
-This is invoked when a message with `"type" => "channel_message"` and a
-`"channel"` field is received on the managed WebSocket endpoint.
+Invoked when a JSON text message with `"type" => "channel_message"` and a
+subscribed `"channel"` field is received on the managed WebSocket endpoint.
 """
 function on_channel_message(fn::Function)
-    push!(ON_CHANNEL_MESSAGE_CALLBACKS, fn)
+    lock(_WS_LOCK) do
+        push!(ON_CHANNEL_MESSAGE_CALLBACKS, fn)
+    end
+    return nothing
+end
+
+"""
+    off_channel_message(fn::Function)
+
+Unregister a previously registered `on_channel_message` callback.
+"""
+function off_channel_message(fn::Function)
+    lock(_WS_LOCK) do
+        filter!(cb -> cb !== fn, ON_CHANNEL_MESSAGE_CALLBACKS)
+    end
+    return nothing
+end
+
+"""
+    on_channel_binary(fn::Function)
+
+Register a callback for binary WebSocket frames (RFC 6455 opcode 0x02) on
+subscribed channels. The callback receives
+`(channel::String, conn::WSConnection, data::Vector{UInt8})`.
+"""
+function on_channel_binary(fn::Function)
+    lock(_WS_LOCK) do
+        push!(ON_CHANNEL_BINARY_CALLBACKS, fn)
+    end
+    return nothing
+end
+
+"""
+    off_channel_binary(fn::Function)
+
+Unregister a previously registered `on_channel_binary` callback.
+"""
+function off_channel_binary(fn::Function)
+    lock(_WS_LOCK) do
+        filter!(cb -> cb !== fn, ON_CHANNEL_BINARY_CALLBACKS)
+    end
+    return nothing
+end
+
+"""
+    on_ws_binary(fn::Function)
+
+Register a connection-level callback for all incoming binary WebSocket frames
+(RFC 6455 opcode 0x02) on the managed `/ws` endpoint. The callback receives
+`(conn::WSConnection, data::Vector{UInt8})`.
+"""
+function on_ws_binary(fn::Function)
+    lock(_WS_LOCK) do
+        push!(ON_WS_BINARY_CALLBACKS, fn)
+    end
+    return nothing
+end
+
+"""
+    off_ws_binary(fn::Function)
+
+Unregister a previously registered `on_ws_binary` callback.
+"""
+function off_ws_binary(fn::Function)
+    lock(_WS_LOCK) do
+        filter!(cb -> cb !== fn, ON_WS_BINARY_CALLBACKS)
+    end
+    return nothing
 end
 
 # =============================================================================
-# WebSocket Route Registration — ported from Oxygen.jl's @websocket pattern
+# WebSocket Route Registration - ported from Oxygen.jl's @websocket pattern
 # =============================================================================
-#
-# Oxygen registers WebSocket routes via route(["WEBSOCKET"], path, func).
-# The handler receives (ws::WebSocket) or (ws::WebSocket, params...).
-# We port this as plain functions: websocket(path, handler).
 
 struct WSRoute
     pattern::String
@@ -379,35 +726,17 @@ struct WSRoute
     middleware::Vector{Function} # Middleware applied to upgrade request
 end
 
-# Global route registry
+# Global route registry (guarded by _WS_LOCK)
 const WS_ROUTE_REGISTRY = WSRoute[]
 
 """
-    websocket(path::String, handler::Function)
+    websocket(path::String, handler::Function; middleware=[])
 
 Register a WebSocket route. Ported from Oxygen.jl's underlying websocket
 registration function (what `@websocket` expands to).
 
 The handler receives a `HTTP.WebSockets.WebSocket` object (and optionally
 a `Dict{Symbol,String}` of path params for parameterized routes).
-
-# Examples
-```julia
-# Simple echo server
-websocket("/ws/echo") do ws
-    for msg in ws
-        HTTP.WebSockets.send(ws, "Echo: \$msg")
-    end
-end
-
-# With path parameters (WS-002)
-websocket("/ws/room/:id") do ws, params
-    room_id = params[:id]
-    for msg in ws
-        HTTP.WebSockets.send(ws, "[\$room_id] \$msg")
-    end
-end
-```
 """
 function websocket(path::String, handler::Function; middleware::Vector = Function[])
     segments = collect(String, split(path, "/"; keepempty = false))
@@ -417,10 +746,11 @@ function websocket(path::String, handler::Function; middleware::Vector = Functio
             push!(param_names, Symbol(seg[2:end]))
         end
     end
-    push!(
-        WS_ROUTE_REGISTRY,
-        WSRoute(path, segments, param_names, handler, Function[mw for mw in middleware]),
-    )
+    route = WSRoute(path, segments, param_names, handler, Function[mw for mw in middleware])
+    lock(_WS_LOCK) do
+        push!(WS_ROUTE_REGISTRY, route)
+    end
+    return nothing
 end
 
 # do-block support (Julia convention)
@@ -435,25 +765,37 @@ websocket(handler::Function, path::String; middleware::Vector = Function[]) = we
 
 Return registered WebSocket route patterns. Useful for debugging.
 """
-ws_routes() = [r.pattern for r in WS_ROUTE_REGISTRY]
+function ws_routes()
+    lock(_WS_LOCK) do
+        [r.pattern for r in WS_ROUTE_REGISTRY]
+    end
+end
 
 """
     clear_ws_routes!()
 
 Clear all registered WebSocket routes. Used in tests.
 """
-clear_ws_routes!() = empty!(WS_ROUTE_REGISTRY)
+function clear_ws_routes!()
+    lock(_WS_LOCK) do
+        empty!(WS_ROUTE_REGISTRY)
+    end
+    return nothing
+end
 
 """
-    match_ws_route(path::String) -> Union{Tuple{Function, Dict{Symbol,String}, Vector{Function}}, Nothing}
+    match_ws_route(path::AbstractString) -> Union{Tuple{Function, Dict{Symbol,String}, Vector{Function}}, Nothing}
 
 Match a URL path against registered WebSocket routes.
 Returns (handler, params, middleware) on match, nothing otherwise.
 """
 function match_ws_route(path::AbstractString)
     path_parts = split(path, "/"; keepempty = false)
+    routes = lock(_WS_LOCK) do
+        copy(WS_ROUTE_REGISTRY)
+    end
 
-    for route in WS_ROUTE_REGISTRY
+    for route in routes
         params = _try_match_ws(route, path_parts)
         if params !== nothing
             return (route.handler, params, route.middleware)
@@ -498,16 +840,6 @@ upgrades and invokes the handler.
 Returns `true` if the upgrade was handled, `false` otherwise.
 
 Also handles the default managed `/ws` endpoint via `handle_websocket(stream)`.
-
-# Usage in stream handlers
-```julia
-function my_stream_handler(stream::HTTP.Stream)
-    if handle_ws_upgrade(stream)
-        return  # WebSocket handled
-    end
-    # ... normal HTTP handling ...
-end
-```
 """
 function handle_ws_upgrade(stream::HTTP.Stream)
     request = stream.message

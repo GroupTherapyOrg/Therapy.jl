@@ -284,7 +284,7 @@ end
 
 function render_html!(io::IO, node::IslandDef, ctx::SSRContext)
     # If an IslandDef is rendered directly, call it first to get IslandVNode
-    render_html!(io, node(), ctx)
+    render_html!(io, Base.invokelatest(node), ctx)
 end
 
 function render_html!(io::IO, node::AbstractString, ctx::SSRContext)
@@ -315,26 +315,26 @@ function render_html!(io::IO, node::Nothing, ctx::SSRContext)
 end
 
 function render_html!(io::IO, node::Function, ctx::SSRContext)
-    # Call function (e.g., signal getter) and render its result
-    result = node()
+    # Call function (e.g., signal getter or hot-reloaded component) safely across world ages
+    result = Base.invokelatest(node)
     render_html!(io, result, ctx)
 end
 
 function render_html!(io::IO, node::SignalGetter, ctx::SSRContext)
-    # Call signal getter and render its value
-    result = node()
+    # Call signal getter safely across world ages and render its value
+    result = Base.invokelatest(node)
     render_html!(io, result, ctx)
 end
 
 function render_html!(io::IO, node::MemoAnalysisGetter, ctx::SSRContext)
-    # Call memo getter and render its cached value
-    result = node()
+    # Call memo getter safely across world ages and render its cached value
+    result = Base.invokelatest(node)
     render_html!(io, result, ctx)
 end
 
 function render_html!(io::IO, node::MemoGetter, ctx::SSRContext)
-    # Call runtime memo getter and render its cached value
-    result = node()
+    # Call runtime memo getter safely across world ages and render its cached value
+    result = Base.invokelatest(node)
     render_html!(io, result, ctx)
 end
 
@@ -355,7 +355,7 @@ function render_html!(io::IO, node::ForNode, ctx::SSRContext)
             node.items isa SignalGetter ||
             node.items isa MemoAnalysisGetter ||
             node.items isa MemoGetter
-        node.items()
+        Base.invokelatest(node.items)
     else
         node.items
     end
@@ -391,7 +391,7 @@ function render_html!(io::IO, node::SuspenseNode, ctx::SSRContext)
     if node.initial_loading
         # Render fallback content while loading
         if node.fallback !== nothing
-            fallback_content = node.fallback isa Function ? node.fallback() : node.fallback
+            fallback_content = node.fallback isa Function ? Base.invokelatest(node.fallback) : node.fallback
             render_html!(io, fallback_content, ctx)
         end
     else
@@ -428,11 +428,11 @@ function render_html!(io::IO, node::ErrorBoundaryNode, ctx::SSRContext)
             fallback_content = if node.fallback isa Function
                 # Fallback expects (error, reset) arguments
                 try
-                    node.fallback(node.error, reset_fn)
+                    Base.invokelatest(node.fallback, node.error, reset_fn)
                 catch
                     # Fallback might only take error, try that
                     try
-                        node.fallback(node.error)
+                        Base.invokelatest(node.fallback, node.error)
                     catch
                         # Last resort - just return text
                         "Error: $(node.error)"

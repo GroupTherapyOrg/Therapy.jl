@@ -85,17 +85,17 @@ end
 ```
 """
 function Show(render::Function, condition::Function; fallback = nothing)
-    initial = condition()
+    initial = Base.invokelatest(condition)
     visible = !isnothing(initial) && initial != false && initial != 0
     # During @island analysis or island SSR, always evaluate content so hydration markers
     # and DocumentFragment DOM exist when toggled client-side. Outside islands, stay lazy.
     should_eval = visible || is_signal_analysis_mode() || _reactive_task_state().in_island_ssr
-    content = should_eval ? render() : nothing
+    content = should_eval ? Base.invokelatest(render) : nothing
     ShowNode(condition, content, fallback, visible)
 end
 
 function Show(render::Function, condition::Bool; fallback = nothing)
-    content = condition ? render() : nothing
+    content = condition ? Base.invokelatest(render) : nothing
     ShowNode(() -> condition, content, fallback, condition)
 end
 
@@ -105,10 +105,10 @@ function Show(
     condition::Union{SignalGetter, MemoGetter, MemoAnalysisGetter};
     fallback = nothing,
 )
-    initial = condition()
+    initial = Base.invokelatest(condition)
     visible = !isnothing(initial) && initial != false && initial != 0
     should_eval = visible || is_signal_analysis_mode() || _reactive_task_state().in_island_ssr
-    content = should_eval ? render() : nothing
+    content = should_eval ? Base.invokelatest(render) : nothing
     ShowNode(condition, content, fallback, visible)
 end
 

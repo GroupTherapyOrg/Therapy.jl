@@ -74,6 +74,7 @@ $(dev_flag_line)
 
         try {
             ws = new WebSocket(getWsUrl());
+            ws.binaryType = 'arraybuffer';
 
             ws.onopen = function() {
                 console.log('[WS] Connected to server');
@@ -82,6 +83,12 @@ $(dev_flag_line)
             };
 
             ws.onmessage = function(e) {
+                if (e.data instanceof ArrayBuffer) {
+                    window.dispatchEvent(new CustomEvent('therapy:ws:binary', {
+                        detail: new Uint8Array(e.data)
+                    }));
+                    return;
+                }
                 try {
                     const msg = JSON.parse(e.data);
                     handleMessage(msg);
@@ -178,6 +185,12 @@ $(hmr_block)
         }
     }
 
+    function sendBinary(bytes) {
+        if (ws && ws.readyState === WebSocket.OPEN) {
+            ws.send(bytes);
+        }
+    }
+
     function sendAction(action, payload) {
         send({ type: 'action', action: action, payload: payload });
     }
@@ -204,6 +217,7 @@ $(hmr_block)
         showStaticModeWarningOnNewElements: showStaticModeWarningOnNewElements,
         sendAction: sendAction,
         send: send,
+        sendBinary: sendBinary,
         isConnected: isConnected,
         getConnectionId: getConnectionId,
         isStaticMode: function() { return isStaticMode; }$(report_runtime_err_prop)

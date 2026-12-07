@@ -93,7 +93,7 @@ function create_memo(fn::Function)
         local initial_value
         local memo_deps_captured::Vector{Int}
         try
-            initial_value = fn()
+            initial_value = Base.invokelatest(fn)
             memo_deps_captured = copy(state.effect_memo_deps)
         finally
             pop_effect_context!()
@@ -164,7 +164,7 @@ function compute_with_tracking(fn::Function, dependencies::Set{Any})
     tracking_context = TrackingContext(dependencies)
     push_effect_context!(tracking_context)
     try
-        return fn()
+        return Base.invokelatest(fn)
     finally
         pop_effect_context!()
     end

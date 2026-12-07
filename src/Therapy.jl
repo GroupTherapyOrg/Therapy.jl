@@ -155,19 +155,21 @@ export json_response, create_api_router
 export json_body, text_body, form_body, query_params
 
 # Exports - Static Files
-export staticfiles, dynamicfiles
+export staticfiles, dynamicfiles, asset_url
 
 # Exports - WebSocket
 export handle_websocket, websocket_client_script
-export on_ws_connect, on_ws_disconnect
-export broadcast_all, send_ws_message
+export on_ws_connect, off_ws_connect, on_ws_disconnect, off_ws_disconnect
+export broadcast_all, broadcast_all_binary, send_ws_message, send_ws_binary
 export ws_connection_count, ws_connection_ids
-export WSConnection, WS_CONNECTIONS
+export WSConnection, WS_CONNECTIONS, CHANNEL_SUBSCRIBERS
 export websocket, handle_ws_upgrade, match_ws_route
 export ws_routes, clear_ws_routes!
 export subscribe, unsubscribe, get_subscriptions
-export broadcast_channel, channel_connections, channel_count
-export on_channel_message
+export broadcast_channel, broadcast_channel_binary, channel_connections, channel_count
+export on_channel_message, off_channel_message
+export on_channel_binary, off_channel_binary
+export on_ws_binary, off_ws_binary
 
 # Exports - Compiler
 export compile_island, compile_island_wasm

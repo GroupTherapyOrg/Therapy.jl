@@ -317,7 +317,7 @@ function analyze_component(component_fn::Function; kwargs...)
 
     try
         # Run with the explicitly supplied specialization, or declared defaults.
-        vnode = isempty(kwargs) ? component_fn() : component_fn(; kwargs...)
+        vnode = isempty(kwargs) ? Base.invokelatest(component_fn) : Base.invokelatest(component_fn; kwargs...)
 
         # Capture cleanup callbacks before disable_signal_analysis! clears the stack.
         raw_cleanups = _analysis_cleanups()

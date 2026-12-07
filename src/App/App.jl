@@ -82,6 +82,7 @@ mutable struct App
     _dir_layouts::Dict{String, Function}        # normpath(dir) => _layout.jl function
     _route_catch_all_params::Dict{String, Symbol} # route_path => catch-all param name
     _css_asset_path::String                     # Built CSS path (e.g. "/styles.css" or "/styles.<hash>.css")
+    _static_mount_index::Dict{String, StaticMount} # O(1) mountpath => StaticMount index
 
     function App(;
         routes_dir::String = "src/routes",
@@ -150,6 +151,7 @@ mutable struct App
             Dict{String, Function}(),
             Dict{String, Symbol}(),
             "/styles.css",
+            Dict{String, StaticMount}(),
         )
         if config_file !== nothing && isfile(config_file)
             apply_config_file!(app, config_file)
@@ -1412,7 +1414,7 @@ end
 # =============================================================================
 
 # HMR change types — defined at module top level (required for @enum)
-@enum HMRChangeType HMR_COMPONENT HMR_ROUTE HMR_CSS HMR_STATIC HMR_TOML_CONFIG HMR_APP_CONFIG
+@enum HMRChangeType HMR_COMPONENT HMR_ROUTE HMR_CSS HMR_STATIC HMR_TOML_CONFIG HMR_APP_CONFIG HMR_HOST_EXT
 
 struct HMREvent
     change_type::HMRChangeType
@@ -2003,18 +2005,17 @@ function _serve(
                 end
             end
 
-            for mount in app.static_mounts
-                if mount.mountpath == path
-                    try
-                        return serve_mount(mount, req)
-                    catch e
-                        @error "Error serving static file $path" exception = (e, catch_backtrace())
-                        return HTTP.Response(
-                            500,
-                            ["Content-Type" => "text/plain; charset=utf-8"],
-                            body = "Internal Server Error",
-                        )
-                    end
+            mount = find_static_mount(app, String(path))
+            if mount !== nothing
+                try
+                    return serve_mount(mount, req)
+                catch e
+                    @error "Error serving static file $path" exception = (e, catch_backtrace())
+                    return HTTP.Response(
+                        500,
+                        ["Content-Type" => "text/plain; charset=utf-8"],
+                        body = "Internal Server Error",
+                    )
                 end
             end
 
@@ -2109,6 +2110,8 @@ function _serve(
     watcher_lock = ReentrantLock()
     watched_dirs = Set{Tuple{String, Symbol}}()
     watcher_tasks = Task[]
+    host_ext_watch_files = Set{String}()
+    host_ext_watch_dirs = Set{String}()
     island_queue = String[]
     island_queue_cond = Threads.Condition(dev_state.lock)
 
@@ -2150,6 +2153,16 @@ function _serve(
                             elseif mode == :static
                                 isopen(hmr_channel) && put!(hmr_channel, HMREvent(HMR_STATIC, filepath))
                             end
+                        elseif mode == :host_ext
+                            in_watched_dir = lock(watcher_lock) do
+                                _norm_path_key(ap) in host_ext_watch_dirs
+                            end
+                            if in_watched_dir
+                                lock(watcher_lock) do
+                                    push!(host_ext_watch_dirs, _norm_path_key(filepath))
+                                end
+                                _watch_tree!(filepath, :host_ext)
+                            end
                         end
                         continue
                     end
@@ -2168,6 +2181,14 @@ function _serve(
                         end
                     elseif mode == :static
                         put!(hmr_channel, HMREvent(HMR_STATIC, filepath))
+                    elseif mode == :host_ext
+                        should_fire = lock(watcher_lock) do
+                            (_norm_path_key(ap) in host_ext_watch_dirs) ||
+                                (_norm_path_key(filepath) in host_ext_watch_files)
+                        end
+                        if should_fire
+                            put!(hmr_channel, HMREvent(HMR_HOST_EXT, filepath))
+                        end
                     elseif mode == :root_meta
                         if filename == "therapy.toml" || (toml_path !== nothing && _norm_path_key(filepath) == _norm_path_key(toml_path))
                             put!(hmr_channel, HMREvent(HMR_TOML_CONFIG, filepath))
@@ -2211,6 +2232,37 @@ function _serve(
             end
         end
         return count
+    end
+
+    function _sync_host_ext_watchers!()::Int
+        added = 0
+        for ext in active_host_extensions()
+            for p in ext.watch_files
+                isempty(p) && continue
+                ap = abspath(p)
+                if isdir(ap)
+                    lock(watcher_lock) do
+                        push!(host_ext_watch_dirs, _norm_path_key(ap))
+                        for (root, subdirs, _) in walkdir(ap)
+                            filter!(d -> !startswith(d, ".") && d != "node_modules", subdirs)
+                            for sd in subdirs
+                                push!(host_ext_watch_dirs, _norm_path_key(joinpath(root, sd)))
+                            end
+                        end
+                    end
+                    added += _watch_tree!(ap, :host_ext)
+                else
+                    lock(watcher_lock) do
+                        push!(host_ext_watch_files, _norm_path_key(ap))
+                    end
+                    parent_dir = dirname(ap)
+                    if isdir(parent_dir) && _watch_dir_loop!(parent_dir, :host_ext)
+                        added += 1
+                    end
+                end
+            end
+        end
+        return added
     end
 
     # Ensure island state entries exist for every registered `app.interactive` component
@@ -2521,6 +2573,7 @@ function _serve(
             total_watched += 1
         end
     end
+    total_watched += _sync_host_ext_watchers!()
     println("  Watching $(total_watched) directories (OS-level, debounced)")
 
     # Trailing-edge 350ms quiet-window debounce for static-file mounts (clean Snapshot.jl boundary)
@@ -2720,6 +2773,22 @@ function _serve(
 
                         elseif ev.change_type == HMR_CSS
                             need_css_check = true
+
+                        elseif ev.change_type == HMR_HOST_EXT
+                            _sync_host_ext_watchers!()
+                            ext_islands = lock(compiler_lock) do
+                                String[lowercase(ic.name) for ic in app.interactive]
+                            end
+                            if isempty(ext_islands)
+                                lock(compiler_lock) do
+                                    _publish_snapshot!()
+                                end
+                            else
+                                union!(affected_islands, ext_islands)
+                            end
+                            need_page_reload = true
+                            reload_reason = "host_extension"
+                            println("  HostExtension file changed ($(rel_fp)) -> recompiling islands and reloading")
 
                         elseif ev.change_type == HMR_ROUTE
                             abs_routes = abspath(app.routes_dir)
@@ -3054,27 +3123,31 @@ function _serve(
         end
 
         # Live disk-backed static serving in dev mode (supports edits, deletions,
-        # and newly created files such as Snapshot.jl re-exports with zero restarts).
-        static_resp = resolve_static_dev(app, String(path))
+        # newly created files, ETag/304, and Range/206 with zero restarts).
+        static_resp = resolve_static_dev(app, String(path), req)
         if static_resp !== nothing
             return static_resp
         end
 
-        # Fallback for any explicitly registered static mount without a root record
-        for mount in app.static_mounts
-            if mount.mountpath == path
-                try
-                    resp = file(mount.filepath; loadfile = mount.loadfile, headers = mount.headers)
-                    HTTP.setheader(resp, "Cache-Control" => "no-store")
-                    return resp
-                catch e
-                    @error "Error serving static file $path" exception = (e, catch_backtrace())
-                    return HTTP.Response(
-                        500,
-                        ["Content-Type" => "text/plain; charset=utf-8"],
-                        body = "Error serving static file",
-                    )
-                end
+        # O(1) fallback for any explicitly registered static mount without a root record
+        mount = find_static_mount(app, String(path))
+        if mount !== nothing
+            try
+                resp = _serve_file_response(
+                    mount.filepath,
+                    req;
+                    loadfile = mount.loadfile,
+                    headers = mount.headers,
+                )
+                HTTP.setheader(resp, "Cache-Control" => "no-store")
+                return resp
+            catch e
+                @error "Error serving static file $path" exception = (e, catch_backtrace())
+                return HTTP.Response(
+                    500,
+                    ["Content-Type" => "text/plain; charset=utf-8"],
+                    body = "Error serving static file",
+                )
             end
         end
 

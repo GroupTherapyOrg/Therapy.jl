@@ -167,6 +167,89 @@ function _canvas_provider_fingerprint(cp)::String
 end
 
 """
+Compute a deterministic SHA-256 fingerprint for all active `HostExtension`s,
+covering extension names, host modules, `runtime_js()` output, callback
+defining source files, and every declared `watch_files` / `watch_paths` entry.
+"""
+function _host_extensions_fingerprint(exts::AbstractVector{HostExtension})::String
+    isempty(exts) && return "none"
+    ctx = SHA.SHA2_256_CTX()
+    for ext in exts
+        SHA.update!(ctx, Vector{UInt8}(codeunits(ext.name)))
+        SHA.update!(ctx, UInt8[0x00])
+        SHA.update!(ctx, Vector{UInt8}(codeunits(join(ext.host_modules, ","))))
+        SHA.update!(ctx, UInt8[0x00])
+        # Hash runtime_js() output so dynamic or file-backed runtime JS changes invalidate caches
+        rjs = try
+            String(ext.runtime_js())
+        catch
+            "__runtime_js_err__"
+        end
+        SHA.update!(ctx, sha256(rjs))
+        SHA.update!(ctx, UInt8[0x00])
+        # Hash defining source files of extension callbacks
+        cb_files = Set{String}()
+        for fn in (ext.runtime_js, ext.phase2_exprs, ext.hydrate_js)
+            try
+                for m in methods(fn)
+                    f = String(m.file)
+                    !isempty(f) && isfile(f) && push!(cb_files, abspath(f))
+                end
+            catch
+            end
+        end
+        for f in sort!(collect(cb_files))
+            SHA.update!(ctx, Vector{UInt8}(codeunits(f)))
+            SHA.update!(ctx, UInt8[0x00])
+            try
+                SHA.update!(ctx, read(f))
+            catch
+            end
+            SHA.update!(ctx, UInt8[0x00])
+        end
+        # Hash all declared watch_files (both existing files/dirs and missing sentinels)
+        for p in sort(ext.watch_files)
+            ap = abspath(p)
+            if isfile(ap)
+                SHA.update!(ctx, Vector{UInt8}(codeunits("file:" * ap)))
+                SHA.update!(ctx, UInt8[0x00])
+                try
+                    SHA.update!(ctx, read(ap))
+                catch
+                end
+                SHA.update!(ctx, UInt8[0x00])
+            elseif isdir(ap)
+                SHA.update!(ctx, Vector{UInt8}(codeunits("dir:" * ap)))
+                SHA.update!(ctx, UInt8[0x00])
+                dir_files = String[]
+                for (root, dirs, names) in walkdir(ap)
+                    filter!(d -> !startswith(d, ".") && d != "node_modules", dirs)
+                    for nm in names
+                        startswith(nm, ".") && continue
+                        fp = joinpath(root, nm)
+                        isfile(fp) && push!(dir_files, abspath(fp))
+                    end
+                end
+                sort!(dir_files)
+                for fp in dir_files
+                    SHA.update!(ctx, Vector{UInt8}(codeunits(relpath(fp, ap))))
+                    SHA.update!(ctx, UInt8[0x00])
+                    try
+                        SHA.update!(ctx, read(fp))
+                    catch
+                    end
+                    SHA.update!(ctx, UInt8[0x00])
+                end
+            else
+                SHA.update!(ctx, Vector{UInt8}(codeunits("missing:" * ap)))
+                SHA.update!(ctx, UInt8[0x00])
+            end
+        end
+    end
+    return bytes2hex(SHA.digest!(ctx))
+end
+
+"""
 Hash active Julia environment Project.toml + Manifest.toml (if present) so
 dependency upgrades invalidate pre-analysis caches.
 """
@@ -308,18 +391,49 @@ function _collect_source_files(fns; extra_files::AbstractVector{<:AbstractString
         isfile(f) && push!(files, abspath(String(f)))
     end
 
-    # Identify the user application module (if any) from the primary source function
-    app_mod = nothing
+    # Identify user application modules from input functions and active project root
+    app_mods = Set{Module}()
     for f in fns
         f === nothing && continue
         try
             pm = parentmodule(typeof(f))
             if pm !== Base && pm !== Core && pm !== @__MODULE__
-                app_mod = pm
-                break
+                push!(app_mods, pm)
             end
         catch
         end
+    end
+
+    proj_file = Base.active_project()
+    proj_root = (proj_file !== nothing && isfile(proj_file)) ? abspath(dirname(proj_file)) : ""
+    stdlib_dir = abspath(Sys.STDLIB)
+    depot_pkgs = String[abspath(joinpath(d, "packages")) for d in Base.DEPOT_PATH if !isempty(d)]
+
+    function _is_project_local_file(p::String)::Bool
+        isempty(p) && return false
+        ap = abspath(p)
+        startswith(ap, stdlib_dir) && return false
+        for dp in depot_pkgs
+            startswith(ap, dp) && return false
+        end
+        if !isempty(proj_root) && startswith(ap, proj_root)
+            return true
+        end
+        return false
+    end
+
+    function _is_local_module(mod::Module)::Bool
+        (mod === Base || mod === Core || mod === @__MODULE__) && return false
+        mod in app_mods && return true
+        pdir = try
+            pkgdir(mod)
+        catch
+            nothing
+        end
+        if pdir !== nothing
+            return _is_project_local_file(String(pdir))
+        end
+        return false
     end
 
     queue = Any[f for f in fns if f !== nothing]
@@ -335,52 +449,71 @@ function _collect_source_files(fns; extra_files::AbstractVector{<:AbstractString
         walked += 1
 
         # Record defining file(s) of this function's methods
+        fn_has_local_file = false
         try
             for m in methods(fn)
                 p = String(m.file)
-                !isempty(p) && isfile(p) && push!(files, abspath(p))
+                if !isempty(p) && isfile(p)
+                    ap = abspath(p)
+                    push!(files, ap)
+                    if _is_project_local_file(ap)
+                        fn_has_local_file = true
+                    end
+                end
             end
         catch
         end
 
-        # Walk lowered IR only for functions living in the user's app module
-        if app_mod !== nothing
-            fn_mod = try
-                parentmodule(typeof(fn))
+        # Walk lowered IR for functions in user app modules or project-local files
+        fn_mod = try
+            parentmodule(typeof(fn))
+        catch
+            nothing
+        end
+        if fn_mod !== nothing && (fn_mod in app_mods || fn_has_local_file || _is_local_module(fn_mod))
+            # Check captured closure fields for function values
+            try
+                T = typeof(fn)
+                for fname in fieldnames(T)
+                    isdefined(fn, fname) || continue
+                    fv = getfield(fn, fname)
+                    if fv isa Function && !(objectid(fv) in visited)
+                        push!(queue, fv)
+                    end
+                end
             catch
-                nothing
             end
-            if fn_mod === app_mod
-                # Check captured closure fields for function values
-                try
-                    T = typeof(fn)
-                    for fname in fieldnames(T)
-                        isdefined(fn, fname) || continue
-                        fv = getfield(fn, fname)
-                        if fv isa Function && !(objectid(fv) in visited)
-                            push!(queue, fv)
-                        end
-                    end
-                catch
-                end
 
-                # Walk lowered IR for same-module helper calls
-                try
-                    lowered = Base.code_lowered(fn)
-                    grefs = Set{GlobalRef}()
-                    for ci in lowered
-                        _collect_globalrefs!(grefs, ci)
-                    end
-                    for gr in grefs
-                        gr.mod === app_mod || continue
-                        isdefined(gr.mod, gr.name) || continue
-                        val = getfield(gr.mod, gr.name)
-                        if val isa Function && !(objectid(val) in visited)
+            # Walk lowered IR for same-module and project-local helper calls
+            try
+                lowered = Base.code_lowered(fn)
+                grefs = Set{GlobalRef}()
+                for ci in lowered
+                    _collect_globalrefs!(grefs, ci)
+                end
+                for gr in grefs
+                    (gr.mod === Base || gr.mod === Core || gr.mod === @__MODULE__) && continue
+                    isdefined(gr.mod, gr.name) || continue
+                    val = getfield(gr.mod, gr.name)
+                    if val isa Function && !(objectid(val) in visited)
+                        if gr.mod === fn_mod || gr.mod in app_mods || _is_local_module(gr.mod)
                             push!(queue, val)
+                        else
+                            # Also capture project-local helper functions from sibling modules
+                            try
+                                for m in methods(val)
+                                    mp = String(m.file)
+                                    if !isempty(mp) && isfile(mp) && _is_project_local_file(mp)
+                                        push!(queue, val)
+                                        break
+                                    end
+                                end
+                            catch
+                            end
                         end
                     end
-                catch
                 end
+            catch
             end
         end
     end
@@ -411,7 +544,9 @@ function _compute_island_cache_key(;
     component_name::AbstractString,
     island_mod_name::Symbol,
     phase2_exprs::Vector{Expr},
+    keep_exprs::Vector{Expr} = Expr[],
     host_modules::Vector{String},
+    host_extensions_desc::String = "",
     optimize::Bool,
     opt_level::Symbol,
     exception_mode::Symbol = :values,
@@ -425,6 +560,14 @@ function _compute_island_cache_key(;
     norm_ir = replace(norm_ir, string(island_mod_name) => "__THERAPY_ISLAND_MOD__")
     norm_ir = replace(norm_ir, r"##_TherapyIsland#\d+" => "__THERAPY_ISLAND_MOD__")
     norm_ir = _alpha_rename_closures(norm_ir)
+    norm_keep = if isempty(keep_exprs)
+        ""
+    else
+        k = sprint(show, _normalize_expr_for_hash(keep_exprs, island_mod_name))
+        k = replace(k, string(island_mod_name) => "__THERAPY_ISLAND_MOD__")
+        k = replace(k, r"##_TherapyIsland#\d+" => "__THERAPY_ISLAND_MOD__")
+        _alpha_rename_closures(k)
+    end
     src_hash = _collect_source_files_hash(source_fns; extra_files = extra_files)
     payload = join(
         [
@@ -433,12 +576,14 @@ function _compute_island_cache_key(;
             join(platform.features, ","),
             String(component_name),
             join(host_modules, ","),
+            host_extensions_desc,
             string(optimize),
             string(opt_level),
             string(exception_mode),
             canvas_provider_name,
             src_hash,
             extra_salt,
+            norm_keep,
             norm_ir,
         ],
         "\0",
