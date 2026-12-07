@@ -274,6 +274,7 @@ function compile_island(
     hydrate::Union{Symbol, Nothing} = nothing,
     wasm_opt_o3::Bool = false,
     use_preanalysis_cache::Bool = false,
+    persist_cache::Bool = true,
     telemetry::Union{Nothing, Ref{Any}} = nothing,
 )::IslandJSOutput
     island_def = get(ISLAND_REGISTRY, name, nothing)
@@ -413,6 +414,7 @@ function compile_island(
             ef
         end,
         extra_cache_salt = extra_salt,
+        persist_cache = persist_cache,
         telemetry = inner_tel,
     )
 
@@ -426,7 +428,7 @@ function compile_island(
     )
 
     tel_val = inner_tel[]
-    if has_disk_source && !isempty(t1_key) && tel_val !== nothing
+    if persist_cache && has_disk_source && !isempty(t1_key) && tel_val !== nothing
         _write_tier1_island_cache(
             t1_key,
             out,
@@ -463,6 +465,7 @@ function generate_island_js(
     source_fn::Any = nothing,
     extra_files::Vector{String} = String[],
     extra_cache_salt::String = "",
+    persist_cache::Bool = true,
     telemetry::Union{Nothing, Ref{Any}} = nothing,
 )::Tuple{String, Int, Vector{UInt8}}
     cn = lowercase(component_name)
@@ -1897,7 +1900,7 @@ function generate_island_js(
         opt_level = effective_opt_level,
         host_modules = host_mods,
         platform = DEFAULT_WASM_PLATFORM,
-        cache_key = cache_key,
+        cache_key = persist_cache ? cache_key : "",
         exception_mode = exception_mode,
     )
     wasm_bytes = compile_result.wasm

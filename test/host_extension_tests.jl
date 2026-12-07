@@ -343,4 +343,67 @@ using Therapy
             delete!(Therapy.ISLAND_REGISTRY, :BindExportsProbeIsland)
         end
     end
+
+    @testset "HostExtension .jl hot-reload and cache-poisoning prevention" begin
+        mktempdir() do tmp
+            # Sandbox module so tests never pollute Main
+            mod = Core.eval(Main, :(module $(Symbol("HostExtReloadTestMod_", rand(UInt32))) end))
+
+            fn_file = joinpath(tmp, "ext_fns.jl")
+            write(fn_file, "ext_val() = 111\n")
+            res1 = Therapy._reload_host_extension_file(mod, fn_file)
+            @test res1.status == :ok
+            @test Base.invokelatest(() -> getfield(mod, :ext_val)()) == 111
+
+            # Function-only edit hot-reloads cleanly into the target module
+            write(fn_file, "ext_val() = 222\n")
+            res2 = Therapy._reload_host_extension_file(mod, fn_file)
+            @test res2.status == :ok
+            @test Base.invokelatest(() -> getfield(mod, :ext_val)()) == 222
+
+            # Struct redefinition succeeds on Julia 1.12+ or returns :restart_required on Julia 1.11
+            st_file = joinpath(tmp, "ext_structs.jl")
+            write(st_file, "struct HotReloadProbeStruct\n    x::Int\nend\n")
+            @test Therapy._reload_host_extension_file(mod, st_file).status == :ok
+            write(st_file, "struct HotReloadProbeStruct\n    x::Int\n    y::Int\nend\n")
+            res_st = Therapy._reload_host_extension_file(mod, st_file)
+            @test res_st.status in (:ok, :restart_required)
+
+            # Attempting to reload into a closed/imported binding returns :restart_required
+            closed_file = joinpath(tmp, "ext_closed.jl")
+            write(closed_file, "Base.sin = 1\n")
+            res_closed = Therapy._reload_host_extension_file(mod, closed_file)
+            @test res_closed.status == :restart_required
+
+            # Syntax/load error returns :error
+            bad_file = joinpath(tmp, "ext_bad.jl")
+            write(bad_file, "function broken(\n")
+            res_bad = Therapy._reload_host_extension_file(mod, bad_file)
+            @test res_bad.status == :error
+
+            # Non-.jl asset files succeed immediately without Base.include
+            wgsl_file = joinpath(tmp, "shader.wgsl")
+            write(wgsl_file, "@fragment fn main() -> @location(0) vec4<f32> { return vec4<f32>(1.0); }\n")
+            @test Therapy._reload_host_extension_file(mod, wgsl_file).status == :ok
+
+            # persist_cache = false prevents writing stale Tier-1/Tier-2 cache artifacts
+            cache_dir = joinpath(tmp, "wasm_cache")
+            withenv("THERAPY_CACHE_DIR" => cache_dir) do
+                @island function PersistCacheProbeIsland()
+                    c, set_c = create_signal(0)
+                    Div(Button(:on_click => () -> set_c(c() + 1), Span(c)))
+                end
+                try
+                    out = compile_island(:PersistCacheProbeIsland; optimize_wasm = false, persist_cache = false)
+                    @test out.wasm_size > 0
+                    cached_wasms = isdir(cache_dir) ? filter(f -> endswith(f, ".wasm"), readdir(cache_dir)) : String[]
+                    cached_t1 = isdir(joinpath(cache_dir, "islands")) ? readdir(joinpath(cache_dir, "islands")) : String[]
+                    @test isempty(cached_wasms)
+                    @test isempty(cached_t1)
+                finally
+                    delete!(Therapy.ISLAND_REGISTRY, :PersistCacheProbeIsland)
+                end
+            end
+        end
+    end
 end
