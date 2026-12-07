@@ -1,5 +1,37 @@
 # Changelog
 
+## [0.5.3](https://github.com/GroupTherapyOrg/Therapy.jl/compare/v0.5.2...v0.5.3) (2026-12-07)
+
+### Features
+
+* **Thread-Safe Binary WebSockets & Channel Indexing:** Added `_WS_LOCK`-guarded `CHANNEL_SUBSCRIBERS` for O(room_size) channel fan-out, per-connection `send_lock` framing safety, bounded non-blocking broadcast fan-out (`async = true`, `ws_max_pending_sends` / `set_ws_max_pending_sends!`), configurable binary payload limits (`ws_max_binary_frame_bytes` / `set_ws_max_binary_frame_bytes!`), and first-class RFC 6455 binary APIs (`send_ws_binary`, `broadcast_channel_binary`, `broadcast_all_binary`, `on_channel_binary`, `off_channel_binary`, `on_ws_binary`, `off_ws_binary`).
+* **O(1) Static Serving, ETag/304, HTTP Range/206, and `asset_url`:** Indexed static mounts in O(1) with lock-guarded synchronization, added strong/weak ETag (`If-None-Match` -> `304 Not Modified`), `Accept-Ranges: bytes` / `Range` -> `206 Partial Content` / `416`, RFC 9110 strong `If-Range` checks, `HEAD` support, copy-on-read cached body safety, and the exported `asset_url` cache-busting helper.
+* **`HostExtension` Watch Files, Hot Reload, and `bindExports` Composition:** Added `watch_files` / `watch_paths` fingerprinting across Tier-1 and Tier-2 island Wasm caches, live dev-server hot reload for watched `HostExtension` `.jl` files with stale-cache guards, and multi-extension `bindExports` hook composition (`_io.bindExports(ex)`).
+
+### Bug Fixes
+
+* **SSR & Compiler World-Age Safety:** Wrapped dynamic closure, getter, `ForNode`, `SuspenseNode`, `ErrorBoundaryNode`, `IslandDef`, `Show`, `Outlet`, `Memo`, reflection, and render analysis calls in `Base.invokelatest`, and narrowed bare `catch` blocks in `SSR/Render.jl` so user exceptions propagate cleanly.
+* **WebSocket Subscription Guard:** `subscribe(conn, channel)` now returns `Bool` (`false` without mutating indexes if `conn` is disconnected or unregistered).
+* **Path Prefix Safety:** Enforced trailing path separators in `_is_project_local_file` to prevent sibling directory prefix false matches.
+* **CI Workflow:** Added `julia-actions/setup-julia@v2` to `CompatHelper.yml` for Ubuntu 26.04 runners.
+
+## [0.5.2](https://github.com/GroupTherapyOrg/Therapy.jl/compare/v0.5.1...v0.5.2) (2026-12-05)
+
+### Features
+
+* **Secrets & ENV Guardrails:** Added `SecretValue` redaction, `.env` development loader, and build-time secret scanner.
+
+### Bug Fixes
+
+* **Windows & WebKit Compatibility:** Normalized both sides of `preview()` path guards with `_norm_path_key` on Windows and shimmed `OffscreenCanvas` for WinCairo WebKit E2E tests.
+
+## [0.5.1](https://github.com/GroupTherapyOrg/Therapy.jl/compare/v0.5.0...v0.5.1) (2026-12-04)
+
+### Features & Bug Fixes
+
+* **HostExtension Protocol & WasmTarget v0.8 Adoption:** Added the `HostExtension` protocol, String/Id keyed `For`, `Union{T,Nothing}` slots, boolean DOM props, router island teardown, `Dialog`/`BindModal` wiring, and `WasmTarget` v0.8 `Entry`/`Config` support with `ir_cache` and `exception_mode`.
+* **Compiler & Cross-Platform Hardening:** Fixed `KeyedForRuntime` 48-bit key guard scoping, Windows Tailwind CLI path handling, `Base.invokelatest` dynamic prop evaluation, and `BINARYEN_CORES=1` on Windows CI.
+
 ## [0.5.0](https://github.com/GroupTherapyOrg/Therapy.jl/compare/v0.4.0...v0.5.0) (2026-12-03)
 
 ### Features
