@@ -181,7 +181,7 @@ function _host_extensions_fingerprint(exts::AbstractVector{HostExtension})::Stri
         SHA.update!(ctx, UInt8[0x00])
         # Hash runtime_js() output so dynamic or file-backed runtime JS changes invalidate caches
         rjs = try
-            String(ext.runtime_js())
+            String(Base.invokelatest(ext.runtime_js))
         catch
             "__runtime_js_err__"
         end
@@ -191,7 +191,7 @@ function _host_extensions_fingerprint(exts::AbstractVector{HostExtension})::Stri
         cb_files = Set{String}()
         for fn in (ext.runtime_js, ext.phase2_exprs, ext.hydrate_js)
             try
-                for m in methods(fn)
+                for m in Base.invokelatest(methods, fn)
                     f = String(m.file)
                     !isempty(f) && isfile(f) && push!(cb_files, abspath(f))
                 end
@@ -384,6 +384,41 @@ project-local helper functions in the same application module transitively
 referenced by their lowered IR. Stops at external packages (`Base`, `Core`,
 `Therapy`, `WasmMakie`, etc.) so discovery completes in <1ms.
 """
+function _path_within_dir(path::AbstractString, dir::AbstractString)::Bool
+    (isempty(path) || isempty(dir)) && return false
+    ap = normpath(abspath(String(path)))
+    ad = normpath(abspath(String(dir)))
+    if Sys.iswindows()
+        ap = lowercase(ap)
+        ad = lowercase(ad)
+    end
+    ap == ad && return true
+    prefix = joinpath(ad, "")
+    return startswith(ap, prefix)
+end
+
+"""
+Return `true` when `p` resides strictly inside `proj_root` (enforcing a trailing
+path separator so sibling directories sharing a string prefix never false-match)
+and outside Julia's stdlib and depot package trees.
+"""
+function _is_project_local_file(
+    p::AbstractString,
+    proj_root::AbstractString;
+    stdlib_dir::AbstractString = abspath(Sys.STDLIB),
+    depot_pkgs::AbstractVector{<:AbstractString} = String[
+        abspath(joinpath(d, "packages")) for d in Base.DEPOT_PATH if !isempty(d)
+    ],
+)::Bool
+    isempty(p) && return false
+    _path_within_dir(p, stdlib_dir) && return false
+    for dp in depot_pkgs
+        _path_within_dir(p, dp) && return false
+    end
+    !isempty(proj_root) && return _path_within_dir(p, proj_root)
+    return false
+end
+
 function _collect_source_files(fns; extra_files::AbstractVector{<:AbstractString} = String[])::Vector{String}
     files = Set{String}()
     for f in extra_files
@@ -409,18 +444,12 @@ function _collect_source_files(fns; extra_files::AbstractVector{<:AbstractString
     stdlib_dir = abspath(Sys.STDLIB)
     depot_pkgs = String[abspath(joinpath(d, "packages")) for d in Base.DEPOT_PATH if !isempty(d)]
 
-    function _is_project_local_file(p::String)::Bool
-        isempty(p) && return false
-        ap = abspath(p)
-        startswith(ap, stdlib_dir) && return false
-        for dp in depot_pkgs
-            startswith(ap, dp) && return false
-        end
-        if !isempty(proj_root) && startswith(ap, proj_root)
-            return true
-        end
-        return false
-    end
+    _is_local_file(p::AbstractString)::Bool = _is_project_local_file(
+        p,
+        proj_root;
+        stdlib_dir = stdlib_dir,
+        depot_pkgs = depot_pkgs,
+    )
 
     function _is_local_module(mod::Module)::Bool
         (mod === Base || mod === Core || mod === @__MODULE__) && return false
@@ -431,7 +460,7 @@ function _collect_source_files(fns; extra_files::AbstractVector{<:AbstractString
             nothing
         end
         if pdir !== nothing
-            return _is_project_local_file(String(pdir))
+            return _is_local_file(String(pdir))
         end
         return false
     end
@@ -448,15 +477,15 @@ function _collect_source_files(fns; extra_files::AbstractVector{<:AbstractString
         push!(visited, oid)
         walked += 1
 
-        # Record defining file(s) of this function's methods
+        # Record defining file(s) of this function's methods (invokelatest for Julia 1.12 world-age safety)
         fn_has_local_file = false
         try
-            for m in methods(fn)
+            for m in Base.invokelatest(methods, fn)
                 p = String(m.file)
                 if !isempty(p) && isfile(p)
                     ap = abspath(p)
                     push!(files, ap)
-                    if _is_project_local_file(ap)
+                    if _is_local_file(ap)
                         fn_has_local_file = true
                     end
                 end
@@ -484,26 +513,29 @@ function _collect_source_files(fns; extra_files::AbstractVector{<:AbstractString
             catch
             end
 
-            # Walk lowered IR for same-module and project-local helper calls
+            # Walk lowered IR for same-module and project-local helper calls.
+            # Use Base.invokelatest around code_lowered, isdefined, getfield, and
+            # methods so Julia 1.12 never emits binding world-age warnings for
+            # dynamically included islands or Revise reloads.
             try
-                lowered = Base.code_lowered(fn)
+                lowered = Base.invokelatest(Base.code_lowered, fn)
                 grefs = Set{GlobalRef}()
                 for ci in lowered
                     _collect_globalrefs!(grefs, ci)
                 end
                 for gr in grefs
                     (gr.mod === Base || gr.mod === Core || gr.mod === @__MODULE__) && continue
-                    isdefined(gr.mod, gr.name) || continue
-                    val = getfield(gr.mod, gr.name)
+                    Base.invokelatest(isdefined, gr.mod, gr.name) || continue
+                    val = Base.invokelatest(getfield, gr.mod, gr.name)
                     if val isa Function && !(objectid(val) in visited)
                         if gr.mod === fn_mod || gr.mod in app_mods || _is_local_module(gr.mod)
                             push!(queue, val)
                         else
                             # Also capture project-local helper functions from sibling modules
                             try
-                                for m in methods(val)
+                                for m in Base.invokelatest(methods, val)
                                     mp = String(m.file)
-                                    if !isempty(mp) && isfile(mp) && _is_project_local_file(mp)
+                                    if !isempty(mp) && isfile(mp) && _is_local_file(mp)
                                         push!(queue, val)
                                         break
                                     end

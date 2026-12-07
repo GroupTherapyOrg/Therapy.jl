@@ -117,4 +117,46 @@ end
     @test occursin("class=\"cls-newer\"", res.html_props)
     @test occursin("disabled", res.html_props)
     @test occursin("data-tag=\"attr-newer\"", res.html_props)
+
+    @testset "Narrow catch: ForNode and ErrorBoundaryNode propagate user errors" begin
+        # ForNode must propagate BoundsError and KeyError instead of masking them
+        arr = [10, 20]
+        @test_throws BoundsError render_to_string(
+            Ul(For((item, _idx) -> Li(string(arr[item])), () -> [99])),
+        )
+        @test_throws BoundsError render_to_string(
+            Ul(For(item -> Li(string(arr[item])), () -> [99])),
+        )
+        d = Dict("a" => 1)
+        @test_throws KeyError render_to_string(
+            Ul(For(k -> Li(string(d[k])), () -> ["missing"])),
+        )
+
+        # Internal MethodError inside a 2-arg render function must NOT be masked as an arity fallback
+        _strict_helper(x::Int, y::Int) = x + y
+        @test_throws MethodError render_to_string(
+            Ul(For((item, idx) -> Li(string(_strict_helper(item, "bad"))), () -> [1])),
+        )
+
+        # Normal 1-arg and 2-arg ForNode renders still work
+        @test occursin("<li>10</li><li>20</li>", render_to_string(Ul(For(x -> Li(string(x)), [10, 20]))))
+        @test occursin("<li>1:10</li><li>2:20</li>", render_to_string(Ul(For((x, i) -> Li("$i:$x"), [10, 20]))))
+
+        # ErrorBoundaryNode must propagate BoundsError / KeyError from user fallback
+        eb_bounds = ErrorBoundaryNode(
+            Div("ok"),
+            (_err, _reset) -> Div(string(arr[99])),
+            ErrorException("orig"),
+            nothing,
+        )
+        @test_throws BoundsError render_to_string(eb_bounds)
+
+        eb_key = ErrorBoundaryNode(
+            Div("ok"),
+            _err -> Div(string(d["missing"])),
+            ErrorException("orig"),
+            nothing,
+        )
+        @test_throws KeyError render_to_string(eb_key)
+    end
 end

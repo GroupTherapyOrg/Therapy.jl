@@ -279,4 +279,47 @@ using Therapy
             merge!(Therapy.ISLAND_REGISTRY, saved_islands)
         end
     end
+
+    @testset "_is_project_local_file enforces trailing path separator" begin
+        mktempdir() do tmp
+            proj = joinpath(tmp, "myproj")
+            sibling = joinpath(tmp, "myproj_sibling")
+            sibling2 = joinpath(tmp, "myproj2")
+            mkpath(joinpath(proj, "src"))
+            mkpath(joinpath(sibling, "src"))
+            mkpath(joinpath(sibling2, "src"))
+
+            @test Therapy._is_project_local_file(joinpath(proj, "src", "app.jl"), proj) == true
+            @test Therapy._is_project_local_file(proj, proj) == true
+            @test Therapy._is_project_local_file(joinpath(sibling, "src", "other.jl"), proj) == false
+            @test Therapy._is_project_local_file(joinpath(sibling2, "src", "other.jl"), proj) == false
+            @test Therapy._is_project_local_file("", proj) == false
+            @test Therapy._is_project_local_file(joinpath(abspath(Sys.STDLIB), "Test", "src", "Test.jl"), proj) == false
+        end
+    end
+
+    @testset "_io.bindExports hook emitted after WebAssembly.instantiate" begin
+        @island function BindExportsProbeIsland()
+            n, set_n = create_signal(1)
+            Div(Button(:on_click => () -> set_n(n() + 1), Span(n)))
+        end
+        try
+            out = compile_island(:BindExportsProbeIsland; optimize_wasm = false)
+            @test occursin("ex = (result.instance || result).exports;", out.js)
+            @test occursin("if (_io && typeof _io.bindExports === 'function') _io.bindExports(ex);", out.js)
+
+            # Verify bindExports is emitted immediately after ex assignment and before _init()
+            pos_ex = findfirst("ex = (result.instance || result).exports;", out.js)
+            pos_bind = findfirst("if (_io && typeof _io.bindExports === 'function') _io.bindExports(ex);", out.js)
+            pos_init = findfirst("ex._init();", out.js)
+            @test pos_ex !== nothing && pos_bind !== nothing && pos_init !== nothing
+            @test first(pos_ex) < first(pos_bind) < first(pos_init)
+
+            # Verify WasmRuntime.jl chains multiple extension bindExports hooks cleanly
+            rt_js = Therapy.therapy_wasm_runtime_js()
+            @test occursin("mk==='bindExports'", rt_js)
+        finally
+            delete!(Therapy.ISLAND_REGISTRY, :BindExportsProbeIsland)
+        end
+    end
 end

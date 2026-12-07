@@ -188,7 +188,9 @@ $(hmr_block)
     function sendBinary(bytes) {
         if (ws && ws.readyState === WebSocket.OPEN) {
             ws.send(bytes);
+            return true;
         }
+        return false;
     }
 
     function sendAction(action, payload) {

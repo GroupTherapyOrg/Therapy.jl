@@ -103,6 +103,62 @@ SnapshotNotebook(
 
 See live interactive notebooks running inside Therapy at **[grouptherapyorg.github.io/Therapy.jl/notebooks](https://grouptherapyorg.github.io/Therapy.jl/notebooks/)**.
 
+## Static Assets, Binary WebSockets, and Host Extensions
+
+### Static Files and Cache-Busted `asset_url`
+
+Register static directories with `staticfiles(app, folder, mountdir)` (in-memory cached) or `dynamicfiles(app, folder, mountdir)` (live disk reads). Both serve O(1) indexed mounts with `ETag` / `If-None-Match` (`304 Not Modified`), `Accept-Ranges: bytes`, RFC 9110 `Range` / `If-Range` (`206 Partial Content` / `416`), and `HEAD` support. Generate content-hashed URLs in SSR views with `asset_url`:
+
+```julia
+staticfiles(app, joinpath(@__DIR__, "public"), "static")
+# -> "/static/app.js?v=a1b2c3d4" (honors app.base_path)
+Script(:src => asset_url(app, "/static/app.js"))
+```
+
+### Binary WebSockets
+
+The managed `/ws` endpoint supports RFC 6455 binary frames alongside JSON text frames with per-connection write locking (`WSConnection.send_lock`), O(room_size) channel pub/sub, and optional non-blocking bounded fan-out (`async = true`):
+
+```julia
+# Server-side binary callbacks and broadcasts
+on_ws_binary() do conn, bytes::Vector{UInt8}
+    # Fires once per incoming binary frame (preferred for multi-channel connections)
+    broadcast_channel_binary("room:1", bytes; exclude = conn, async = true)
+end
+
+on_channel_binary() do channel, conn, bytes::Vector{UInt8}
+    # Convenience hook invoked once per subscribed channel on conn
+end
+
+# Configure incoming binary frame limit (default: 1 MiB)
+set_ws_max_binary_frame_bytes!(2_097_152)
+```
+
+In the browser, `window.TherapyWS.sendBinary(uint8Array)` sends a binary frame and returns `true` when sent (`false` if the socket is not open); incoming binary frames dispatch a `therapy:ws:binary` `CustomEvent` with a `Uint8Array` payload.
+
+### WasmGC `HostExtension` (`watch_files` and `_io.bindExports`)
+
+Companion packages can register custom WasmGC host modules via `HostExtension`:
+
+```julia
+register_host_extension!(HostExtension(;
+    name = "MyExt",
+    host_modules = ["myext"],
+    runtime_js = () -> """
+        window.__tw_ext["MyExt"] = function(el, io) {
+            let mem = null;
+            return {
+                myext: { /* host imports using mem */ },
+                bindExports: function(ex) { mem = ex.memory; }
+            };
+        };
+    """,
+    watch_files = [joinpath(@__DIR__, "runtime.js")],
+))
+```
+
+Files or directories listed in `watch_files` (or `watch_paths`) automatically invalidate Tier-1 and Tier-2 Wasm caches and trigger live reloads in `dev(app)`. Any `bindExports(ex)` function returned by an extension is invoked immediately after `WebAssembly.instantiate` so host imports can access `ex.memory` and other Wasm exports without custom `hydrate_js` boilerplate.
+
 ## Documentation
 
 Read the full guides, live WasmGC demos, and API docs at **[grouptherapyorg.github.io/Therapy.jl](https://grouptherapyorg.github.io/Therapy.jl/)**:

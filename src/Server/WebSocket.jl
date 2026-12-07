@@ -19,8 +19,63 @@ using UUIDs
 mutable struct WSConnection
     id::String
     socket::Union{HTTP.WebSockets.WebSocket, Nothing}
-    subscriptions::Set{String}  # Channel names this connection is subscribed to (guarded by _WS_LOCK)
-    metadata::Dict{String, Any} # Custom data (e.g., user info)
+    subscriptions::Set{String}         # Channel names this connection is subscribed to (guarded by _WS_LOCK)
+    metadata::Dict{String, Any}        # Custom data (e.g., user info)
+    send_lock::ReentrantLock           # Serializes RFC 6455 frame writes on this connection
+    pending_sends::Threads.Atomic{Int} # Bounded counter of in-flight async broadcast tasks
+end
+
+# Backward-compatible 4-argument constructor
+WSConnection(
+    id::String,
+    socket::Union{HTTP.WebSockets.WebSocket, Nothing},
+    subscriptions::Set{String},
+    metadata::Dict{String, Any},
+) = WSConnection(id, socket, subscriptions, metadata, ReentrantLock(), Threads.Atomic{Int}(0))
+
+# Configurable incoming binary frame cap (default 1 MiB) and per-peer async fan-out bound
+const _WS_MAX_BINARY_FRAME_BYTES = Threads.Atomic{Int}(1_048_576)
+const _WS_MAX_PENDING_SENDS = Threads.Atomic{Int}(16)
+
+"""
+    ws_max_binary_frame_bytes() -> Int
+
+Return the maximum allowed size in bytes for incoming RFC 6455 binary frames on
+the managed `/ws` endpoint (default: `1_048_576`, i.e. 1 MiB).
+"""
+ws_max_binary_frame_bytes()::Int = _WS_MAX_BINARY_FRAME_BYTES[]
+
+"""
+    set_ws_max_binary_frame_bytes!(n::Int) -> Int
+
+Set the maximum allowed size in bytes for incoming RFC 6455 binary frames on
+the managed `/ws` endpoint. Frames larger than `n` bytes are rejected cleanly
+without invoking binary callbacks.
+"""
+function set_ws_max_binary_frame_bytes!(n::Int)::Int
+    n > 0 || throw(ArgumentError("max_binary_frame_bytes must be positive, got $n"))
+    _WS_MAX_BINARY_FRAME_BYTES[] = n
+    return n
+end
+
+"""
+    ws_max_pending_sends() -> Int
+
+Return the maximum number of queued in-flight async broadcast writes permitted
+per connection before slow-peer backpressure drops frames (default: `16`).
+"""
+ws_max_pending_sends()::Int = _WS_MAX_PENDING_SENDS[]
+
+"""
+    set_ws_max_pending_sends!(n::Int) -> Int
+
+Set the maximum number of queued in-flight async broadcast writes permitted per
+connection when broadcasting with `async = true`.
+"""
+function set_ws_max_pending_sends!(n::Int)::Int
+    n > 0 || throw(ArgumentError("max_pending_sends must be positive, got $n"))
+    _WS_MAX_PENDING_SENDS[] = n
+    return n
 end
 
 # Global connection and channel subscriber registries (all guarded by _WS_LOCK)
@@ -123,30 +178,86 @@ function _cleanup_dead_connection!(conn::WSConnection)
 end
 
 # Internal helper: send a text (String) or binary (Vector{UInt8}) frame cleanly.
-# Never called while holding _WS_LOCK. Cleans up dead sockets without throwing.
+# Never called while holding _WS_LOCK. Acquires per-connection `conn.send_lock`
+# so concurrent sends to the same peer never interleave RFC 6455 frame bytes.
+# Releases `conn.send_lock` before calling `_cleanup_dead_connection!` to avoid
+# any lock-ordering inversion with `_WS_LOCK`.
 function _send_ws_raw(conn::WSConnection, payload)::Bool
     sock = conn.socket
     sock === nothing && return false
-    if HTTP.WebSockets.isclosed(sock)
-        _cleanup_dead_connection!(conn)
-        return false
-    end
-    try
-        HTTP.WebSockets.send(sock, payload)
-        return true
-    catch e
-        if !(e isa EOFError || e isa Base.IOError || e isa HTTP.WebSockets.WebSocketError)
-            @warn "Failed to send WebSocket frame" exception = e connection = conn.id
+    dead = false
+    ok = lock(conn.send_lock) do
+        if HTTP.WebSockets.isclosed(sock)
+            dead = true
+            return false
         end
-        _cleanup_dead_connection!(conn)
-        return false
+        try
+            HTTP.WebSockets.send(sock, payload)
+            return true
+        catch e
+            if !(e isa EOFError || e isa Base.IOError || e isa HTTP.WebSockets.WebSocketError)
+                @warn "Failed to send WebSocket frame" exception = e connection = conn.id
+            end
+            dead = true
+            return false
+        end
     end
+    if dead
+        _cleanup_dead_connection!(conn)
+    end
+    return ok
+end
+
+# Internal helper: broadcast a serialized text or binary payload across a
+# snapshotted list of connections.
+# - `async = false` (default): synchronous per-peer send with error isolation
+#   and dead-socket cleanup; returns the exact number of delivered frames.
+# - `async = true`: non-blocking bounded fan-out that dispatches one task per
+#   peer up to `max_pending` in-flight writes per connection so a single slow
+#   or stalled peer cannot freeze the room or accumulate unbounded tasks.
+function _broadcast_fanout(
+    conns::Vector{WSConnection},
+    payload;
+    async::Bool = false,
+    max_pending::Int = ws_max_pending_sends(),
+)::Int
+    isempty(conns) && return 0
+    if !async
+        sent = 0
+        for conn in conns
+            if _send_ws_raw(conn, payload)
+                sent += 1
+            end
+        end
+        return sent
+    end
+
+    cap = max(1, max_pending)
+    dispatched = 0
+    for conn in conns
+        conn.socket === nothing && continue
+        prev = Threads.atomic_add!(conn.pending_sends, 1)
+        if prev >= cap
+            Threads.atomic_sub!(conn.pending_sends, 1)
+            continue
+        end
+        dispatched += 1
+        @async try
+            _send_ws_raw(conn, payload)
+        finally
+            Threads.atomic_sub!(conn.pending_sends, 1)
+        end
+    end
+    return dispatched
 end
 
 """
 Handle an HTTP stream that should be upgraded to WebSocket.
 """
-function handle_websocket(stream::HTTP.Stream)
+function handle_websocket(
+    stream::HTTP.Stream;
+    max_binary_frame_bytes::Union{Int, Nothing} = nothing,
+)
     HTTP.WebSockets.upgrade(stream) do ws
         conn_id = string(uuid4())
         conn = WSConnection(conn_id, ws, Set{String}(), Dict{String, Any}())
@@ -174,7 +285,10 @@ function handle_websocket(stream::HTTP.Stream)
                     data = HTTP.WebSockets.receive(ws)
                     if data isa AbstractVector{UInt8}
                         bytes = data isa Vector{UInt8} ? data : Vector{UInt8}(data)
-                        handle_ws_binary(conn, bytes)
+                        limit = max_binary_frame_bytes === nothing ?
+                            ws_max_binary_frame_bytes() :
+                            max_binary_frame_bytes
+                        handle_ws_binary(conn, bytes; max_bytes = limit)
                     elseif !isempty(data)
                         msg_str = String(data)
                         try
@@ -217,13 +331,36 @@ function handle_websocket(stream::HTTP.Stream)
 end
 
 """
+    handle_ws_binary(conn::WSConnection, data::AbstractVector{UInt8}; max_bytes=ws_max_binary_frame_bytes()) -> Bool
+
 Handle an incoming binary WebSocket frame (RFC 6455 opcode 0x02).
-Dispatches to all `on_ws_binary` callbacks with `(conn, data)` and to all
-`on_channel_binary` callbacks with `(channel, conn, data)` for each channel
-`conn` is currently subscribed to. Callbacks are snapshotted under `_WS_LOCK`
-and invoked outside the lock.
+
+Rejects frames larger than `max_bytes` (default `ws_max_binary_frame_bytes()`,
+1 MiB) by logging a warning, sending a JSON error frame to the client, and
+returning `false` without invoking callbacks.
+
+For accepted frames, dispatches:
+- Once to each `on_ws_binary` callback with `(conn, data)`.
+- Once per subscribed channel on `conn` to each `on_channel_binary` callback
+  with `(channel, conn, data)`. Because raw RFC 6455 binary frames carry no
+  built-in channel envelope, a connection subscribed to N channels triggers
+  `on_channel_binary` N times per frame; prefer `on_ws_binary` with an
+  in-payload topic/channel header for multi-channel connections.
+
+Callbacks are snapshotted under `_WS_LOCK` and invoked outside the lock.
+Returns `true` if the frame was accepted and dispatched, `false` if rejected.
 """
-function handle_ws_binary(conn::WSConnection, data::AbstractVector{UInt8})
+function handle_ws_binary(
+    conn::WSConnection,
+    data::AbstractVector{UInt8};
+    max_bytes::Int = ws_max_binary_frame_bytes(),
+)::Bool
+    if max_bytes > 0 && length(data) > max_bytes
+        @warn "Rejected oversized WebSocket binary frame" size = length(data) max_bytes = max_bytes connection = conn.id
+        send_ws_error(conn, "Binary frame exceeds maximum size of $(max_bytes) bytes")
+        return false
+    end
+
     bytes = data isa Vector{UInt8} ? data : Vector{UInt8}(data)
     ws_cbs, ch_cbs, subs = lock(_WS_LOCK) do
         (
@@ -252,7 +389,7 @@ function handle_ws_binary(conn::WSConnection, data::AbstractVector{UInt8})
             end
         end
     end
-    return nothing
+    return true
 end
 
 """
@@ -285,8 +422,9 @@ function handle_ws_message(conn::WSConnection, msg::AbstractDict)
         channel = get(msg, "channel", nothing)
         if channel !== nothing
             ch = String(channel)
-            subscribe(conn, ch)
-            send_ws_message(conn, Dict("type" => "subscribed", "channel" => ch))
+            if subscribe(conn, ch)
+                send_ws_message(conn, Dict("type" => "subscribed", "channel" => ch))
+            end
         else
             send_ws_error(conn, "subscribe requires 'channel' field")
         end
@@ -373,33 +511,38 @@ function send_ws_error(conn::WSConnection, error_msg::AbstractString)
 end
 
 """
+    broadcast_all(msg::AbstractDict; async=false, max_pending=ws_max_pending_sends()) -> Int
+
 Broadcast a JSON message to all connected WebSockets.
 Serializes JSON once and releases `_WS_LOCK` before performing socket I/O.
+Set `async = true` for non-blocking bounded fan-out so one slow peer cannot
+stall the caller or other clients.
 """
-function broadcast_all(msg::AbstractDict)::Int
+function broadcast_all(
+    msg::AbstractDict;
+    async::Bool = false,
+    max_pending::Int = ws_max_pending_sends(),
+)::Int
     conns = lock(_WS_LOCK) do
         collect(values(WS_CONNECTIONS))
     end
     isempty(conns) && return 0
     json_msg = JSON.json(msg)
-    sent = 0
-    for conn in conns
-        if _send_ws_raw(conn, json_msg)
-            sent += 1
-        end
-    end
-    return sent
+    return _broadcast_fanout(conns, json_msg; async = async, max_pending = max_pending)
 end
 
 """
-    broadcast_all_binary(data::AbstractVector{UInt8}; exclude=nothing) -> Int
+    broadcast_all_binary(data::AbstractVector{UInt8}; exclude=nothing, async=false, max_pending=ws_max_pending_sends()) -> Int
 
 Broadcast a binary WebSocket frame (RFC 6455 opcode 0x02) to all connected
-WebSockets, optionally excluding one connection.
+WebSockets, optionally excluding one connection. Set `async = true` for
+non-blocking bounded fan-out.
 """
 function broadcast_all_binary(
     data::AbstractVector{UInt8};
     exclude::Union{WSConnection, Nothing} = nothing,
+    async::Bool = false,
+    max_pending::Int = ws_max_pending_sends(),
 )::Int
     conns = lock(_WS_LOCK) do
         if exclude === nothing
@@ -410,13 +553,7 @@ function broadcast_all_binary(
     end
     isempty(conns) && return 0
     bytes = data isa Vector{UInt8} ? data : Vector{UInt8}(data)
-    sent = 0
-    for conn in conns
-        if _send_ws_raw(conn, bytes)
-            sent += 1
-        end
-    end
-    return sent
+    return _broadcast_fanout(conns, bytes; async = async, max_pending = max_pending)
 end
 
 """
@@ -442,21 +579,27 @@ end
 # =============================================================================
 
 """
-    subscribe(conn::WSConnection, channel::AbstractString)
+    subscribe(conn::WSConnection, channel::AbstractString) -> Bool
 
-Subscribe a connection to a channel. Updates both `conn.subscriptions` and
-`CHANNEL_SUBSCRIBERS[channel]` atomically under `_WS_LOCK`.
+Subscribe an active connection to a channel. Updates both `conn.subscriptions`
+and `CHANNEL_SUBSCRIBERS[channel]` atomically under `_WS_LOCK`.
+
+Returns `false` without mutating any index if `conn` is disconnected or not
+currently registered in `WS_CONNECTIONS` (prevents stale zombie entries).
 """
-function subscribe(conn::WSConnection, channel::AbstractString)
+function subscribe(conn::WSConnection, channel::AbstractString)::Bool
     ch = String(channel)
-    lock(_WS_LOCK) do
+    return lock(_WS_LOCK) do
+        if get(WS_CONNECTIONS, conn.id, nothing) !== conn
+            return false
+        end
         push!(conn.subscriptions, ch)
         subs = get!(CHANNEL_SUBSCRIBERS, ch) do
             Set{WSConnection}()
         end
         push!(subs, conn)
+        return true
     end
-    return nothing
 end
 
 """
@@ -525,72 +668,71 @@ function _channel_subscribers_snapshot(
 end
 
 """
-    broadcast_channel(channel::AbstractString, msg::AbstractDict; exclude=nothing) -> Int
+    broadcast_channel(channel::AbstractString, msg::AbstractDict; exclude=nothing, async=false, max_pending=ws_max_pending_sends()) -> Int
 
 Broadcast a JSON message to all connections subscribed to `channel` in
 O(room_size) time. Serializes JSON once, releases `_WS_LOCK` before socket I/O,
-and isolates/cleans up closed sockets without stalling healthy subscribers.
+and isolates/cleans up closed sockets. Set `async = true` for non-blocking
+bounded fan-out so one slow peer cannot freeze the room.
 """
 function broadcast_channel(
     channel::AbstractString,
     msg::AbstractDict;
     exclude::Union{WSConnection, Nothing} = nothing,
+    async::Bool = false,
+    max_pending::Int = ws_max_pending_sends(),
 )::Int
     conns = _channel_subscribers_snapshot(channel; exclude = exclude)
     isempty(conns) && return 0
     json_msg = JSON.json(msg)
-    sent = 0
-    for conn in conns
-        if _send_ws_raw(conn, json_msg)
-            sent += 1
-        end
-    end
-    return sent
+    return _broadcast_fanout(conns, json_msg; async = async, max_pending = max_pending)
 end
 
 """
-    broadcast_channel(channel::AbstractString, msg::AbstractDict, exclude::WSConnection) -> Int
+    broadcast_channel(channel::AbstractString, msg::AbstractDict, exclude::WSConnection; async=false, max_pending=ws_max_pending_sends()) -> Int
 
 Broadcast to all subscribers of a channel, excluding one connection.
 """
 function broadcast_channel(
     channel::AbstractString,
     msg::AbstractDict,
-    exclude::WSConnection,
+    exclude::WSConnection;
+    async::Bool = false,
+    max_pending::Int = ws_max_pending_sends(),
 )::Int
-    return broadcast_channel(channel, msg; exclude = exclude)
+    return broadcast_channel(channel, msg; exclude = exclude, async = async, max_pending = max_pending)
 end
 
 """
-    broadcast_channel_binary(channel::AbstractString, data::AbstractVector{UInt8}; exclude=nothing) -> Int
+    broadcast_channel_binary(channel::AbstractString, data::AbstractVector{UInt8}; exclude=nothing, async=false, max_pending=ws_max_pending_sends()) -> Int
 
 Broadcast a raw binary frame (RFC 6455 opcode 0x02) to all connections
 subscribed to `channel` in O(room_size) time, optionally excluding one
-connection. Releases `_WS_LOCK` before socket I/O and cleans up closed sockets.
+connection. Releases `_WS_LOCK` before socket I/O, serializes per-connection
+frame writes via `conn.send_lock`, and cleans up closed sockets. Set
+`async = true` for non-blocking bounded fan-out.
 """
 function broadcast_channel_binary(
     channel::AbstractString,
     data::AbstractVector{UInt8};
     exclude::Union{WSConnection, Nothing} = nothing,
+    async::Bool = false,
+    max_pending::Int = ws_max_pending_sends(),
 )::Int
     conns = _channel_subscribers_snapshot(channel; exclude = exclude)
     isempty(conns) && return 0
     bytes = data isa Vector{UInt8} ? data : Vector{UInt8}(data)
-    sent = 0
-    for conn in conns
-        if _send_ws_raw(conn, bytes)
-            sent += 1
-        end
-    end
-    return sent
+    return _broadcast_fanout(conns, bytes; async = async, max_pending = max_pending)
 end
 
 function broadcast_channel_binary(
     channel::AbstractString,
     data::AbstractVector{UInt8},
-    exclude::WSConnection,
+    exclude::WSConnection;
+    async::Bool = false,
+    max_pending::Int = ws_max_pending_sends(),
 )::Int
-    return broadcast_channel_binary(channel, data; exclude = exclude)
+    return broadcast_channel_binary(channel, data; exclude = exclude, async = async, max_pending = max_pending)
 end
 
 """
@@ -668,6 +810,13 @@ end
 Register a callback for binary WebSocket frames (RFC 6455 opcode 0x02) on
 subscribed channels. The callback receives
 `(channel::String, conn::WSConnection, data::Vector{UInt8})`.
+
+Note on multi-channel connections: raw RFC 6455 binary frames carry no channel
+header, so `on_channel_binary` is invoked once for every channel `conn` is
+currently subscribed to. Use `on_channel_binary` when each connection joins a
+single room/channel, and prefer `on_ws_binary` (which fires once per frame)
+when a connection subscribes to multiple channels and encodes routing metadata
+inside the binary payload.
 """
 function on_channel_binary(fn::Function)
     lock(_WS_LOCK) do
@@ -693,7 +842,10 @@ end
 
 Register a connection-level callback for all incoming binary WebSocket frames
 (RFC 6455 opcode 0x02) on the managed `/ws` endpoint. The callback receives
-`(conn::WSConnection, data::Vector{UInt8})`.
+`(conn::WSConnection, data::Vector{UInt8})` exactly once per incoming binary
+frame regardless of how many channels `conn` is subscribed to. Prefer
+`on_ws_binary` over `on_channel_binary` for connections subscribed to multiple
+channels.
 """
 function on_ws_binary(fn::Function)
     lock(_WS_LOCK) do

@@ -311,4 +311,196 @@ end
             close(server)
         end
     end
+
+    @testset "subscribe rejects unregistered and disconnected connections" begin
+        _ws_reset_state!()
+        try
+            ghost = WSConnection("ghost-1", nothing, Set{String}(), Dict{String, Any}())
+            @test subscribe(ghost, "room:ghost") == false
+            @test isempty(get_subscriptions(ghost))
+            @test !haskey(CHANNEL_SUBSCRIBERS, "room:ghost")
+
+            # Register, subscribe, remove from WS_CONNECTIONS (disconnect), then attempt subscribe again
+            c = WSConnection("ephemeral-1", nothing, Set{String}(), Dict{String, Any}())
+            lock(Therapy._WS_LOCK) do
+                WS_CONNECTIONS[c.id] = c
+            end
+            @test subscribe(c, "room:live") == true
+            @test channel_count("room:live") == 1
+
+            lock(Therapy._WS_LOCK) do
+                Therapy._remove_connection_locked!(c; clear_subs = true)
+            end
+            @test subscribe(c, "room:after-dc") == false
+            @test !haskey(CHANNEL_SUBSCRIBERS, "room:after-dc")
+            @test isempty(get_subscriptions(c))
+        finally
+            _ws_reset_state!()
+        end
+    end
+
+    @testset "max_binary_frame_bytes cap rejects oversized binary frames cleanly" begin
+        _ws_reset_state!()
+        prev_cap = ws_max_binary_frame_bytes()
+        @test prev_cap == 1_048_576
+        @test_throws ArgumentError set_ws_max_binary_frame_bytes!(0)
+        @test_throws ArgumentError set_ws_max_binary_frame_bytes!(-10)
+
+        port = _ws_find_free_port()
+        ws_bin_hits = Vector{Vector{UInt8}}()
+        ch_bin_hits = Vector{Vector{UInt8}}()
+        hit_lock = ReentrantLock()
+
+        on_ws_binary() do _conn, data
+            lock(hit_lock) do
+                push!(ws_bin_hits, copy(data))
+            end
+        end
+        on_channel_binary() do _ch, _conn, data
+            lock(hit_lock) do
+                push!(ch_bin_hits, copy(data))
+            end
+        end
+
+        stream_handler(stream::HTTP.Stream) = begin
+            handle_ws_upgrade(stream) && return
+            HTTP.setstatus(stream, 404)
+            HTTP.startwrite(stream)
+        end
+        server = HTTP.listen!(stream_handler, "127.0.0.1", port)
+        try
+            set_ws_max_binary_frame_bytes!(64)
+            @test ws_max_binary_frame_bytes() == 64
+
+            WebSockets.open("ws://127.0.0.1:$port/ws") do ws
+                WebSockets.receive(ws) # connected ack
+                WebSockets.send(ws, JSON.json(Dict("type" => "subscribe", "channel" => "cap-room")))
+                sub_ack = JSON.parse(String(WebSockets.receive(ws)))
+                @test sub_ack["type"] == "subscribed"
+
+                # 1. Exact cap (64 bytes) is accepted
+                ok_payload = fill(UInt8(0xab), 64)
+                WebSockets.send(ws, ok_payload)
+
+                # 2. Oversized (65 bytes) is rejected with JSON error frame and does NOT fire callbacks
+                big_payload = fill(UInt8(0xcd), 65)
+                WebSockets.send(ws, big_payload)
+
+                err_msg = JSON.parse(String(WebSockets.receive(ws)))
+                @test err_msg["type"] == "error"
+                @test occursin("maximum size", err_msg["message"])
+            end
+
+            lock(hit_lock) do
+                @test length(ws_bin_hits) == 1
+                @test length(ws_bin_hits[1]) == 64
+                @test length(ch_bin_hits) == 1
+                @test length(ch_bin_hits[1]) == 64
+            end
+        finally
+            set_ws_max_binary_frame_bytes!(prev_cap)
+            _ws_reset_state!()
+            close(server)
+        end
+    end
+
+    @testset "WSConnection.send_lock serializes concurrent sends and async bounded fan-out" begin
+        _ws_reset_state!()
+        port = _ws_find_free_port()
+        stream_handler(stream::HTTP.Stream) = begin
+            handle_ws_upgrade(stream) && return
+            HTTP.setstatus(stream, 404)
+            HTTP.startwrite(stream)
+        end
+        server = HTTP.listen!(stream_handler, "127.0.0.1", port)
+        try
+            n_senders = 6
+            n_per_sender = 10
+            expected_total = n_senders * n_per_sender
+            received = Vector{Vector{UInt8}}()
+            conn_id = Ref("")
+            ready = Base.Event()
+            done_ev = Base.Event()
+
+            client_task = @async WebSockets.open("ws://127.0.0.1:$port/ws") do ws
+                ack = JSON.parse(String(WebSockets.receive(ws)))
+                conn_id[] = ack["connection_id"]
+                WebSockets.send(ws, JSON.json(Dict("type" => "subscribe", "channel" => "conc-room")))
+                sub_ack = JSON.parse(String(WebSockets.receive(ws)))
+                @test sub_ack["type"] == "subscribed"
+                notify(ready)
+
+                # Receive all expected_total + 1 (from async broadcast) binary frames
+                for _ in 1:(expected_total + 1)
+                    frame = WebSockets.receive(ws)
+                    push!(received, Vector{UInt8}(frame))
+                end
+                wait(done_ev)
+            end
+
+            wait(ready)
+            conn = lock(Therapy._WS_LOCK) do
+                WS_CONNECTIONS[conn_id[]]
+            end
+            @test conn.send_lock isa ReentrantLock
+
+            # Launch concurrent tasks hammering the same WSConnection simultaneously
+            send_tasks = Task[]
+            for s in 1:n_senders
+                push!(
+                    send_tasks,
+                    (@async begin
+                        for k in 1:n_per_sender
+                            # Each frame has a uniform tag byte and distinct length
+                            tag = UInt8(s * 16 + k)
+                            payload = fill(tag, 32 + s * 4)
+                            @test send_ws_binary(conn, payload) == true
+                        end
+                    end),
+                )
+            end
+            for st in send_tasks
+                wait(st)
+            end
+
+            # Verify async bounded broadcast fan-out delivers cleanly too
+            async_marker = fill(UInt8(0xee), 24)
+            @test broadcast_channel_binary("conc-room", async_marker; async = true) == 1
+
+            for _ in 1:60
+                length(received) >= (expected_total + 1) && break
+                sleep(0.05)
+            end
+
+            @test length(received) == expected_total + 1
+            # Every single frame must be non-corrupted (all bytes identical to its own tag byte)
+            for frame in received
+                @test !isempty(frame)
+                @test all(b -> b == frame[1], frame)
+            end
+            @test any(f -> length(f) == 24 && f[1] == 0xee, received)
+
+            # Bounded backpressure: when pending_sends reaches max_pending, async fan-out drops instead of growing unbounded
+            conn.pending_sends[] = 4
+            try
+                @test broadcast_channel_binary("conc-room", UInt8[0x01]; async = true, max_pending = 4) == 0
+            finally
+                conn.pending_sends[] = 0
+            end
+
+            notify(done_ev)
+            wait(client_task)
+        finally
+            _ws_reset_state!()
+            close(server)
+        end
+    end
+
+    @testset "WebSocketClient.jl sendBinary returns boolean" begin
+        script = websocket_client_script(; enable_hmr = false).content
+        @test occursin("function sendBinary(bytes)", script)
+        @test occursin("ws.send(bytes);
+            return true;", script)
+        @test occursin("return false;", script)
+    end
 end

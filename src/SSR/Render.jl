@@ -366,10 +366,11 @@ function render_html!(io::IO, node::ForNode, ctx::SSRContext)
 
     # Render each item (use invokelatest to handle world age from @island macro)
     for (index, item) in enumerate(items)
-        # Try to call with (item, index), fall back to just (item)
+        # Try to call with (item, index), fall back to just (item) on arity MethodError only
         rendered = try
             Base.invokelatest(node.render, item, index)
-        catch
+        catch e
+            (e isa MethodError && e.f === node.render) || rethrow(e)
             Base.invokelatest(node.render, item)
         end
         render_html!(io, rendered, ctx)
@@ -426,15 +427,17 @@ function render_html!(io::IO, node::ErrorBoundaryNode, ctx::SSRContext)
             # Create a no-op reset function for SSR (real reset happens on client)
             reset_fn = () -> nothing
             fallback_content = if node.fallback isa Function
-                # Fallback expects (error, reset) arguments
+                # Fallback expects (error, reset) arguments; narrow catch to arity MethodError
                 try
                     Base.invokelatest(node.fallback, node.error, reset_fn)
-                catch
+                catch e
+                    (e isa MethodError && e.f === node.fallback) || rethrow(e)
                     # Fallback might only take error, try that
                     try
                         Base.invokelatest(node.fallback, node.error)
-                    catch
-                        # Last resort - just return text
+                    catch e2
+                        (e2 isa MethodError && e2.f === node.fallback) || rethrow(e2)
+                        # Last resort: return text representation
                         "Error: $(node.error)"
                     end
                 end

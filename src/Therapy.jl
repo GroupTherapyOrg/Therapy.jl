@@ -170,6 +170,8 @@ export broadcast_channel, broadcast_channel_binary, channel_connections, channel
 export on_channel_message, off_channel_message
 export on_channel_binary, off_channel_binary
 export on_ws_binary, off_ws_binary
+export ws_max_binary_frame_bytes, set_ws_max_binary_frame_bytes!
+export ws_max_pending_sends, set_ws_max_pending_sends!
 
 # Exports - Compiler
 export compile_island, compile_island_wasm

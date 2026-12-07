@@ -234,4 +234,136 @@ end
             merge!(Therapy.ISLAND_REGISTRY, saved_islands)
         end
     end
+
+    @testset "Duplicate mountpaths, concurrent find_static_mount, and RFC 9110 strong If-Range" begin
+        # Strong ETag helper checks (RFC 9110 Section 8.8.3.2 & Section 13.1.5)
+        @test Therapy._etag_strong_matches("\"abc123\"", "\"abc123\"") == true
+        @test Therapy._etag_strong_matches("\"abc123\"", "\"def456\"") == false
+        @test Therapy._etag_strong_matches("W/\"abc123\"", "\"abc123\"") == false
+        @test Therapy._etag_strong_matches("w/\"abc123\"", "\"abc123\"") == false
+        @test Therapy._etag_strong_matches("\"abc123\"", "W/\"abc123\"") == false
+        @test Therapy._etag_strong_matches("W/\"abc123\"", "W/\"abc123\"") == false
+        @test Therapy._etag_strong_matches("*", "\"abc123\"") == false
+        @test Therapy._etag_strong_matches("*", "W/\"abc123\"") == false
+        @test Therapy._etag_strong_matches("\"abc123\", \"def456\"", "\"abc123\"") == false
+
+        mktempdir() do tmp
+            pub1 = joinpath(tmp, "pub1")
+            pub2 = joinpath(tmp, "pub2")
+            mkpath(pub1)
+            mkpath(pub2)
+            write(joinpath(pub1, "dup.txt"), "FIRST-VERSION-PAYLOAD")
+            write(joinpath(pub2, "dup.txt"), "SECOND-VERSION-PAYLOAD")
+            write(joinpath(pub1, "only1.txt"), "ONLY1")
+            write(joinpath(pub2, "only2.txt"), "ONLY2")
+
+            app = App(; tailwind = false)
+            staticfiles(app, pub1, "static")
+            staticfiles(app, pub2, "static")
+
+            # Duplicate mountpath: length(app.static_mounts) > length(app._static_mount_index),
+            # yet _static_mount_synced_len tracks static_mounts length so lookups stay O(1).
+            @test length(app.static_mounts) == 4
+            @test length(app._static_mount_index) == 3
+            @test app._static_mount_synced_len == 4
+
+            m_first = Therapy.find_static_mount(app, "/static/dup.txt")
+            @test m_first !== nothing
+            @test m_first.filepath == joinpath(pub1, "dup.txt")
+            @test Therapy.find_static_mount(app, "/static/only2.txt").filepath == joinpath(pub2, "only2.txt")
+
+            # Manual append of another duplicate still syncs once and preserves first-registered precedence
+            push!(
+                app.static_mounts,
+                Therapy.StaticMount(
+                    "/static/dup.txt",
+                    joinpath(pub2, "dup.txt"),
+                    Pair{String, String}[],
+                    nothing,
+                    false,
+                    nothing,
+                ),
+            )
+            @test Therapy.find_static_mount(app, "/static/dup.txt").filepath == joinpath(pub1, "dup.txt")
+            @test app._static_mount_synced_len == length(app.static_mounts)
+
+            # Concurrent find_static_mount calls under duplicate mountpaths never race or error
+            errors = Channel{Any}(32)
+            tasks = [
+                @async try
+                    for _ in 1:100
+                        m1 = Therapy.find_static_mount(app, "/static/dup.txt")
+                        m1 !== nothing && m1.filepath == joinpath(pub1, "dup.txt") || error("unexpected mount")
+                        Therapy.find_static_mount(app, "/static/missing.txt") === nothing || error("unexpected hit")
+                    end
+                catch e
+                    put!(errors, e)
+                end
+                for _ in 1:8
+            ]
+            for t in tasks
+                wait(t)
+            end
+            @test !isready(errors)
+
+            # RFC 9110 Section 13.1.5 If-Range behavior:
+            # 1) Disk mount emits weak ETag W/"..." -> If-Range with same weak ETag or * MUST fall back to 200 OK
+            r_weak = Therapy.serve_mount(m_first, HTTP.Request("GET", "/static/dup.txt"))
+            weak_etag = HTTP.header(r_weak, "ETag")
+            @test startswith(weak_etag, "W/")
+
+            r_ifr_weak = Therapy.serve_mount(
+                m_first,
+                HTTP.Request("GET", "/static/dup.txt", ["Range" => "bytes=0-4", "If-Range" => weak_etag]),
+            )
+            @test r_ifr_weak.status == 200
+            @test String(r_ifr_weak.body) == "FIRST-VERSION-PAYLOAD"
+
+            r_ifr_star = Therapy.serve_mount(
+                m_first,
+                HTTP.Request("GET", "/static/dup.txt", ["Range" => "bytes=0-4", "If-Range" => "*"]),
+            )
+            @test r_ifr_star.status == 200
+            @test String(r_ifr_star.body) == "FIRST-VERSION-PAYLOAD"
+
+            # 2) Transformed mount (loadfile) emits strong ETag "..." -> matching strong If-Range gets 206,
+            #    while weak W/ or * still falls back to 200 OK.
+            app_strong = App(; tailwind = false)
+            staticfiles(app_strong, pub1, "strong"; loadfile = fp -> read(fp))
+            m_strong = Therapy.find_static_mount(app_strong, "/strong/dup.txt")
+            r_s200 = Therapy.serve_mount(m_strong, HTTP.Request("GET", "/strong/dup.txt"))
+            strong_etag = HTTP.header(r_s200, "ETag")
+            @test startswith(strong_etag, "\"")
+            @test !startswith(strong_etag, "W/")
+
+            r_s206 = Therapy.serve_mount(
+                m_strong,
+                HTTP.Request("GET", "/strong/dup.txt", ["Range" => "bytes=0-4", "If-Range" => strong_etag]),
+            )
+            @test r_s206.status == 206
+            @test String(r_s206.body) == "FIRST"
+
+            r_s_weak_rej = Therapy.serve_mount(
+                m_strong,
+                HTTP.Request("GET", "/strong/dup.txt", ["Range" => "bytes=0-4", "If-Range" => "W/" * strong_etag]),
+            )
+            @test r_s_weak_rej.status == 200
+            @test String(r_s_weak_rej.body) == "FIRST-VERSION-PAYLOAD"
+
+            r_s_star_rej = Therapy.serve_mount(
+                m_strong,
+                HTTP.Request("GET", "/strong/dup.txt", ["Range" => "bytes=0-4", "If-Range" => "*"]),
+            )
+            @test r_s_star_rej.status == 200
+            @test String(r_s_star_rej.body) == "FIRST-VERSION-PAYLOAD"
+
+            # Uncached 200 OK Content-Length always equals length(body)
+            app_uncached = App(; tailwind = false)
+            dynamicfiles(app_uncached, pub1, "dyn")
+            m_dyn = Therapy.find_static_mount(app_uncached, "/dyn/dup.txt")
+            r_dyn = Therapy.serve_mount(m_dyn, HTTP.Request("GET", "/dyn/dup.txt"))
+            @test r_dyn.status == 200
+            @test parse(Int, HTTP.header(r_dyn, "Content-Length")) == length(r_dyn.body)
+        end
+    end
 end

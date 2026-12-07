@@ -17,6 +17,10 @@ Extensible WasmGC island plugin protocol.
 - `host_modules::Vector{String}`: Wasm host import module names to pass to `WasmTarget.compile`.
 - `runtime_js::Function`: `() -> String` JS snippet defining a factory registered on
   `window.__tw_ext[name] = function(el, io) { ... }` (called inside `window.__tw.io(el)`).
+  An extension may return or attach `bindExports: function(ex) { ... }` on `io`;
+  Therapy invokes `_io.bindExports(ex)` immediately after `WebAssembly.instantiate`
+  so host imports can access `ex.memory` and other Wasm exports without manual
+  `hydrate_js` boilerplate.
 - `phase2_exprs::Function`: `(analysis, sig_idx, island_mod) -> Tuple{Vector{Expr}, Vector{Expr}}`
   returning `(extra_phase2_exprs, extra_keep_export_calls)` emitted into `island_mod`.
 - `hydrate_js::Function`: `(analysis, sig_idx, component_name) -> Vector{String}`

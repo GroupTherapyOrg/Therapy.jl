@@ -83,6 +83,8 @@ mutable struct App
     _route_catch_all_params::Dict{String, Symbol} # route_path => catch-all param name
     _css_asset_path::String                     # Built CSS path (e.g. "/styles.css" or "/styles.<hash>.css")
     _static_mount_index::Dict{String, StaticMount} # O(1) mountpath => StaticMount index
+    _static_mount_synced_len::Int                  # Number of app.static_mounts indexed so far
+    _static_mount_lock::ReentrantLock              # Guards concurrent static_mounts and index access
 
     function App(;
         routes_dir::String = "src/routes",
@@ -152,6 +154,8 @@ mutable struct App
             Dict{String, Symbol}(),
             "/styles.css",
             Dict{String, StaticMount}(),
+            0,
+            ReentrantLock(),
         )
         if config_file !== nothing && isfile(config_file)
             apply_config_file!(app, config_file)

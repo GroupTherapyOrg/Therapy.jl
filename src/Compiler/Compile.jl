@@ -374,7 +374,7 @@ function compile_island(
     end
 
     analysis = if prop_kwargs !== nothing && !isempty(prop_kwargs)
-        analyze_component(() -> island_def.render_fn(; prop_kwargs...))
+        analyze_component(island_def.render_fn; prop_kwargs...)
     else
         analyze_component(island_def.render_fn)
     end
@@ -2055,6 +2055,7 @@ function generate_island_js(
         )
     end
     push!(parts, "        ex = (result.instance || result).exports;")
+    push!(parts, "        if (_io && typeof _io.bindExports === 'function') _io.bindExports(ex);")
     push!(parts, "        island._wasmExports = ex;")
     push!(parts, "        island.dataset.hydrated = \"true\";")
     push!(parts, "        delete island.dataset.hydrating;")

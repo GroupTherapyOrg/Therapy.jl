@@ -162,6 +162,26 @@ function _etag_matches(if_none_match::AbstractString, etag::AbstractString)::Boo
     return false
 end
 
+function _is_strong_etag(tag::AbstractString)::Bool
+    s = strip(String(tag))
+    length(s) >= 2 || return false
+    (first(s) == '"' && last(s) == '"') || return false
+    inner = SubString(s, nextind(s, firstindex(s)), prevind(s, lastindex(s)))
+    return !occursin('"', inner)
+end
+
+"""
+Strong ETag comparison per RFC 9110 Section 8.8.3.2 and Section 13.1.5 for
+`If-Range`. Both validators must be strong entity-tags (quoted, without a `W/`
+prefix) and match byte-for-byte. Rejects weak ETags (`W/...`), `*`, and lists.
+"""
+function _etag_strong_matches(if_range::AbstractString, etag::AbstractString)::Bool
+    a = strip(String(if_range))
+    b = strip(String(etag))
+    (_is_strong_etag(a) && _is_strong_etag(b)) || return false
+    return a == b
+end
+
 """
 Parse a single RFC 9110 `Range: bytes=...` header value against `total_len`.
 Returns:
@@ -314,9 +334,10 @@ function _serve_file_response(
     if req !== nothing
         range_hdr = HTTP.header(req, "Range", "")
         if !isempty(range_hdr)
-            # Honor optional If-Range precondition (only apply Range if validator matches)
+            # Honor optional If-Range precondition per RFC 9110 Section 13.1.5
+            # (requires strong comparison; weak W/ ETags and * fall back to 200 OK)
             if_range = strip(HTTP.header(req, "If-Range", ""))
-            range_allowed = isempty(if_range) || _etag_matches(if_range, etag)
+            range_allowed = isempty(if_range) || _etag_strong_matches(if_range, etag)
             if range_allowed
                 parsed = _parse_byte_range(range_hdr, total_len)
                 if parsed === :unsatisfiable
@@ -336,11 +357,12 @@ function _serve_file_response(
                     else
                         _read_file_slice(filepath, start_b, slice_len)
                     end
+                    actual_slice_len = is_head ? slice_len : length(body)
                     resp = HTTP.Response(206, _copy_headers(headers), body = body)
                     HTTP.setheader(resp, "Content-Type" => content_type)
                     HTTP.setheader(resp, "Accept-Ranges" => "bytes")
                     HTTP.setheader(resp, "Content-Range" => "bytes $(start_b)-$(end_b)/$(total_len)")
-                    HTTP.setheader(resp, "Content-Length" => string(slice_len))
+                    HTTP.setheader(resp, "Content-Length" => string(actual_slice_len))
                     HTTP.setheader(resp, "ETag" => etag)
                     return resp
                 end
@@ -358,9 +380,10 @@ function _serve_file_response(
     else
         read(filepath)
     end
+    content_length = is_head ? total_len : length(body)
     resp = HTTP.Response(200, _copy_headers(headers), body = body)
     HTTP.setheader(resp, "Content-Type" => content_type)
-    HTTP.setheader(resp, "Content-Length" => string(total_len))
+    HTTP.setheader(resp, "Content-Length" => string(content_length))
     HTTP.setheader(resp, "Accept-Ranges" => "bytes")
     HTTP.setheader(resp, "ETag" => etag)
     return resp
@@ -400,16 +423,31 @@ O(1) dictionary lookup of a registered `StaticMount` by URL path.
 Automatically syncs `app._static_mount_index` if mounts were appended manually.
 """
 function find_static_mount(app, path::AbstractString)::Union{StaticMount, Nothing}
-    idx = app._static_mount_index
-    if length(idx) != length(app.static_mounts)
-        empty!(idx)
-        for m in app.static_mounts
-            if !haskey(idx, m.mountpath)
-                idx[m.mountpath] = m
+    return lock(app._static_mount_lock) do
+        idx = app._static_mount_index
+        mounts = app.static_mounts
+        n = length(mounts)
+        synced = app._static_mount_synced_len
+        if synced != n
+            if n > synced
+                for i in (synced + 1):n
+                    m = mounts[i]
+                    if !haskey(idx, m.mountpath)
+                        idx[m.mountpath] = m
+                    end
+                end
+            else
+                empty!(idx)
+                for m in mounts
+                    if !haskey(idx, m.mountpath)
+                        idx[m.mountpath] = m
+                    end
+                end
             end
+            app._static_mount_synced_len = n
         end
+        return get(idx, String(path), nothing)
     end
-    return get(idx, String(path), nothing)
 end
 
 """
@@ -631,8 +669,7 @@ gets written to disk, matching dev-server behaviour.
 """
 function copy_static_mounts!(app, output_dir::String)
     isempty(app.static_mounts) && return
-    println("
-Copying static files...")
+    println("\nCopying static files...")
     seen_paths = Set{String}()
     for mount in app.static_mounts
         # Skip bare-directory aliases; the index.html they point to
@@ -673,16 +710,21 @@ function _mount!(
         Pair{String, String}(string(p[1]), string(p[2]))
         for p in headers
     ]
-    push!(
-        app.static_mount_roots,
-        StaticMountRoot(abspath(folder), clean_mountdir, hdrs, loadfile),
-    )
+    lock(app._static_mount_lock) do
+        push!(
+            app.static_mount_roots,
+            StaticMountRoot(abspath(folder), clean_mountdir, hdrs, loadfile),
+        )
+    end
     function addroute(currentroute, filepath)
         resp = cached ? file(filepath; loadfile = loadfile, headers = hdrs) : nothing
         m = StaticMount(currentroute, filepath, hdrs, loadfile, cached, resp)
-        push!(app.static_mounts, m)
-        if !haskey(app._static_mount_index, currentroute)
-            app._static_mount_index[currentroute] = m
+        lock(app._static_mount_lock) do
+            push!(app.static_mounts, m)
+            if !haskey(app._static_mount_index, currentroute)
+                app._static_mount_index[currentroute] = m
+            end
+            app._static_mount_synced_len = length(app.static_mounts)
         end
     end
     mountfolder(folder, mountdir, addroute)
