@@ -318,6 +318,27 @@ using Therapy
             # Verify WasmRuntime.jl chains multiple extension bindExports hooks cleanly
             rt_js = Therapy.therapy_wasm_runtime_js()
             @test occursin("mk==='bindExports'", rt_js)
+        @test occursin("_bxs.push", rt_js)
+        # Execute generated runtime JS in Node with 3 distinct bindExports hooks (catches var-scoping recursion!)
+        node_bin = Sys.which("node")
+        if node_bin !== nothing
+            node_script = """
+            globalThis.window = {};
+            globalThis.document = { querySelector: () => null };
+            """ * rt_js * """
+            const order = [];
+            window.__tw_ext = {
+                extA: () => ({ bindExports: (ex) => order.push('A:' + ex.tag) }),
+                extB: () => ({ bindExports: (ex) => order.push('B:' + ex.tag) }),
+                extC: () => ({ bindExports: (ex) => order.push('C:' + ex.tag) }),
+            };
+            const io = window.__tw.io({ querySelector: () => null });
+            io.bindExports({ tag: 42 });
+            process.stdout.write(order.join(','));
+            """
+            out = read(Cmd([node_bin, "-e", node_script]), String)
+            @test out == "A:42,B:42,C:42"
+        end
         finally
             delete!(Therapy.ISLAND_REGISTRY, :BindExportsProbeIsland)
         end

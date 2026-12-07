@@ -724,7 +724,9 @@ function _mount!(
             if !haskey(app._static_mount_index, currentroute)
                 app._static_mount_index[currentroute] = m
             end
-            app._static_mount_synced_len = length(app.static_mounts)
+            if app._static_mount_synced_len == length(app.static_mounts) - 1
+                app._static_mount_synced_len += 1
+            end
         end
     end
     mountfolder(folder, mountdir, addroute)

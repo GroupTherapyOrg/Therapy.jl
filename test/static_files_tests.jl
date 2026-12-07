@@ -366,4 +366,21 @@ end
             @test parse(Int, HTTP.header(r_dyn, "Content-Length")) == length(r_dyn.body)
         end
     end
+
+    @testset "Manual push! + _mount! index sync guard" begin
+        mktempdir() do dir
+            p1 = joinpath(dir, "manual.txt")
+            p2 = joinpath(dir, "mounted.txt")
+            write(p1, "manual-ok")
+            write(p2, "mounted-ok")
+            app = App()
+            # Manually push before calling staticfiles/_mount!
+            push!(app.static_mounts, Therapy.StaticMount("/manual.txt", p1, Pair{String,String}[], nothing, false, nothing))
+            staticfiles(app, dir, "pub")
+            m1 = Therapy.find_static_mount(app, "/manual.txt")
+            m2 = Therapy.find_static_mount(app, "/pub/mounted.txt")
+            @test m1 !== nothing && m1.filepath == p1
+            @test m2 !== nothing && m2.filepath == p2
+        end
+    end
 end
