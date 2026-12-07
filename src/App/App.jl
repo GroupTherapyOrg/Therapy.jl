@@ -909,6 +909,7 @@ function _resolve_host_extension_reload_module(fp::AbstractString)::Module
         for fn in (ext.phase2_exprs, ext.runtime_js, ext.hydrate_js)
             try
                 for m in Base.invokelatest(methods, fn)
+                    m.module === (@__MODULE__) && continue
                     ext_mod === nothing && (ext_mod = m.module)
                     mf = String(m.file)
                     if !isempty(mf) && isfile(mf) && _norm_path_key(abspath(mf)) == fp_key
@@ -2844,56 +2845,9 @@ function _serve(
                             need_css_check = true
 
                         elseif ev.change_type == HMR_HOST_EXT
-                            if endswith(fp, ".jl") && isfile(fp)
+                            if endswith(fp, ".jl")
                                 fp_key = _norm_path_key(fp)
-                                ext_res = lock(compiler_lock) do
-                                    reload_mod = _resolve_host_extension_reload_module(fp)
-                                    _reload_host_extension_file(reload_mod, fp)
-                                end
-                                if ext_res.status == :restart_required
-                                    # Do not recompile islands with stale in-memory definitions,
-                                    # which would poison the Tier-1/Tier-2 Wasm cache under the
-                                    # new on-disk file hash.
-                                    lock(compiler_lock) do
-                                        push!(stale_host_ext_files, fp_key)
-                                    end
-                                    lock(dev_state.lock) do
-                                        dev_state.config_changed = true
-                                        rel_fp in dev_state.config_changed_files ||
-                                            push!(dev_state.config_changed_files, rel_fp)
-                                    end
-                                    broadcast_all(Dict(
-                                        "type" => "hmr",
-                                        "event" => "config_changed",
-                                        "files" => lock(dev_state.lock) do
-                                            copy(dev_state.config_changed_files)
-                                        end,
-                                    ))
-                                    println("  HostExtension file changed ($(rel_fp)) with struct/const updates; restart dev server to apply")
-                                    continue
-                                elseif ext_res.status == :error
-                                    lock(compiler_lock) do
-                                        push!(stale_host_ext_files, fp_key)
-                                    end
-                                    err = make_dev_error(
-                                        "reload",
-                                        rel_fp,
-                                        ext_res.error,
-                                        ext_res.bt;
-                                        app_root = app_root,
-                                        file = fp,
-                                    )
-                                    lock(dev_state.lock) do
-                                        dev_state.reload_errors[fp] = err
-                                    end
-                                    broadcast_all(Dict(
-                                        "type" => "hmr",
-                                        "event" => "error",
-                                        "error" => dev_error_to_dict(err),
-                                    ))
-                                    println("  HostExtension reload error ($(rel_fp)): $(sprint(showerror, ext_res.error))")
-                                    continue
-                                else
+                                if !isfile(fp)
                                     lock(compiler_lock) do
                                         delete!(stale_host_ext_files, fp_key)
                                     end
@@ -2906,6 +2860,65 @@ function _serve(
                                         "kind" => "reload",
                                         "target" => rel_fp,
                                     ))
+                                else
+                                    ext_res = lock(compiler_lock) do
+                                        reload_mod = _resolve_host_extension_reload_module(fp)
+                                        res = _reload_host_extension_file(reload_mod, fp)
+                                        if res.status == :restart_required || res.status == :error
+                                            # Do not recompile islands with stale in-memory definitions,
+                                            # which would poison the Tier-1/Tier-2 Wasm cache under the
+                                            # new on-disk file hash.
+                                            push!(stale_host_ext_files, fp_key)
+                                        else
+                                            delete!(stale_host_ext_files, fp_key)
+                                        end
+                                        res
+                                    end
+                                    if ext_res.status == :restart_required
+                                        lock(dev_state.lock) do
+                                            dev_state.config_changed = true
+                                            rel_fp in dev_state.config_changed_files ||
+                                                push!(dev_state.config_changed_files, rel_fp)
+                                        end
+                                        broadcast_all(Dict(
+                                            "type" => "hmr",
+                                            "event" => "config_changed",
+                                            "files" => lock(dev_state.lock) do
+                                                copy(dev_state.config_changed_files)
+                                            end,
+                                        ))
+                                        println("  HostExtension file changed ($(rel_fp)) with struct/const updates; restart dev server to apply")
+                                        continue
+                                    elseif ext_res.status == :error
+                                        err = make_dev_error(
+                                            "reload",
+                                            rel_fp,
+                                            ext_res.error,
+                                            ext_res.bt;
+                                            app_root = app_root,
+                                            file = fp,
+                                        )
+                                        lock(dev_state.lock) do
+                                            dev_state.reload_errors[fp] = err
+                                        end
+                                        broadcast_all(Dict(
+                                            "type" => "hmr",
+                                            "event" => "error",
+                                            "error" => dev_error_to_dict(err),
+                                        ))
+                                        println("  HostExtension reload error ($(rel_fp)): $(sprint(showerror, ext_res.error))")
+                                        continue
+                                    else
+                                        lock(dev_state.lock) do
+                                            delete!(dev_state.reload_errors, fp)
+                                        end
+                                        broadcast_all(Dict(
+                                            "type" => "hmr",
+                                            "event" => "clear_error",
+                                            "kind" => "reload",
+                                            "target" => rel_fp,
+                                        ))
+                                    end
                                 end
                             end
                             _sync_host_ext_watchers!()

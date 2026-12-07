@@ -383,4 +383,39 @@ end
             @test m2 !== nothing && m2.filepath == p2
         end
     end
+
+    @testset "Manual push! before staticfiles preserves first-mount-wins on overlapping route" begin
+        mktempdir() do dir
+            manual_dir = joinpath(dir, "manual")
+            pub_dir = joinpath(dir, "pub")
+            mkpath(manual_dir)
+            mkpath(pub_dir)
+            p_manual = joinpath(manual_dir, "shared.txt")
+            p_mounted = joinpath(pub_dir, "shared.txt")
+            p_other = joinpath(pub_dir, "other.txt")
+            write(p_manual, "manual-first-wins")
+            write(p_mounted, "mounted-second-loses")
+            write(p_other, "mounted-other-ok")
+
+            app = App(; tailwind = false)
+            # Manually push an earlier mount on /pub/shared.txt before staticfiles() mounts pub_dir at /pub
+            push!(
+                app.static_mounts,
+                Therapy.StaticMount("/pub/shared.txt", p_manual, Pair{String, String}[], nothing, false, nothing),
+            )
+            staticfiles(app, pub_dir, "pub")
+
+            m_shared = Therapy.find_static_mount(app, "/pub/shared.txt")
+            @test m_shared !== nothing
+            @test m_shared.filepath == p_manual
+            resp_shared = Therapy.serve_mount(m_shared, HTTP.Request("GET", "/pub/shared.txt"))
+            @test resp_shared.status == 200
+            @test String(resp_shared.body) == "manual-first-wins"
+
+            m_other = Therapy.find_static_mount(app, "/pub/other.txt")
+            @test m_other !== nothing
+            @test m_other.filepath == p_other
+            @test app._static_mount_synced_len == length(app.static_mounts)
+        end
+    end
 end

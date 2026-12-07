@@ -338,6 +338,24 @@ using Therapy
             """
             out = read(Cmd([node_bin, "-e", node_script]), String)
             @test out == "A:42,B:42,C:42"
+
+            # Mixed attached io.bindExports + returned { bindExports } + attached io.bindExports
+            mixed_script = """
+            globalThis.window = {};
+            globalThis.document = { querySelector: () => null };
+            """ * rt_js * """
+            const order = [];
+            window.__tw_ext = {
+                extA: (el, io) => { io.bindExports = (ex) => order.push('A:' + ex.tag); },
+                extB: () => ({ bindExports: (ex) => order.push('B:' + ex.tag), modB: 1 }),
+                extC: (el, io) => { io.bindExports = (ex) => order.push('C:' + ex.tag); return { modC: 2 }; },
+            };
+            const io = window.__tw.io({ querySelector: () => null });
+            io.bindExports({ tag: 7 });
+            process.stdout.write(order.join(',') + '|' + io.modB + '|' + io.modC);
+            """
+            mixed_out = read(Cmd([node_bin, "-e", mixed_script]), String)
+            @test mixed_out == "A:7,B:7,C:7|1|2"
         end
         finally
             delete!(Therapy.ISLAND_REGISTRY, :BindExportsProbeIsland)
@@ -400,9 +418,71 @@ using Therapy
                     cached_t1 = isdir(joinpath(cache_dir, "islands")) ? readdir(joinpath(cache_dir, "islands")) : String[]
                     @test isempty(cached_wasms)
                     @test isempty(cached_t1)
+
+                    # Positive control: persist_cache = true populates cache_dir
+                    out_cached = compile_island(:PersistCacheProbeIsland; optimize_wasm = false, persist_cache = true)
+                    @test out_cached.wasm_size > 0
+                    cached_wasms_after = isdir(cache_dir) ? filter(f -> endswith(f, ".wasm"), readdir(cache_dir)) : String[]
+                    cached_t1_after = isdir(joinpath(cache_dir, "islands")) ? readdir(joinpath(cache_dir, "islands")) : String[]
+                    @test !isempty(cached_wasms_after)
+                    @test !isempty(cached_t1_after)
                 finally
                     delete!(Therapy.ISLAND_REGISTRY, :PersistCacheProbeIsland)
                 end
+            end
+        end
+    end
+
+    @testset "_resolve_host_extension_reload_module skips Therapy default closures" begin
+        mktempdir() do tmp
+            user_mod = Core.eval(Main, :(module $(Symbol("HostExtResolveUserMod_", rand(UInt32))) end))
+            cb_file = joinpath(tmp, "user_runtime.jl")
+            helper_file = joinpath(tmp, "user_helper.jl")
+            default_only_file = joinpath(tmp, "default_only.jl")
+            write(cb_file, "make_runtime_js() = \"\"\n")
+            write(helper_file, "helper_val() = 1\n")
+            write(default_only_file, "default_val() = 2\n")
+            Base.include(user_mod, cb_file)
+            user_rt_fn = Base.invokelatest(getfield, user_mod, :make_runtime_js)
+
+            ext_user_name = "ResolveModUserExt_" * string(rand(UInt32))
+            ext_default_name = "ResolveModDefaultExt_" * string(rand(UInt32))
+            try
+                # Extension defaults phase2_exprs (closure lives in module Therapy)
+                # and provides runtime_js in user_mod.
+                register_host_extension!(HostExtension(
+                    name = ext_user_name,
+                    runtime_js = user_rt_fn,
+                    watch_files = [cb_file, helper_file],
+                ))
+
+                # Exact callback file match resolves to user_mod, never Therapy
+                resolved_cb = Therapy._resolve_host_extension_reload_module(cb_file)
+                @test resolved_cb === user_mod
+                @test resolved_cb !== Therapy
+
+                # Watched helper file resolves via ext_mod to user_mod, never Therapy
+                resolved_helper = Therapy._resolve_host_extension_reload_module(helper_file)
+                @test resolved_helper === user_mod
+                @test resolved_helper !== Therapy
+
+                # HostExtension.jl (where Therapy default closures are defined) must never resolve to Therapy
+                host_ext_src = joinpath(pkgdir(Therapy), "src", "Compiler", "HostExtension.jl")
+                resolved_internal = Therapy._resolve_host_extension_reload_module(host_ext_src)
+                @test resolved_internal !== Therapy
+                @test resolved_internal === Main
+
+                # Extension with all default callbacks falls back to Main, never Therapy
+                register_host_extension!(HostExtension(
+                    name = ext_default_name,
+                    watch_files = [default_only_file],
+                ))
+                resolved_default = Therapy._resolve_host_extension_reload_module(default_only_file)
+                @test resolved_default === Main
+                @test resolved_default !== Therapy
+            finally
+                unregister_host_extension!(ext_user_name)
+                unregister_host_extension!(ext_default_name)
             end
         end
     end

@@ -721,10 +721,10 @@ function _mount!(
         m = StaticMount(currentroute, filepath, hdrs, loadfile, cached, resp)
         lock(app._static_mount_lock) do
             push!(app.static_mounts, m)
-            if !haskey(app._static_mount_index, currentroute)
-                app._static_mount_index[currentroute] = m
-            end
             if app._static_mount_synced_len == length(app.static_mounts) - 1
+                if !haskey(app._static_mount_index, currentroute)
+                    app._static_mount_index[currentroute] = m
+                end
                 app._static_mount_synced_len += 1
             end
         end
