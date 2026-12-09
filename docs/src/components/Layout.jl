@@ -150,6 +150,12 @@ function Layout(content)
                         :class => "no-underline hover:text-[var(--text)] transition-colors",
                         "Snapshot.jl",
                     ),
+                    A(
+                        :href => "https://github.com/GroupTherapyOrg/Recollect.jl",
+                        :target => "_blank",
+                        :class => "no-underline hover:text-[var(--text)] transition-colors",
+                        "Recollect.jl",
+                    ),
                 ),
                 P(
                     :class => "m-0",

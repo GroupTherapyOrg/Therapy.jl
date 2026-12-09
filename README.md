@@ -172,6 +172,7 @@ Read the full guides, live WasmGC demos, and API docs at **[grouptherapyorg.gith
 - **[WasmTarget.jl](https://github.com/GroupTherapyOrg/WasmTarget.jl)**: Julia-to-WebAssembly (WasmGC) compiler powering `@island` compilation
 - **[WasmMakie.jl](https://github.com/GroupTherapyOrg/WasmMakie.jl)**: interactive Makie plotting backend targeting Canvas2D and WasmGC
 - **[Snapshot.jl](https://github.com/GroupTherapyOrg/Snapshot.jl)**: standalone reactive notebooks compiled to WebAssembly
+- **[Recollect.jl](https://github.com/GroupTherapyOrg/Recollect.jl)**: typed reactive database layer with SQLite, PostgreSQL, and live WebSocket sync
 
 ## License
 

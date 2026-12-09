@@ -75,13 +75,20 @@ end"""
                         :class => "tv-link",
                         "Astro",
                     ),
-                    "-style view transitions and native ",
+                    "-style view transitions, native ",
                     A(
                         :href => docs_href("/notebooks/"),
                         :class => "tv-link",
                         "Snapshot.jl",
                     ),
-                    " Pluto notebook components.",
+                    " Pluto notebook components, and reactive ",
+                    A(
+                        :href => "https://grouptherapyorg.github.io/Recollect.jl/",
+                        :target => "_blank",
+                        :class => "tv-link",
+                        "Recollect.jl",
+                    ),
+                    " databases.",
                 ),
                 Div(
                     :class => "flex flex-wrap items-center gap-3 pt-2",

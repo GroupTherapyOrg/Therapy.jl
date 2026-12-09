@@ -1789,7 +1789,7 @@ function generate_island_js(
             _rt_flush(init_bits)
         end
     end
-    # 2k. Active HostExtension Phase-2 expressions (e.g. RecallTherapyExt pull-cursor decoders)
+    # 2k. Active HostExtension Phase-2 expressions (e.g. RecollectTherapyExt pull-cursor decoders)
     # MUST run before keep_block / _init() assembly and Core.eval(island_mod, ...)!
     host_exts = active_host_extensions()
     for ext in host_exts
@@ -2201,7 +2201,7 @@ function generate_island_js(
         end
     end
 
-    # HostExtension post-hydration hooks (e.g., Recall WebSocket subscriptions pushed onto _therapyUnsubs)
+    # HostExtension post-hydration hooks (e.g., Recollect WebSocket subscriptions pushed onto _therapyUnsubs)
     for ext in host_exts
         for hline in ext.hydrate_js(analysis, sig_idx, component_name)
             push!(parts, "        " * hline)

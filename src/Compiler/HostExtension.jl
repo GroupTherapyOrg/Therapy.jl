@@ -1,6 +1,6 @@
 # HostExtension.jl - Generalized host-module extension hook for Therapy.jl islands
 #
-# Allows optional companion packages (such as Recall.jl via RecallTherapyExt)
+# Allows optional companion packages (such as Recollect.jl via RecollectTherapyExt)
 # to register WasmGC host modules, Phase-2 island expressions (@ccallable push
 # decoders, host stubs), runtime JS import factories on `window.__tw.io(el)`,
 # per-island hydration/teardown callbacks hooked into `island._therapyUnsubs`,
@@ -13,7 +13,7 @@
 
 Extensible WasmGC island plugin protocol.
 
-- `name::String`: Unique extension name (e.g. `"Recall"`).
+- `name::String`: Unique extension name (e.g. `"Recollect"`).
 - `host_modules::Vector{String}`: Wasm host import module names to pass to `WasmTarget.compile`.
 - `runtime_js::Function`: `() -> String` JS snippet defining a factory registered on
   `window.__tw_ext[name] = function(el, io) { ... }` (called inside `window.__tw.io(el)`).
