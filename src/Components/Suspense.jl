@@ -164,7 +164,7 @@ function Suspense(children::Function; fallback::Any = nothing)
 
     # Set up an effect to track loading state changes (for client-side reactivity)
     if !isempty(resources)
-        create_effect() do
+        _create_running_effect() do
             # Track all resource states
             any_loading = false
             for r in resources

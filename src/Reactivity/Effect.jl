@@ -62,7 +62,17 @@ function create_effect(fn::Function)
         return nothing
     end
 
-    # Normal runtime path
+    # An island's effects belong to the browser. While the server builds the island's
+    # first HTML they are created but not run.
+    if _reactive_task_state().in_island_ssr
+        return Effect(next_effect_id(), fn, Set{Any}(), false)
+    end
+    return _create_running_effect(fn)
+end
+
+"Create an effect and run it now, also on the server (resources load their data this way)."
+function _create_running_effect(fn::Function)
+    is_signal_analysis_mode() && return create_effect(fn)
     effect = Effect(next_effect_id(), fn, Set{Any}(), false)
     run_effect!(effect)
     return effect

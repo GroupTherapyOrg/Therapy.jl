@@ -235,7 +235,7 @@ function create_resource(source, fetcher::Function)
     )
 
     # Create an effect that tracks the source and triggers refetch
-    effect = create_effect() do
+    effect = _create_running_effect() do
         # Read from source to establish dependency
         source_value = if _is_reactive_callable(source)
             source()

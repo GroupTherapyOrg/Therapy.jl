@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.4](https://github.com/GroupTherapyOrg/Therapy.jl/compare/v0.5.3...v0.5.4) (2026-12-24)
+
+### Bug Fixes
+
+* **Page switches show the new page at once:** The router starts islands after the browser has painted the new page. Before, an island that computes for a while at the start kept the previous page on the screen. Islands of a page that was left in the meantime no longer start.
+* **Island effects run only in the browser:** Building the first HTML of an island no longer runs its `create_effect` functions on the server. Resources and `Suspense` still load on the server.
+
 ## [0.5.3](https://github.com/GroupTherapyOrg/Therapy.jl/compare/v0.5.2...v0.5.3) (2026-12-07)
 
 ### Features
