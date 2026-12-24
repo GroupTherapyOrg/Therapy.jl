@@ -2,6 +2,7 @@ using Test
 using Therapy
 
 include("task_local_context_tests.jl")
+include("island_effects_tests.jl")
 
 @testset "Therapy.jl" begin
     @testset "Signals" begin

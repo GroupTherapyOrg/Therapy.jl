@@ -344,8 +344,9 @@ function client_router_script(;
                 window.dispatchEvent(new CustomEvent('therapy:router:loaded', { detail: swapDetail }));
             };
 
+            let transition = null;
             if (document.startViewTransition) {
-                const transition = document.startViewTransition(doSwap);
+                transition = document.startViewTransition(doSwap);
                 // Do not let navigate() scroll or a later navigation race the
                 // DOM replacement before the transition callback has run.
                 await transition.updateCallbackDone;
@@ -353,10 +354,12 @@ function client_router_script(;
                 await doSwap();  // Fallback: instant swap, no animation
             }
 
-            // Hydrate islands asynchronously AFTER the View Transition DOM swap
-            // completes so page switches paint immediately without waiting on
-            // Wasm streaming or instantiation.
+            // Hydrate islands after the browser has shown the new page. An island
+            // may compute for a while when it starts, and until then the visitor
+            // would still be looking at the previous page.
+            const swapId = window._therapySwapId = (window._therapySwapId || 0) + 1;
             const runIslandHydration = () => {
+                if (window._therapySwapId !== swapId) return; // another page replaced this one
                 window._therapyRouterHydrating = true;
                 try {
                     for (const scriptContent of scriptsToExecute) {
@@ -375,10 +378,7 @@ function client_router_script(;
                 }
             };
             if (scriptsToExecute.length > 0 || document.querySelector('therapy-island:not([data-hydrated])')) {
-                const scheduleHydrate = typeof queueMicrotask === 'function'
-                    ? queueMicrotask
-                    : (fn) => Promise.resolve().then(fn);
-                scheduleHydrate(runIslandHydration);
+                afterPaint(transition).then(runIslandHydration);
             }
 
             if (currentNavigation === navigation) currentNavigation = null;
@@ -402,6 +402,19 @@ function client_router_script(;
             window.location.href = fallback;
             return false;
         }
+    }
+
+    // Resolves once the current DOM has been painted. Hidden tabs do not paint, so
+    // a timer stands in there.
+    async function afterPaint(transition) {
+        if (transition) await transition.ready.catch(() => {});
+        await new Promise(resolve => {
+            const timer = setTimeout(resolve, 200);
+            requestAnimationFrame(() => requestAnimationFrame(() => {
+                clearTimeout(timer);
+                setTimeout(resolve, 0);
+            }));
+        });
     }
 
     // ─── Island Hydration ─────────────────────────────────────────────────
