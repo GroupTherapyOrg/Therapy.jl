@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.5.5](https://github.com/GroupTherapyOrg/Therapy.jl/compare/v0.5.4...v0.5.5) (unreleased)
+
+### Features
+
+* **Islands run on WasmTarget 0.9:** An island gets everything a module compiled by WasmTarget 0.9 can ask for: standard output and error in the browser's console, clocks, random numbers and weak references. An island that would have to wait for a task stops with an error that says so.
+
+### Bug Fixes
+
+* **A plotting package loaded late:** WasmMakie can be loaded by a component file. Before, the page build stopped with a world-age error.
+
 ## [0.5.4](https://github.com/GroupTherapyOrg/Therapy.jl/compare/v0.5.3...v0.5.4) (2026-12-24)
 
 ### Bug Fixes
