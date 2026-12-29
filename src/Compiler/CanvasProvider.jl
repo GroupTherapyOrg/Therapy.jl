@@ -61,5 +61,6 @@ active_canvas_provider() = _CANVAS_PROVIDER[]
 function canvas_glue_js()
     p = active_canvas_provider()
     p === nothing && return nothing
-    return p.js_glue()
+    # (the provider may have been loaded after the call that builds the page began)
+    return Base.invokelatest(p.js_glue)::String
 end

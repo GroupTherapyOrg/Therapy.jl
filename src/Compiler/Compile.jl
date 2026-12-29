@@ -33,6 +33,7 @@ include("ForRuntime.jl")
 include("KeyedForRuntime.jl")
 include("DOMBridge.jl")
 include("WasmReactiveRuntime.jl")
+include("JuliaHost.jl")
 include("WasmRuntime.jl")
 include("Backend.jl")
 

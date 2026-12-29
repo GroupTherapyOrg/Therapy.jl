@@ -3,6 +3,7 @@ using Therapy
 
 include("task_local_context_tests.jl")
 include("island_effects_tests.jl")
+include("julia_host_tests.jl")
 
 @testset "Therapy.jl" begin
     @testset "Signals" begin
