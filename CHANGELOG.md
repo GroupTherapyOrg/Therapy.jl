@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.5.5](https://github.com/GroupTherapyOrg/Therapy.jl/compare/v0.5.4...v0.5.5) (unreleased)
+## [0.5.5](https://github.com/GroupTherapyOrg/Therapy.jl/compare/v0.5.4...v0.5.5) (2026-12-28)
 
 ### Features
 
